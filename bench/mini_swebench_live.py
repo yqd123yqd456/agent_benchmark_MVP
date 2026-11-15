@@ -55,6 +55,7 @@ class LiveAgent(ProgressTrackingAgent):
         # Wrap only this agent's environment; preserve upstream submission detection.
         original_execute = self.env.execute
         self._original_execute = original_execute
+        self._had_instance_execute = "execute" in vars(self.env)
 
         def execute(action, cwd="", *, timeout=None):
             limit = timeout if timeout is not None else self.env.config.timeout
@@ -81,7 +82,10 @@ class LiveAgent(ProgressTrackingAgent):
         finally:
             # Break the wrapper's env -> closure -> agent cycle so upstream's
             # environment destructor still cleans containers promptly.
-            self.env.execute = self._original_execute
+            if self._had_instance_execute:
+                self.env.execute = self._original_execute
+            else:
+                del self.env.execute
 
     def record_timing(self, phase, t0, wall, **fields):
         duration = time.perf_counter() - t0

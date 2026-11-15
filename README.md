@@ -5,9 +5,11 @@ A benchmark of real bug-fix tasks mined from merged pull requests of
 [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) and graded automatically in Docker.
 
 **Status (2026-11-15):** small-scale validation only. Five development tasks are built and
-validated; the grader self-check passes; the agent pipeline was exercised end to end with a
-*scripted* (non-LLM) agent. No LLM has been evaluated yet. See
-[`docs/validation_small_scale.md`](docs/validation_small_scale.md).
+validated; the grader self-check passes. A real two-task Luna/Haiku pilot completed four
+resolved runs; this is not a formal benchmark result. See
+[`docs/round2_codespace_validation.md`](docs/round2_codespace_validation.md).
+Runtime v2 adds command cleanup, phase timing and bounded asynchronous grading;
+see [`docs/runtime_v2.md`](docs/runtime_v2.md) for checks and the next paired run.
 
 ## How a task works
 
