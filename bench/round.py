@@ -425,6 +425,12 @@ class Round:
             return 3
         if not a.scripted_config:
             self.check_models()
+            if not all(c.get("access_ok") for c in self.conds.values()):
+                log("model access check failed; no agents launched because all conditions must be ready")
+                self.write_status()
+                self.summarize()
+                (self.run_root / "DONE").write_text(now() + "\n")
+                return 4
         monitor = subprocess.Popen([sys.executable, str(ROOT / "bench" / "monitor.py"), "--out",
                                     str(self.run_root / "monitor.jsonl"), "--interval", "5"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

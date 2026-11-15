@@ -4,9 +4,11 @@ Scope: `openai/gpt-6-luna` and `anthropic/claude-haiku-5-5`, each once on `sqlgl
 `sqlglot__pr8007` (4 agent runs). Both tasks are development tasks and are excluded from the
 final 100-task set. This round does not start the 100-task benchmark.
 
-**Status: prepared and tested with scripted agents only. No real model has been run yet.**
-The session that wrote this ran in a cloud container without access to the user's Codespace or
-API keys, so the commands below still have to be executed in the Codespace.
+**Status: real-model pilot completed in the user's Codespace on 2026-11-15. All four runs resolved.**
+Run `r2_codespace_20261115_222042` took 846 seconds and reported USD 0.034193 in API cost.
+See [the Codespace validation report](round2_codespace_validation.md) for raw evidence and limitations.
+The launcher accepts `CLAUDE_API_KEY` as a fallback for `ANTHROPIC_API_KEY`.
+Both model checks must pass before any agents launch.
 
 ## What one command does
 
@@ -86,7 +88,9 @@ git pull origin claude/amazing-hawking-eppntg
 ```powershell
 $RUN = (Get-Content logs\rounds\LATEST).Trim(); $DST = "C:\Users\Yangq\OneDrive\Documents\Interview Prep\mirendil_take_home\round2_$RUN"; New-Item -ItemType Directory -Force $DST | Out-Null; Copy-Item -Recurse runs\$RUN, results\$RUN, logs\rounds\$RUN, docs\round2_runbook.md, bench\configs\sqlglot.yaml $DST
 ```
-The PowerShell lines were not executed by the author of this file; adjust quoting if needed.
+The actual Windows connection used `gh codespace ssh ... -- -4` successfully. Remote Git HTTPS
+authentication was unavailable, so code was synchronized through a local Git bundle instead of
+the `git pull` shown above. File transfer worked with `gh codespace cp --expand -- -4`.
 
 ## Where things are saved
 
@@ -112,6 +116,6 @@ Evidence: `validation/cloud/round_orchestrator_selftest/`.
 | Start script without keys | stops before doing anything |
 | Start script with deliberately invalid keys | both providers return an authentication error; no condition is launched; no model substituted; cost 0 |
 
-Not tested: real model calls, the Codespace itself, secrets in a non-interactive SSH command,
-and the exact API IDs `openai/gpt-6-luna` and `anthropic/claude-haiku-5-5` on the user's accounts
-(an invalid key is rejected before the model name is checked).
+The subsequent real-model pilot verified the Codespace, login-shell secrets, both exact model IDs,
+and all four real submissions and fresh-container scores. Earlier scripted tests remain separate
+evidence for failure and retry handling; those failure paths were not triggered by this real pilot.

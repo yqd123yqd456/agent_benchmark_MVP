@@ -1,0 +1,122 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 97667a8..5fae930 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2003,6 +2003,20 @@ class Parser:
+             return True
+         return False
+ 
++    def _match_character_set(self) -> bool:
++        """Matches `CHARACTER SET` (or MySQL's `CHARSET` token), which is two words."""
++        if self._match(TokenType.CHARACTER_SET):
++            return True
++        return self._match_text_seq("CHARACTER", "SET")
++
++    def _match_parser_key(self, parsers: t.Mapping[str, t.Any]) -> str | None:
++        """Matches a single-token key of `parsers` and returns it (uppercased), or None."""
++        if self._match_texts(parsers):
++            return self._prev.text.upper()
++        if "CHARACTER SET" in parsers and self._match_character_set():
++            return "CHARACTER SET"
++        return None
++
+     def _match_text_seq(self, *texts: str, advance: bool = True) -> bool:
+         index = self._index
+         excluded_tokens = self.TEXT_MATCH_EXCLUDED_TOKENS
+@@ -2823,8 +2837,8 @@ class Parser:
+             "maximum": self._match_texts(("MAX", "MAXIMUM")),
+         }
+ 
+-        if self._match_texts(self.PROPERTY_PARSERS):
+-            parser = self.PROPERTY_PARSERS[self._prev.text.upper()]
++        if key := self._match_parser_key(self.PROPERTY_PARSERS):
++            parser = self.PROPERTY_PARSERS[key]
+             try:
+                 return parser(self, **{k: v for k, v in kwargs.items() if v})
+             except TypeError:
+@@ -2836,11 +2850,13 @@ class Parser:
+         return self._parse_wrapped_csv(self._parse_property)
+ 
+     def _parse_property(self) -> exp.Expr | list[exp.Expr] | None:
+-        if self._match_texts(self.PROPERTY_PARSERS):
+-            return self.PROPERTY_PARSERS[self._prev.text.upper()](self)
++        if key := self._match_parser_key(self.PROPERTY_PARSERS):
++            return self.PROPERTY_PARSERS[key](self)
+ 
+-        if self._match(TokenType.DEFAULT) and self._match_texts(self.PROPERTY_PARSERS):
+-            return self.PROPERTY_PARSERS[self._prev.text.upper()](self, default=True)
++        if self._match(TokenType.DEFAULT) and (
++            key := self._match_parser_key(self.PROPERTY_PARSERS)
++        ):
++            return self.PROPERTY_PARSERS[key](self, default=True)
+ 
+         if self._match_text_seq("COMPOUND", "SORTKEY"):
+             return self._parse_sortkey(compound=True)
+@@ -7225,10 +7241,12 @@ class Parser:
+         # as a property.
+         properties = []
+         while True:
+-            if self._match_texts(self.PROPERTY_PARSERS):
+-                prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self)
+-            elif self._match(TokenType.DEFAULT) and self._match_texts(self.PROPERTY_PARSERS):
+-                prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self, default=True)
++            if key := self._match_parser_key(self.PROPERTY_PARSERS):
++                prop = self.PROPERTY_PARSERS[key](self)
++            elif self._match(TokenType.DEFAULT) and (
++                key := self._match_parser_key(self.PROPERTY_PARSERS)
++            ):
++                prop = self.PROPERTY_PARSERS[key](self, default=True)
+             else:
+                 break
+             for p in ensure_list(prop):
+@@ -7586,8 +7604,10 @@ class Parser:
+             and self._next.text.upper() in self.PROCEDURE_OPTIONS
+         )
+ 
+-        if not procedure_option_follows and self._match_texts(self.CONSTRAINT_PARSERS):
+-            constraint = self.CONSTRAINT_PARSERS[self._prev.text.upper()](self)
++        if not procedure_option_follows and (
++            key := self._match_parser_key(self.CONSTRAINT_PARSERS)
++        ):
++            constraint = self.CONSTRAINT_PARSERS[key](self)
+             if not constraint:
+                 self._retreat(self._index - 1)
+                 return None
+@@ -7617,12 +7637,12 @@ class Parser:
+     def _parse_unnamed_constraint(self, constraints: TEXTS_TYPE | None = None) -> exp.Expr | None:
+         index = self._index
+ 
+-        if self._match(TokenType.IDENTIFIER, advance=False) or not self._match_texts(
+-            constraints or self.CONSTRAINT_PARSERS
+-        ):
++        if self._match(TokenType.IDENTIFIER, advance=False):
++            return None
++        constraint_key = self._match_parser_key(constraints or self.CONSTRAINT_PARSERS)
++        if not constraint_key:
+             return None
+ 
+-        constraint_key = self._prev.text.upper()
+         if constraint_key not in self.CONSTRAINT_PARSERS:
+             self.raise_error(f"No parser found for schema constraint {constraint_key}.")
+ 
+@@ -8030,7 +8050,7 @@ class Parser:
+             self.raise_error("Expected TYPE after CAST")
+         elif isinstance(to, exp.Identifier):
+             to = exp.DataType.from_str(to.name, dialect=self.dialect, udt=True)
+-        elif to.this == exp.DType.CHAR and self._match(TokenType.CHARACTER_SET):
++        elif to.this == exp.DType.CHAR and self._match_character_set():
+             to = exp.DType.CHARACTER_SET.into_expr(kind=self._parse_var_or_string())
+ 
+         return self.build_cast(
+diff --git a/sqlglot/tokens.py b/sqlglot/tokens.py
+index ba0dfec..e25ddf4 100644
+--- a/sqlglot/tokens.py
++++ b/sqlglot/tokens.py
+@@ -244,7 +244,6 @@ class Tokenizer(_TokenizerBase):
+         "CACHE": TokenType.CACHE,
+         "UNCACHE": TokenType.UNCACHE,
+         "CASE": TokenType.CASE,
+-        "CHARACTER SET": TokenType.CHARACTER_SET,
+         "CLUSTER BY": TokenType.CLUSTER_BY,
+         "COLLATE": TokenType.COLLATE,
+         "COLUMN": TokenType.COLUMN,

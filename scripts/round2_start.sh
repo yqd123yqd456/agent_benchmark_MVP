@@ -7,6 +7,8 @@
 # Requires OPENAI_API_KEY and ANTHROPIC_API_KEY in the environment of THIS shell.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Accept the user's existing Codespaces secret name without printing its value.
+export ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-${CLAUDE_API_KEY:-}}"
 RUN_ID="${1:-r2_$(date -u +%Y%m%d_%H%M%S)}"
 INSTANCES=(sqlglot__pr9088 sqlglot__pr8007)
 LOG_DIR="logs/rounds/$RUN_ID"; mkdir -p "$LOG_DIR"

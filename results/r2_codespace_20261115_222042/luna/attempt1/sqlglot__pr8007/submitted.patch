@@ -1,0 +1,80 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 97667a8..be72b54 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2823,6 +2823,9 @@ class Parser:
+             "maximum": self._match_texts(("MAX", "MAXIMUM")),
+         }
+ 
++        if self._match_text_seq("CHARACTER", "SET"):
++            return self._parse_character_set(default=kwargs["default"])
++
+         if self._match_texts(self.PROPERTY_PARSERS):
+             parser = self.PROPERTY_PARSERS[self._prev.text.upper()]
+             try:
+@@ -2836,6 +2839,16 @@ class Parser:
+         return self._parse_wrapped_csv(self._parse_property)
+ 
+     def _parse_property(self) -> exp.Expr | list[exp.Expr] | None:
++        if self._match_text_seq("CHARACTER", "SET"):
++            return self._parse_character_set()
++
++        if self._match(TokenType.DEFAULT, advance=False):
++            index = self._index
++            self._advance()
++            if self._match_text_seq("CHARACTER", "SET"):
++                return self._parse_character_set(default=True)
++            self._retreat(index)
++
+         if self._match_texts(self.PROPERTY_PARSERS):
+             return self.PROPERTY_PARSERS[self._prev.text.upper()](self)
+ 
+@@ -7586,6 +7599,10 @@ class Parser:
+             and self._next.text.upper() in self.PROCEDURE_OPTIONS
+         )
+ 
++        if not procedure_option_follows and self._match_text_seq("CHARACTER", "SET"):
++            constraint = self.CONSTRAINT_PARSERS["CHARACTER SET"](self)
++            return self.expression(exp.ColumnConstraint(this=this, kind=constraint))
++
+         if not procedure_option_follows and self._match_texts(self.CONSTRAINT_PARSERS):
+             constraint = self.CONSTRAINT_PARSERS[self._prev.text.upper()](self)
+             if not constraint:
+@@ -7617,6 +7634,14 @@ class Parser:
+     def _parse_unnamed_constraint(self, constraints: TEXTS_TYPE | None = None) -> exp.Expr | None:
+         index = self._index
+ 
++        if "CHARACTER SET" in (constraints or self.CONSTRAINT_PARSERS) and self._match_text_seq(
++            "CHARACTER", "SET"
++        ):
++            constraint = self.CONSTRAINT_PARSERS["CHARACTER SET"](self)
++            if not constraint:
++                self._retreat(index)
++            return constraint
++
+         if self._match(TokenType.IDENTIFIER, advance=False) or not self._match_texts(
+             constraints or self.CONSTRAINT_PARSERS
+         ):
+@@ -8030,7 +8055,9 @@ class Parser:
+             self.raise_error("Expected TYPE after CAST")
+         elif isinstance(to, exp.Identifier):
+             to = exp.DataType.from_str(to.name, dialect=self.dialect, udt=True)
+-        elif to.this == exp.DType.CHAR and self._match(TokenType.CHARACTER_SET):
++        elif to.this == exp.DType.CHAR and (
++            self._match(TokenType.CHARACTER_SET) or self._match_text_seq("CHARACTER", "SET")
++        ):
+             to = exp.DType.CHARACTER_SET.into_expr(kind=self._parse_var_or_string())
+ 
+         return self.build_cast(
+diff --git a/sqlglot/tokens.py b/sqlglot/tokens.py
+index ba0dfec..e25ddf4 100644
+--- a/sqlglot/tokens.py
++++ b/sqlglot/tokens.py
+@@ -244,7 +244,6 @@ class Tokenizer(_TokenizerBase):
+         "CACHE": TokenType.CACHE,
+         "UNCACHE": TokenType.UNCACHE,
+         "CASE": TokenType.CASE,
+-        "CHARACTER SET": TokenType.CHARACTER_SET,
+         "CLUSTER BY": TokenType.CLUSTER_BY,
+         "COLLATE": TokenType.COLLATE,
+         "COLUMN": TokenType.COLUMN,
