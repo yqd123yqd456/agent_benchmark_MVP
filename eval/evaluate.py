@@ -112,7 +112,9 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
             shutil.copy(hidden_dir / "deleted.txt", stage_dir / "hidden" / "deleted.txt")
             (stage_dir / "container_eval.sh").write_bytes(CONTAINER_SCRIPT.read_bytes().replace(b"\r\n", b"\n"))
 
-            docker("run", "-d", "--name", name, "--network", "none", "-w", "/testbed", image,
+            # CPU cap = number of pytest workers, so grading load is predictable when jobs run side by side.
+            docker("run", "-d", "--name", name, "--network", "none", "--cpus", str(max(1, workers)),
+                   "-w", "/testbed", image,
                    "sleep", str(timeout + 300), timeout=120)
             docker("cp", str(stage_dir), f"{name}:/eval", timeout=120)
             try:

@@ -33,6 +33,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -258,7 +259,7 @@ class Round:
                   "spent_usd": {p: round(self.provider_spent(p), 6) for p in {c["provider"] for c in self.conds.values()}},
                   "budget_per_provider_usd": self.a.provider_budget,
                   "rows": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]}
-        tmp = self.run_root / "status.json.tmp"
+        tmp = self.run_root / f"status.json.{threading.get_ident()}.tmp"
         tmp.write_text(json.dumps(status, indent=1))
         tmp.replace(self.run_root / "status.json")
         return rows
@@ -431,6 +432,17 @@ class Round:
                 self.summarize()
                 (self.run_root / "DONE").write_text(now() + "\n")
                 return 4
+        # status.json keeps refreshing while the main thread is blocked in a grading run
+        stop_status = threading.Event()
+
+        def status_loop() -> None:
+            while not stop_status.wait(self.a.poll_seconds):
+                try:
+                    self.write_status()
+                except Exception as e:  # never let the status writer break the round
+                    log(f"status refresh failed: {type(e).__name__}: {e}")
+
+        threading.Thread(target=status_loop, daemon=True).start()
         monitor = subprocess.Popen([sys.executable, str(ROOT / "bench" / "monitor.py"), "--out",
                                     str(self.run_root / "monitor.jsonl"), "--interval", "5"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -462,6 +474,7 @@ class Round:
                     if att["proc"].poll() is None:
                         os.killpg(att["proc"].pid, signal.SIGTERM)
             monitor.terminate()
+            stop_status.set()
             self.write_status()
             self.summarize()
         (self.run_root / "DONE").write_text(now() + "\n")
