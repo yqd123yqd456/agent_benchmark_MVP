@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr8994",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8994,
+ "pr_subject": "fix(optimizer): guard string range simplification by column type (#8994)",
+ "fix_commit": "c4130f48d1bc4721682c89e0e413c212daa05581",
+ "base_commit": "9738cfbb22378bb94aa6b9ac26bd0dc3a8692ff0",
+ "fix_commit_date": "2026-11-11T13:56:50+02:00",
+ "image_name": "sqlglot-bench:pr8994",
+ "base_image": "sqlglot-bench-base:py312",
+ "problem_statement": "Optimizer `simplify`: range comparisons against string literals are compared as strings, even for numeric columns\n\n`simplify` merges or drops range comparisons against string literals by comparing the literals as strings. When the column is not a string, the engine compares numerically, so the simplified query returns different rows.\n\n```python\nfrom sqlglot.optimizer import optimize\n\nschema = {\"x\": {\"a\": \"INT\"}}\nprint(optimize(\"SELECT x.a FROM x WHERE x.a > '9' AND x.a > '10'\", schema=schema, dialect=\"duckdb\").sql(\"duckdb\"))\n# currently: SELECT \"x\".\"a\" AS \"a\" FROM \"x\" AS \"x\" WHERE \"x\".\"a\" > '9'\n```\n\nWith `x(a) = 9, 10, 11` (INT) the original query returns `[11]` and the optimized one `[10, 11]`, because `'9' > '10'` as strings. Likewise `x.a = '10' AND x.a < '9'` is simplified to `x.a = '10'` although the original returns no rows.\n\nExpected behaviour: string literals in such range comparisons (`>`, `<`, `=`, combined with `AND` or `OR`) are only compared with each other when the compared expression is known to be a text type. If its type is numeric or unknown (including when no type information is available), the predicates are left unchanged. For a `TEXT` column the existing simplification stays, e.g. `x.a > '10' AND x.a > '9'` still becomes `x.a > '9'`.",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/optimizer/simplify.py"
+  ],
+  "src_lines_changed": 2,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1501
+ },
+ "prompt_version": 2,
+ "task_version": 1,
+ "tier": "easy",
+ "sources": {
+  "pr_url": "https://github.com/tobymao/sqlglot/pull/8994",
+  "issue_url": "https://github.com/tobymao/sqlglot/issues/8988"
+ }
+}

@@ -24,7 +24,14 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-EVAL_VERSION = "1.1"  # 1.1: path guard enforced at apply time and after it (see filter_patch)
+EVAL_VERSION = "1.2"  # 1.1: path guard at apply time and after it; 1.2: three stress tests excluded
+# Stress/performance tests that take ~45% of the suite's CPU time (measured on PR 9088: 36 s, 33 s, 8 s
+# of 173 s). They are never run and never counted as FAIL_TO_PASS or PASS_TO_PASS.
+EXCLUDED_TESTS = {
+    "tests.test_executor.TestExecutor::test_execute_tpcds": "tests/test_executor.py::TestExecutor::test_execute_tpcds",
+    "tests.test_parser.TestParser::test_max_nodes": "tests/test_parser.py::TestParser::test_max_nodes",
+    "tests.test_generator.TestGenerator::test_generator_memory": "tests/test_generator.py::TestGenerator::test_generator_memory",
+}
 ROOT = Path(__file__).resolve().parents[1]
 CONTAINER_SCRIPT = Path(__file__).with_name("container_eval.sh")
 ALLOWED_PREFIXES = ("sqlglot/",)  # model changes outside these paths are discarded
@@ -144,6 +151,7 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
             (stage_dir / "out").mkdir()
             (stage_dir / "model.patch").write_text(patch_text, encoding="utf-8", newline="\n")
             (stage_dir / "allowed_prefixes.txt").write_text("".join(p + "\n" for p in allowed_prefixes))
+            (stage_dir / "excluded_tests.txt").write_text("".join(n + "\n" for n in EXCLUDED_TESTS.values()))
             shutil.copy(hidden_dir / "tests.tar", stage_dir / "hidden" / "tests.tar")
             shutil.copy(hidden_dir / "deleted.txt", stage_dir / "hidden" / "deleted.txt")
             (stage_dir / "container_eval.sh").write_bytes(CONTAINER_SCRIPT.read_bytes().replace(b"\r\n", b"\n"))
@@ -193,6 +201,8 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
 def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
     """Turn a raw record into a category and a score in [0, 1]."""
     tests = rec.get("tests", {})
+    f2p = [t for t in f2p if t not in EXCLUDED_TESTS]
+    p2p = [t for t in p2p if t not in EXCLUDED_TESTS]
     f2p_status = {t: tests.get(t, "missing") for t in f2p}
     p2p_bad = {t: tests.get(t, "missing") for t in p2p if tests.get(t) != "passed"}
     f2p_passed = sum(s == "passed" for s in f2p_status.values())

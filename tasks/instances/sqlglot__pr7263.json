@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr7263",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7263,
+ "pr_subject": "fix(duckdb): transpile DATE_TRUNC from bigquery (#7263)",
+ "fix_commit": "fd87f53f7ab5d68904555e9fae0a025c134faeaf",
+ "base_commit": "17c2fc774fda32eb2f1c1baed354db10d4d11e3d",
+ "fix_commit_date": "2026-03-11T14:16:31+02:00",
+ "image_name": "sqlglot-bench:pr7263",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "BigQuery to DuckDB: `DATE_TRUNC(date, WEEK(<weekday>))` is transpiled to SQL that DuckDB cannot run\n\nA BigQuery query that truncates a date to a week starting on a given weekday fails once transpiled to DuckDB:\n\n```python\nimport sqlglot\nprint(sqlglot.transpile(\"SELECT DATE_TRUNC(date, WEEK(MONDAY))\", read=\"bigquery\", write=\"duckdb\")[0])\n# currently: SELECT DATE_TRUNC(WEEK(MONDAY), date)\n# DuckDB: Binder Error: Referenced column \"MONDAY\" not found in FROM clause!\n```\n\nIn BigQuery, `WEEK(<weekday>)` truncates to the most recent `<weekday>` on or before the date; plain `WEEK` is the same as `WEEK(SUNDAY)`. DuckDB's `DATE_TRUNC('WEEK', d)` always returns the Monday of the week.\n\nExpected DuckDB output for `SELECT DATE_TRUNC(date, WEEK(<weekday>))`:\n\n- `WEEK(MONDAY)` -> `SELECT DATE_TRUNC('WEEK', date)`\n- For a weekday that is `k` days after Monday (`TUESDAY` = 1 ... `SATURDAY` = 5), shift the date back by `k` days before truncating and forward again afterwards, cast to `DATE`. For `WEEK(TUESDAY)`: `SELECT CAST(DATE_TRUNC('WEEK', date + INTERVAL '-1' DAY) + INTERVAL '1' DAY AS DATE)`\n- `WEEK(SUNDAY)` uses the opposite shift of one day: `SELECT CAST(DATE_TRUNC('WEEK', date + INTERVAL '1' DAY) + INTERVAL '-1' DAY AS DATE)`\n\nWriting the parsed statement back as BigQuery keeps `WEEK(<weekday>)`, except that `WEEK(SUNDAY)` is written as `WEEK`. Other `DATE_TRUNC` units must keep their current output.",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/duckdb.py"
+  ],
+  "src_lines_changed": 61,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1057
+ },
+ "prompt_version": 2,
+ "task_version": 1,
+ "tier": "hard",
+ "sources": {
+  "pr_url": "https://github.com/tobymao/sqlglot/pull/7263",
+  "issue_url": "https://github.com/tobymao/sqlglot/issues/7261"
+ }
+}

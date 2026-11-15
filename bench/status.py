@@ -19,7 +19,7 @@ def main() -> None:
         print(json.dumps(st, indent=1))
         return
     print(f"run {st['run_id']}  updated {st['updated']}  elapsed {st['elapsed_s']}s  "
-          f"spent {st['spent_usd']} / budget {st['budget_per_provider_usd']} per provider"
+          f"spent {st['spent_usd']} / budget {st['budget_per_provider_usd']}"
           f"{'  [DONE]' if (run / 'DONE').exists() else ''}")
     cols = ["condition", "instance_id", "attempt", "phase", "agent_start_utc", "agent_seconds", "last_update_utc",
             "api_calls", "cost_usd", "exit_status", "submitted_patch", "category", "f2p", "p2p_not_passed"]

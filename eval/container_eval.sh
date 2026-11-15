@@ -2,6 +2,7 @@
 # Runs INSIDE a fresh evaluation container (no network). Inputs are copied to /eval:
 #   /eval/model.patch        filtered model patch (may be empty)
 #   /eval/allowed_prefixes.txt  path prefixes the patch may change, one per line (empty: no limit)
+#   /eval/excluded_tests.txt    pytest node ids that are never run (stress tests), one per line
 #   /eval/hidden/tests.tar   hidden test files (post-fix versions of files under tests/)
 #   /eval/hidden/deleted.txt test files deleted by the fix (one path per line)
 # Outputs go to /eval/out. Usage: container_eval.sh <pytest_workers> <pytest_timeout_s>
@@ -51,8 +52,12 @@ while IFS= read -r f; do [ -n "$f" ] && rm -f -- "$f"; done < /eval/hidden/delet
 tar -xf /eval/hidden/tests.tar -C /testbed || { echo "hidden_tests_failed" > "$OUT/stage"; exit 0; }
 
 # 3. Run the whole unit test suite once and record per-test results.
+DESELECT=()
+if [ -s /eval/excluded_tests.txt ]; then
+  while IFS= read -r t; do [ -n "$t" ] && DESELECT+=("--deselect=$t"); done < /eval/excluded_tests.txt
+fi
 timeout -k 15 "$TIMEOUT" python -m pytest tests \
-  --ignore=tests/test_sqlglotc.py -p no:cacheprovider -q -n "$WORKERS" \
+  --ignore=tests/test_sqlglotc.py "${DESELECT[@]}" -p no:cacheprovider -q -n "$WORKERS" \
   --continue-on-collection-errors -o junit_family=xunit1 --junitxml="$OUT/junit.xml" \
   > "$OUT/pytest.log" 2>&1
 echo $? > "$OUT/pytest_exit_code"

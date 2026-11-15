@@ -10,7 +10,7 @@
  "image_name": "sqlglot-bench:pr8389",
  "base_image": "sqlglot-bench-base:py312-legacy",
  "problem_statement": "Optimizer `simplify` drops required parentheses when it collapses a constant CASE or IF\n\nWhen `sqlglot.optimizer.simplify.simplify` replaces a `CASE` / `IF` expression whose condition is constant with the selected branch, the branch is inserted into the surrounding expression without parentheses. If the branch is itself an operator expression, the result has a different meaning.\n\n```python\nfrom sqlglot import parse_one\nfrom sqlglot.optimizer.simplify import simplify\nprint(simplify(parse_one(\"x * CASE WHEN FALSE THEN NULL ELSE a - b END\")).sql())\n# expected: x * (a - b)        (currently the grouping of `a - b` is lost)\n```\n\nExpected results of `simplify` (input -> output):\n\n- `x * CASE WHEN FALSE THEN NULL ELSE a - b END` -> `x * (a - b)`\n- `x * (CASE WHEN 1 IS NULL THEN NULL ELSE 1 - b END)` -> `x * (1 - b)`\n- `x - CASE WHEN TRUE THEN a + b ELSE c END` -> `x - (a + b)`\n- `CASE WHEN FALSE THEN NULL ELSE a - b END * x` -> `(a - b) * x`\n- `x / CASE WHEN FALSE THEN 1 ELSE a * b END` -> `x / (a * b)`\n- `x + CASE WHEN TRUE THEN a * b ELSE c END` -> `x + a * b` (no parentheses needed here)\n- `x * IF(TRUE, a - b, c)` -> `x * (a - b)`\n- `x * IF(FALSE, c, a - b)` -> `x * (a - b)`\n- `x * CASE WHEN TRUE THEN IF(FALSE, c, a - b) ELSE c END` -> `x * (a - b)`\n- `CASE WHEN TRUE THEN NOT p ELSE FALSE END || 'x'` -> `(NOT p) || 'x'`\n- `IF(FALSE, FALSE, NOT p) || 'x'` -> `(NOT p) || 'x'`\n- `NOT CASE WHEN TRUE THEN a AND b ELSE c END` -> `NOT a OR NOT b`\n- `-CASE WHEN TRUE THEN a + b ELSE c END` -> `-(a + b)`\n\nExisting simplifications must keep producing the same output as before.",
- "prompt_status": "handwritten",
+ "prompt_status": "handwritten_from_hidden_tests",
  "allowed_patch_paths": [
   "sqlglot/"
  ],
@@ -21,5 +21,7 @@
   "src_lines_changed": 23,
   "n_fail_to_pass": 1,
   "n_pass_to_pass": 1264
- }
+ },
+ "prompt_version": 1,
+ "task_version": 1
 }

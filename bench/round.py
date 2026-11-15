@@ -80,8 +80,12 @@ class Round:
         self.conds = {}
         for spec in args.condition:
             name, model = spec.split("=", 1)
-            self.conds[name] = {"model": model, "provider": model.split("/", 1)[0] if "/" in model else "none"}
-        self.spent_check: dict[str, float] = {}       # provider -> USD spent on access checks
+            self.conds[name] = {"model": model, "provider": model.split("/", 1)[0] if "/" in model else "none",
+                                "budget": args.provider_budget}
+        for spec in args.budget or []:  # per-condition override, e.g. sonnet=6
+            name, usd = spec.split("=", 1)
+            self.conds[name]["budget"] = float(usd)
+        self.spent_check: dict[str, float] = {}       # condition -> USD spent on access checks
         self.attempts: dict[str, list[dict]] = {c: [] for c in self.conds}
         self.grading_now: str | None = None
         self.t0 = time.time()
@@ -101,12 +105,11 @@ class Round:
                 return float(t.get("info", {}).get("model_stats", {}).get("instance_cost") or 0.0)
         return 0.0
 
-    def provider_spent(self, provider: str) -> float:
-        total = self.spent_check.get(provider, 0.0)
-        for cond, c in self.conds.items():
-            if c["provider"] == provider:
-                for att in self.attempts[cond]:
-                    total += sum(self.instance_cost(cond, att["n"], i) for i in att["instances"])
+    def provider_spent(self, cond: str) -> float:
+        """USD spent by one condition: its access check plus every attempt of every instance."""
+        total = self.spent_check.get(cond, 0.0)
+        for att in self.attempts[cond]:
+            total += sum(self.instance_cost(cond, att["n"], i) for i in att["instances"])
         return total
 
     # ---------------------------------------------------------------- 1. pre-checks
@@ -160,7 +163,7 @@ class Round:
                                 "--out", str(out)], capture_output=True, text=True, timeout=300)
             rec = read_json(out) or {"ok": False, "checks": [], "total_cost_usd": 0.0,
                                      "launcher_error": (p.stderr or "")[-500:]}
-            self.spent_check[c["provider"]] = self.spent_check.get(c["provider"], 0.0) + rec.get("total_cost_usd", 0.0)
+            self.spent_check[cond] = self.spent_check.get(cond, 0.0) + rec.get("total_cost_usd", 0.0)
             c["access_ok"] = bool(rec.get("ok")) and bool(rec.get("tool_calling_ok"))
             errs = [f"{x['check']}: {x.get('error_type')}: {x.get('error', '')[:200]}" for x in rec["checks"] if not x["ok"]]
             log(f"model check {cond} ({c['model']}): ok={rec.get('ok')} tool_calling={rec.get('tool_calling_ok')} "
@@ -170,7 +173,7 @@ class Round:
     def launch(self, cond: str, instances: list[str]) -> dict | None:
         a, c = self.a, self.conds[cond]
         n = len(self.attempts[cond]) + 1
-        remaining = a.provider_budget - self.provider_spent(c["provider"])
+        remaining = c["budget"] - self.provider_spent(cond)
         if not a.scripted_config and remaining < 0.02:
             log(f"{cond}: provider budget exhausted (remaining ${remaining:.4f}); not launching attempt {n}")
             return None
@@ -256,8 +259,8 @@ class Round:
     def write_status(self) -> list[dict]:
         rows = self.rows()
         status = {"run_id": self.a.run_id, "updated": now(), "elapsed_s": round(time.time() - self.t0),
-                  "spent_usd": {p: round(self.provider_spent(p), 6) for p in {c["provider"] for c in self.conds.values()}},
-                  "budget_per_provider_usd": self.a.provider_budget,
+                  "spent_usd": {c: round(self.provider_spent(c), 6) for c in self.conds},
+                  "budget_per_provider_usd": {c: v["budget"] for c, v in self.conds.items()},
                   "rows": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]}
         tmp = self.run_root / f"status.json.{threading.get_ident()}.tmp"
         tmp.write_text(json.dumps(status, indent=1))
@@ -352,7 +355,7 @@ class Round:
                 if f.exists():
                     n += f.read_text(errors="replace").count("Retrying")
             retries[cond] = n
-        providers = {c["provider"] for c in self.conds.values()}
+        providers = list(self.conds)
         expected = [(c, i) for c in self.conds for i in self.a.instances]
         summary = {
             "run_id": self.a.run_id, "finished": now(), "wall_seconds": round(time.time() - self.t0),
@@ -486,7 +489,8 @@ def main() -> None:
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--instances", nargs="+", required=True)
     ap.add_argument("--condition", action="append", required=True, help="name=litellm_model, repeatable")
-    ap.add_argument("--provider-budget", type=float, default=1.5, help="USD per provider for the whole round")
+    ap.add_argument("--provider-budget", type=float, default=1.5, help="default USD cap per condition for the whole round")
+    ap.add_argument("--budget", action="append", help="per-condition cap, name=usd (overrides --provider-budget)")
     ap.add_argument("--agent-workers", type=int, default=2, help="concurrent tasks per model process")
     ap.add_argument("--agent-cpus", default="1", help="CPU cap of each agent container")
     ap.add_argument("--agent-memory", default="3g")

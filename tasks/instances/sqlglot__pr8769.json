@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr8769",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8769,
+ "pr_subject": "fix(optimizer): avoid unsafe `LEFT JOIN` elimination with `DISTINCT ON` (#8769)",
+ "fix_commit": "bc7a5c466e8dffe653c3fe04cb080cef1de1ad41",
+ "base_commit": "5859d7146aca266f3fdfbff6f11a8eeffcb4ee78",
+ "fix_commit_date": "2026-10-26T12:49:58+02:00",
+ "image_name": "sqlglot-bench:pr8769",
+ "base_image": "sqlglot-bench-base:py312",
+ "problem_statement": "Optimizer: `eliminate_joins` removes a LEFT JOIN against a `DISTINCT ON` subquery although the join can multiply rows\n\nJoin elimination treats any subquery that has a `DISTINCT` node as producing unique output rows. For `SELECT DISTINCT ON (b.v) b.k FROM b` this is wrong: rows are deduplicated by `b.v`, so the projected column `b.k` is not unique, and a LEFT JOIN on `b.k` can return several rows per left row.\n\n```python\nimport sqlglot\nfrom sqlglot.optimizer import optimize\n\nsql = (\"SELECT a.k FROM a LEFT JOIN \"\n       \"(SELECT DISTINCT ON (b.v) b.k FROM b) AS sub ON a.k = sub.k\")\nprint(optimize(sqlglot.parse_one(sql, read=\"duckdb\"),\n               schema={\"a\": {\"k\": \"INT\"}, \"b\": {\"k\": \"INT\", \"v\": \"INT\"}},\n               dialect=\"duckdb\").sql(\"duckdb\"))\n# currently: SELECT \"a\".\"k\" AS \"k\" FROM \"a\" AS \"a\"      (the join is gone)\n```\n\nWith `a = {(10)}` and `b = {(10,1),(10,2),(10,3)}` the original query returns 3 rows and the optimized one returns 1.\n\nExpected behaviour: `DISTINCT ON (...)` alone must not be taken as proof that the projected columns are unique, so the join above is kept. Join elimination must still happen when uniqueness is guaranteed in another way, also when `DISTINCT ON` is present: plain `DISTINCT`, a `GROUP BY` whose keys are the projected columns, or `LIMIT 1`.",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/optimizer/eliminate_joins.py"
+  ],
+  "src_lines_changed": 4,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1412
+ },
+ "prompt_version": 2,
+ "task_version": 1,
+ "tier": "easy",
+ "sources": {
+  "pr_url": "https://github.com/tobymao/sqlglot/pull/8769",
+  "issue_url": "https://github.com/tobymao/sqlglot/issues/8751"
+ }
+}

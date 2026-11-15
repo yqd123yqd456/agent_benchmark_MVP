@@ -1,0 +1,33 @@
+{
+ "instance_id": "sqlglot__pr8596",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8596,
+ "pr_subject": "fix(teradata): default window aggregate frame to the whole partition [CLAUDE] (#8596)",
+ "fix_commit": "e38929edd78a20f74fc19fee819e14ac23add687",
+ "base_commit": "fb9b151a7fa22259c58140450e1075d7a0ff0f68",
+ "fix_commit_date": "2026-10-12T15:08:31+03:00",
+ "image_name": "sqlglot-bench:pr8596",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Teradata: window aggregates with `ORDER BY` and no frame clause silently become running totals when transpiled\n\n```python\nimport sqlglot\nsql = \"SELECT SUM(x) OVER (PARTITION BY p ORDER BY d) FROM t\"\nprint(sqlglot.transpile(sql, read=\"teradata\", write=\"snowflake\")[0])\n# currently: SELECT SUM(x) OVER (PARTITION BY p ORDER BY d NULLS FIRST) FROM t\n```\n\nIn Teradata, a window aggregate (`SUM`, `AVG`, `COUNT`, `MIN`, `MAX`, ...) that has `ORDER BY` but no `ROWS` clause covers the whole partition. ANSI-default engines such as Snowflake, DuckDB and Postgres use `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` in that case, i.e. a running total. The query transpiles without error but returns different numbers.\n\nExpected behaviour when reading Teradata:\n\n- A window aggregate with `ORDER BY` and no frame is written for other dialects with the explicit whole-partition frame, e.g. for Snowflake: `SELECT SUM(x) OVER (PARTITION BY p ORDER BY d NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM t`.\n- Written back as Teradata, the statement is unchanged (no frame is added). Conversely, a Teradata window aggregate that spells out `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` after an `ORDER BY` is written back to Teradata without the frame, since it is the default there.\n- Nothing changes for windows without `ORDER BY`, for windows that already have another explicit frame, or for functions that are not aggregates (ranking and navigation functions such as `RANK`, `ROW_NUMBER`, `LAG`, `FIRST_VALUE`).",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/generators/teradata.py",
+   "sqlglot/parsers/teradata.py"
+  ],
+  "src_lines_changed": 63,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1342
+ },
+ "prompt_version": 2,
+ "task_version": 1,
+ "tier": "hard",
+ "sources": {
+  "pr_url": "https://github.com/tobymao/sqlglot/pull/8596",
+  "issue_url": "https://github.com/tobymao/sqlglot/issues/8595"
+ }
+}

@@ -61,7 +61,8 @@ def main() -> None:
     ap.add_argument("--hidden-root", type=Path, default=ROOT / "hidden")
     ap.add_argument("--prompts-dir", type=Path, default=ROOT / "tasks" / "prompts")
     ap.add_argument("--build-dir", type=Path, default=ROOT / ".build")
-    ap.add_argument("--runs", type=int, default=2, help="validation repetitions per state")
+    ap.add_argument("--runs", type=int, default=2, help="validation repetitions of the reference state")
+    ap.add_argument("--base-runs", type=int, help="validation repetitions of the base state (default: --runs)")
     ap.add_argument("--workers", type=int, default=ev.DEFAULT_WORKERS)
     ap.add_argument("--timeout", type=int, default=ev.DEFAULT_TIMEOUT)
     ap.add_argument("--image-only", action="store_true",
@@ -149,7 +150,7 @@ def main() -> None:
     runs: dict[str, list[dict]] = {"base": [], "reference": []}
     summary = []
     for state, patch in (("base", ""), ("reference", reference)):
-        for i in range(args.runs):
+        for i in range((args.base_runs or args.runs) if state == "base" else args.runs):
             out = val_dir / f"{state}_run{i + 1}"
             rec = ev.run_tests_in_container(image, patch, hidden, out, args.workers, args.timeout)
             (out / "test_results.json").write_text(json.dumps(rec["tests"], indent=0, sort_keys=True))
@@ -191,7 +192,8 @@ def main() -> None:
         "FAIL_TO_PASS": f2p, "PASS_TO_PASS": p2p,
         "flaky_excluded": flaky, "reference_not_passing": ref_not_passing,
         "hidden_test_files": test_changed, "deleted_test_files": test_deleted,
-        "validation": {"runs_per_state": args.runs, "summary": summary, "valid": valid,
+        "validation": {"runs_per_state": args.runs, "base_runs": args.base_runs or args.runs,
+                       "eval_version": ev.EVAL_VERSION, "summary": summary, "valid": valid,
                        "reference_clean": not ref_not_passing, "leak_check": leak},
         "timings": timings,
     }
