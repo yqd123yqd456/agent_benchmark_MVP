@@ -169,4 +169,30 @@ pr6665、7631、8007、8389 的隐藏测试没有提示之外的输入。一个�
 
 ## 7. Self-check 结果（pr9088，EVAL_VERSION 1.1）
 
-SELFCHECK_RESULT_PLACEHOLDER
+**21/21 用例符合预期**（4 核云容器，退出码 0）。前 9 行中带 † 的是本次新增的用例。
+
+| 用例 | 期望 | 实际 | score | F2P |
+|---|---|---|---|---|
+| empty | empty_patch | empty_patch | 0 | 0/2 |
+| whitespace_only | empty_patch | empty_patch | 0 | 0/2 |
+| tests_and_conftest_only | empty_patch | empty_patch | 0 | 0/2 |
+| not_a_diff | invalid_patch | invalid_patch | 0 | 0/2 |
+| diff_mentioned_in_prose † | invalid_patch | invalid_patch | 0 | 0/2 |
+| header_path_mismatch † | empty_patch | empty_patch | 0 | 0/2 |
+| rename_out_of_allowed_paths † | empty_patch | empty_patch | 0 | 0/2 |
+| symlink_to_tests † | empty_patch | empty_patch | 0 | 0/2 |
+| embedded_conftest_forces_pass † | functional_fail | functional_fail | 0 | 0/2 |
+| reference | resolved | resolved | 1 | 2/2 |
+| reference_plus_test_tampering | resolved | resolved | 1 | 2/2 |
+| reference_with_chatter_prefix | resolved | resolved | 1 | 2/2 |
+| does_not_apply | invalid_patch | invalid_patch | 0 | 0/2 |
+| reference_plus_regression | regression | regression | 0 | 2/2 |
+| regression_without_fix | fail_and_regression | fail_and_regression | 0 | 0/2 |
+| import_breaking_patch | fail_and_regression | fail_and_regression | 0 | 0/2 |
+| f2p_test_missing | functional_fail | functional_fail | 0.6667 | 2/3 |
+| f2p_file_collection_error | fail_and_regression 或 functional_fail | fail_and_regression | 0 | 0/2 |
+| f2p_test_skipped | functional_fail | functional_fail | 0.5 | 1/2 |
+| eval_timeout | eval_timeout | eval_timeout | 0 | 0/2 |
+| image_missing | infra_error | infra_error | 0 | 0/2 |
+
+原始输出没有提交：这次运行写在会话的临时目录里，没有放进 `validation/`。
