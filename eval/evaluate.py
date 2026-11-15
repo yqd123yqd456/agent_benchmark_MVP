@@ -198,6 +198,8 @@ def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
     if result["resolved"]:
         result["score"] = 1.0
     result["is_model_failure"] = result["category"] in MODEL_FAILURES
+    if not tests:  # no test run happened: per-test counts would be meaningless
+        result.update(p2p_not_passed=None, p2p_not_passed_sample={}, f2p_status={})
     return result
 
 

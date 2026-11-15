@@ -64,6 +64,9 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=2, help="validation repetitions per state")
     ap.add_argument("--workers", type=int, default=ev.DEFAULT_WORKERS)
     ap.add_argument("--timeout", type=int, default=ev.DEFAULT_TIMEOUT)
+    ap.add_argument("--image-only", action="store_true",
+                    help="only (re)build the task image and check that the committed hidden material matches; "
+                         "do not re-validate or rewrite hidden/ and tasks/instances/")
     args = ap.parse_args()
 
     repo = args.repo_dir
@@ -85,14 +88,22 @@ def main() -> None:
 
     # --- hidden material (never enters the image) -------------------------------------
     hidden = args.hidden_root / iid
-    hidden.mkdir(parents=True, exist_ok=True)
-    if test_changed:
-        (hidden / "tests.tar").write_bytes(git(repo, "archive", "--format=tar", fix, "--", *test_changed, binary=True))
-    else:
+    if not test_changed:
         raise SystemExit("PR only deletes tests; unsupported")
-    (hidden / "deleted.txt").write_text("".join(p + "\n" for p in test_deleted))
+    tests_tar = git(repo, "archive", "--format=tar", fix, "--", *test_changed, binary=True)
+    deleted_txt = "".join(p + "\n" for p in test_deleted)
     reference = git(repo, "diff", "--binary", "--no-renames", base, fix, "--", "sqlglot/")
-    (hidden / "reference.patch").write_text(reference, encoding="utf-8", newline="\n")
+    if args.image_only:
+        same = ((hidden / "tests.tar").read_bytes() == tests_tar
+                and (hidden / "reference.patch").read_text(encoding="utf-8") == reference
+                and (hidden / "deleted.txt").read_text() == deleted_txt)
+        if not same:
+            raise SystemExit(f"{iid}: committed hidden material differs from what this clone produces")
+    else:
+        hidden.mkdir(parents=True, exist_ok=True)
+        (hidden / "tests.tar").write_bytes(tests_tar)
+        (hidden / "deleted.txt").write_text(deleted_txt)
+        (hidden / "reference.patch").write_text(reference, encoding="utf-8", newline="\n")
 
     # --- task image -------------------------------------------------------------------
     ctx = args.build_dir / iid
@@ -125,6 +136,11 @@ def main() -> None:
     if leak != {"git_commits_in_image": 1, "dirty_files": 0,
                 "sqlglot_imported_from": "/testbed/sqlglot/__init__.py", "pip_sqlglot_packages": 0}:
         raise SystemExit(f"image leak check failed: {leak}")
+
+    if args.image_only:
+        print(json.dumps({"instance_id": iid, "image": image, "image_id": image_id, "base_image": args.base_image,
+                          "hidden_material_matches": True, "leak_check": leak}))
+        return
 
     # --- validation through the grader ------------------------------------------------
     val_dir = hidden / "validation"

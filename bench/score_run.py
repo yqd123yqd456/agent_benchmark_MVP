@@ -52,6 +52,38 @@ def agent_info(run_dir: Path, iid: str, preds: dict) -> dict:
     return info
 
 
+BUDGET_EXCEEDED = "budget_exceeded"  # process-level spending cap hit; neither a model nor an infra failure
+ROW_KEYS = ("category", "resolved", "score", "f2p_passed", "f2p_total", "p2p_not_passed", "p2p_total",
+            "patch_files_kept", "patch_files_dropped", "apply_mode", "infra_error", "duration_s")
+
+
+def grade_instance(run_dir: Path, iid: str, preds: dict, results_dir: Path, hidden_root: Path, *,
+                   workers: int = ev.DEFAULT_WORKERS, timeout: int = ev.DEFAULT_TIMEOUT,
+                   regrade: bool = False) -> dict:
+    """Grade one instance of a run directory (or reuse its score.json) and return a result row."""
+    out = results_dir / iid
+    info = agent_info(run_dir, iid, preds)
+    score_path = out / "score.json"
+    if score_path.exists() and not regrade:
+        score = json.loads(score_path.read_text())
+    elif not info["has_prediction"]:
+        score = {"category": "not_run", "resolved": False, "score": 0.0, "is_model_failure": False}
+    elif info["exit_status"] not in MODEL_EXIT_STATUSES:
+        out.mkdir(parents=True, exist_ok=True)
+        budget = "Global cost/call limit exceeded" in (info["exception"] or "")
+        score = {"category": BUDGET_EXCEEDED if budget else ev.INFRA_ERROR, "resolved": False, "score": 0.0,
+                 "is_model_failure": False,
+                 "infra_error": f"agent exit_status={info['exit_status']}: {info['exception']}"}
+        score_path.write_text(json.dumps(score, indent=2))
+    else:
+        patch = preds[iid].get("model_patch") or ""
+        score = ev.evaluate(iid, patch, out, hidden_root, workers=workers, timeout=timeout)
+    row = {**info, **{k: score.get(k) for k in ROW_KEYS}}
+    row["eval_seconds"] = row.pop("duration_s")
+    row["submitted_patch"] = bool(info["has_prediction"] and (preds[iid].get("model_patch") or "").strip())
+    return row
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-dir", type=Path, required=True)
@@ -70,25 +102,8 @@ def main() -> None:
     preds = json.loads(preds_path.read_text()) if preds_path.exists() else {}
 
     def one(iid: str) -> dict:
-        out = results_dir / iid
-        info = agent_info(args.run_dir, iid, preds)
-        score_path = out / "score.json"
-        if score_path.exists() and not args.regrade:
-            score = json.loads(score_path.read_text())
-        elif not info["has_prediction"]:
-            score = {"category": "not_run", "resolved": False, "score": 0.0, "is_model_failure": False}
-        elif info["exit_status"] not in MODEL_EXIT_STATUSES:
-            out.mkdir(parents=True, exist_ok=True)
-            score = {"category": ev.INFRA_ERROR, "resolved": False, "score": 0.0, "is_model_failure": False,
-                     "infra_error": f"agent exit_status={info['exit_status']}: {info['exception']}"}
-            score_path.write_text(json.dumps(score, indent=2))
-        else:
-            patch = preds[iid].get("model_patch") or ""
-            score = ev.evaluate(iid, patch, out, args.hidden_root, workers=args.workers, timeout=args.timeout)
-        keep = ("category", "resolved", "score", "f2p_passed", "f2p_total", "p2p_not_passed", "p2p_total",
-                "patch_files_kept", "patch_files_dropped", "apply_mode", "infra_error", "duration_s")
-        row = {**info, **{k: score.get(k) for k in keep}}
-        row["eval_seconds"] = row.pop("duration_s")
+        row = grade_instance(args.run_dir, iid, preds, results_dir, args.hidden_root, workers=args.workers,
+                             timeout=args.timeout, regrade=args.regrade)
         print(json.dumps({k: row[k] for k in ("instance_id", "exit_status", "category", "score", "api_calls",
                                               "cost_usd")}), flush=True)
         return row
