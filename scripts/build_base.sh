@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Build the shared base image. Usage: scripts/build_base.sh
+# Build a shared base image.
+# Usage: scripts/build_base.sh            -> sqlglot-bench-base:py312         (requirements.txt)
+#        scripts/build_base.sh legacy     -> sqlglot-bench-base:py312-legacy  (requirements-legacy.txt)
 # Behind a TLS-intercepting proxy set BENCH_CA_BUNDLE=/path/to/ca.crt (uses host network + proxy env).
 set -euo pipefail
 cd "$(dirname "$0")/../environment"
-IMAGE="${BENCH_BASE_IMAGE:-sqlglot-bench-base:py312}"
-extra=()
+if [ "${1:-}" = "legacy" ]; then IMAGE="sqlglot-bench-base:py312-legacy"; REQS="requirements-legacy.txt"
+else IMAGE="sqlglot-bench-base:py312"; REQS="requirements.txt"; fi
+extra=(--build-arg "REQUIREMENTS=$REQS")
 if [ -n "${BENCH_CA_BUNDLE:-}" ]; then
   extra+=(--network host --secret "id=cacert,src=${BENCH_CA_BUNDLE}")
   for v in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy; do

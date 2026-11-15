@@ -29,6 +29,10 @@ sys.path.insert(0, str(ROOT / "eval"))
 import evaluate as ev  # noqa: E402
 
 REPO_URL = "https://github.com/tobymao/sqlglot"
+# duckdb 2.0.0 (2026-10-21) made two upstream tests fail on older sqlglot commits, so commits
+# before that date are built on the legacy dependency set (see environment/requirements-legacy.txt).
+LEGACY_CUTOFF = "2026-10-21"
+BASE_IMAGES = {"current": "sqlglot-bench-base:py312", "legacy": "sqlglot-bench-base:py312-legacy"}
 
 
 def git(repo: Path, *args: str, binary: bool = False):
@@ -52,7 +56,7 @@ def main() -> None:
     ap.add_argument("--repo-dir", type=Path, required=True, help="local clone of tobymao/sqlglot (full history)")
     ap.add_argument("--pr", type=int, required=True)
     ap.add_argument("--ref", default="origin/main")
-    ap.add_argument("--base-image", default="sqlglot-bench-base:py312")
+    ap.add_argument("--base-image", default="auto", help="'auto' (by fix-commit date) or an image name")
     ap.add_argument("--tasks-dir", type=Path, default=ROOT / "tasks" / "instances")
     ap.add_argument("--hidden-root", type=Path, default=ROOT / "hidden")
     ap.add_argument("--prompts-dir", type=Path, default=ROOT / "tasks" / "prompts")
@@ -66,6 +70,8 @@ def main() -> None:
     fix, base, date, subject = resolve_pr(repo, args.pr, args.ref)
     iid = f"sqlglot__pr{args.pr}"
     image = f"sqlglot-bench:pr{args.pr}"
+    if args.base_image == "auto":
+        args.base_image = BASE_IMAGES["legacy" if date[:10] < LEGACY_CUTOFF else "current"]
     timings: dict[str, float] = {}
 
     # --- classify changed files -------------------------------------------------------
