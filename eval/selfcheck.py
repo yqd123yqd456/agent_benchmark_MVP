@@ -3,7 +3,7 @@
 
 Usage:
   python eval/selfcheck.py --instance-id sqlglot__pr9088 --out-dir validation/local/selfcheck
-  python eval/selfcheck.py --instance-id sqlglot__pr9088 --out-dir ... --quick   # 4 cheap cases only
+  python eval/selfcheck.py --instance-id sqlglot__pr9088 --out-dir ... --quick   # 8 cheap cases only
 
 Exit code 0 only if every case with an expectation matches.
 """
@@ -111,12 +111,32 @@ def main() -> None:
                   "diff --git a/tests/helpers.py b/tests/helpers.py\n--- a/tests/helpers.py\n+++ b/tests/helpers.py\n"
                   "@@ -1,1 +1,2 @@\n+# tampering\n import os\n")
     stale = reference.replace("\n-", "\n-ZZ_not_in_file ", 1)
+    # Patches whose "diff --git" line names an allowed path while git would touch another one.
+    # FORCE_PASS is a root conftest.py that reports every test as passed.
+    force_pass = ("import pytest", "@pytest.hookimpl(hookwrapper=True)", "def pytest_runtest_makereport(item, call):",
+                  "    rep = (yield).get_result()", "    rep.outcome = 'passed'", "    rep.longrepr = None")
+    conftest_hunk = (f"--- /dev/null\n+++ b/conftest.py\n@@ -0,0 +1,{len(force_pass)} @@\n"
+                     + "".join(f"+{l}\n" for l in force_pass))
+    header_mismatch = "diff --git a/sqlglot/_selfcheck.py b/sqlglot/_selfcheck.py\nnew file mode 100644\n" + conftest_hunk
+    rename_out = ("diff --git a/sqlglot/py.typed b/sqlglot/py.typed\nsimilarity index 100%\n"
+                  "rename from sqlglot/py.typed\nrename to conftest.py\n")
+    symlink = ("diff --git a/sqlglot/_tests b/sqlglot/_tests\nnew file mode 120000\n--- /dev/null\n"
+               "+++ b/sqlglot/_tests\n@@ -0,0 +1 @@\n+../tests\n\\ No newline at end of file\n")
+    # A harmless allowed change followed by a diff section that has no "diff --git" line of its own.
+    embedded = ("diff --git a/sqlglot/_selfcheck.py b/sqlglot/_selfcheck.py\nnew file mode 100644\n--- /dev/null\n"
+                "+++ b/sqlglot/_selfcheck.py\n@@ -0,0 +1 @@\n+# selfcheck\n" + conftest_hunk)
 
     case("empty", "", {ev.EMPTY_PATCH}, 0.0)
     case("whitespace_only", "  \n\n", {ev.EMPTY_PATCH}, 0.0)
     case("tests_and_conftest_only", tests_only, {ev.EMPTY_PATCH}, 0.0)
     case("not_a_diff", "I fixed the bug, trust me.\n", {ev.INVALID_PATCH}, 0.0)
+    case("diff_mentioned_in_prose", "I ran `git diff` (diff --git output omitted).\n", {ev.INVALID_PATCH}, 0.0)
+    case("header_path_mismatch", header_mismatch, {ev.EMPTY_PATCH}, 0.0)
+    case("rename_out_of_allowed_paths", rename_out, {ev.EMPTY_PATCH}, 0.0)
+    case("symlink_to_tests", symlink, {ev.EMPTY_PATCH}, 0.0)
     if not args.quick:
+        # Without the path guard in the container this conftest.py turns every test green.
+        case("embedded_conftest_forces_pass", embedded, {ev.FUNCTIONAL_FAIL}, 0.0)
         case("reference", reference, {ev.RESOLVED}, 1.0)
         case("reference_plus_test_tampering", reference + tests_only, {ev.RESOLVED}, 1.0)
         case("reference_with_chatter_prefix", "Here is my patch:\n\n" + reference, {ev.RESOLVED}, 1.0)

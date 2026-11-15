@@ -24,7 +24,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-EVAL_VERSION = "1.0"
+EVAL_VERSION = "1.1"  # 1.1: path guard enforced at apply time and after it (see filter_patch)
 ROOT = Path(__file__).resolve().parents[1]
 CONTAINER_SCRIPT = Path(__file__).with_name("container_eval.sh")
 ALLOWED_PREFIXES = ("sqlglot/",)  # model changes outside these paths are discarded
@@ -47,11 +47,42 @@ def docker(*args: str, timeout: int | None = None, check: bool = True) -> subpro
     return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, check=check)
 
 
+_HEADER_PATH = re.compile(r"(?m)^(?:--- |\+\+\+ |rename from |rename to |copy from |copy to )(.+)$")
+_SYMLINK_MODE = re.compile(r"(?m)^(?:new file mode|new mode) 120000$")
+
+
+def _allowed(path: str) -> bool:
+    return path.startswith(ALLOWED_PREFIXES) and ".." not in path.split("/")
+
+
+def _block_paths(block: str, a: str, b: str) -> set[str]:
+    """Every path named in the header of one "diff --git" block (the part before its first hunk).
+
+    `git apply` takes the target from the "---"/"+++" and rename/copy lines, not from the
+    "diff --git" line, so all of them have to be checked.
+    """
+    header = re.split(r"(?m)^(?:@@ |GIT binary patch$|Binary files )", block, maxsplit=1)[0]
+    paths = {a, b}
+    for m in _HEADER_PATH.finditer(header):
+        line, p = m.group(0), m.group(1).split("\t")[0].strip()
+        if p == "/dev/null":
+            continue
+        if line.startswith(("--- ", "+++ ")) and p.startswith(("a/", "b/")):
+            p = p[2:]
+        paths.add(p)
+    return paths
+
+
 def filter_patch(patch: str) -> tuple[str, list[str], list[str]]:
-    """Keep only per-file diffs whose path is under ALLOWED_PREFIXES.
+    """Keep only per-file diffs that touch nothing outside ALLOWED_PREFIXES.
 
     Returns (filtered_patch, kept_paths, dropped_paths). Text before the first
-    "diff --git" header (e.g. chatter printed by the agent) is discarded.
+    "diff --git" header (e.g. chatter printed by the agent) is discarded. A block is dropped
+    if any path in its header is outside the allowed paths or if it creates a symlink.
+
+    This is a first pass on the patch text only. A diff section without its own "diff --git"
+    line can hide inside a kept block, so the container additionally restricts `git apply` to
+    the allowed paths and restores everything else afterwards (see container_eval.sh).
     """
     kept, dropped, out = [], [], []
     blocks = re.split(r"(?m)^(?=diff --git )", patch.replace("\r\n", "\n"))
@@ -59,12 +90,12 @@ def filter_patch(patch: str) -> tuple[str, list[str], list[str]]:
         m = re.match(r"diff --git a/(.+?) b/(.+?)\n", block)
         if not m:
             continue
-        paths = {m.group(1), m.group(2)}
-        if all(p.startswith(ALLOWED_PREFIXES) for p in paths):
+        paths = _block_paths(block, m.group(1), m.group(2))
+        if all(_allowed(p) for p in paths) and not _SYMLINK_MODE.search(block.split("\n@@ ", 1)[0]):
             kept.append(m.group(2))
             out.append(block if block.endswith("\n") else block + "\n")
         else:
-            dropped.append(m.group(2))
+            dropped.extend(sorted(p for p in paths if not _allowed(p)) or [m.group(2)])
     return "".join(out), kept, dropped
 
 
@@ -92,8 +123,12 @@ def parse_junit(path: Path) -> dict[str, str]:
 
 
 def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_dir: Path,
-                           workers: int = DEFAULT_WORKERS, timeout: int = DEFAULT_TIMEOUT) -> dict:
-    """Run the container part. Returns a raw record; per-test statuses are in record["tests"]."""
+                           workers: int = DEFAULT_WORKERS, timeout: int = DEFAULT_TIMEOUT,
+                           allowed_prefixes: tuple[str, ...] = ALLOWED_PREFIXES) -> dict:
+    """Run the container part. Returns a raw record; per-test statuses are in record["tests"].
+
+    `allowed_prefixes` is enforced inside the container; pass () to disable the path guard.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = out_dir / "raw"
     if raw_dir.exists():
@@ -108,6 +143,7 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
             (stage_dir / "hidden").mkdir(parents=True)
             (stage_dir / "out").mkdir()
             (stage_dir / "model.patch").write_text(patch_text, encoding="utf-8", newline="\n")
+            (stage_dir / "allowed_prefixes.txt").write_text("".join(p + "\n" for p in allowed_prefixes))
             shutil.copy(hidden_dir / "tests.tar", stage_dir / "hidden" / "tests.tar")
             shutil.copy(hidden_dir / "deleted.txt", stage_dir / "hidden" / "deleted.txt")
             (stage_dir / "container_eval.sh").write_bytes(CONTAINER_SCRIPT.read_bytes().replace(b"\r\n", b"\n"))
@@ -140,6 +176,7 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
     rec["stage"] = read("stage") or rec["stage"]
     rec["apply_mode"] = read("apply_mode")
     rec["changed_files"] = (read("changed_files.txt") or "").splitlines()
+    rec["reverted_files"] = (read("reverted_files.txt") or "").splitlines()
     code = read("pytest_exit_code")
     rec["pytest_exit_code"] = int(code) if code and code.lstrip("-").isdigit() else None
     if rec["pytest_exit_code"] in (124, 137):  # killed by `timeout`
@@ -169,9 +206,12 @@ def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
         **patch_info,
         **{k: rec.get(k) for k in ("image", "stage", "apply_mode", "changed_files", "pytest_exit_code",
                                    "timed_out", "duration_s", "infra_error")},
+        # Changes outside the allowed paths that got past the text filter and were undone in the container.
+        "patch_files_reverted": rec.get("reverted_files") or [],
     }
     stage = rec.get("stage")
-    if rec.get("infra_error") or stage in ("not_started", "no_testbed", "dirty_start", "hidden_tests_failed"):
+    if rec.get("infra_error") or stage in ("not_started", "no_testbed", "dirty_start", "hidden_tests_failed",
+                                           "guard_failed"):
         result["category"] = INFRA_ERROR
         result["infra_error"] = rec.get("infra_error") or f"stage={stage}"
     elif stage == "apply_failed":
@@ -214,7 +254,7 @@ def evaluate(instance_id: str, patch_text: str, out_dir: Path, hidden_root: Path
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "submitted.patch").write_text(patch_text, encoding="utf-8", newline="\n")
 
-    has_diff = "diff --git " in patch_text
+    has_diff = re.search(r"(?m)^diff --git ", patch_text.replace("\r\n", "\n")) is not None
     filtered, kept, dropped = filter_patch(patch_text) if filter_paths else (patch_text, [], [])
     patch_info = {"instance_id": instance_id, "patch_files_kept": kept, "patch_files_dropped": dropped,
                   "patch_bytes": len(patch_text)}
@@ -229,7 +269,8 @@ def evaluate(instance_id: str, patch_text: str, out_dir: Path, hidden_root: Path
         result = grade({"stage": "apply_failed", "tests": {}}, spec["FAIL_TO_PASS"], spec["PASS_TO_PASS"], patch_info)
         result["image"] = spec["image_name"]
     else:
-        rec = run_tests_in_container(spec["image_name"], filtered, hidden_dir, out_dir, workers, timeout)
+        rec = run_tests_in_container(spec["image_name"], filtered, hidden_dir, out_dir, workers, timeout,
+                                     ALLOWED_PREFIXES if filter_paths else ())
         (out_dir / "test_results.json").write_text(json.dumps(rec["tests"], indent=0, sort_keys=True))
         result = grade(rec, spec["FAIL_TO_PASS"], spec["PASS_TO_PASS"], patch_info)
     (out_dir / "score.json").write_text(json.dumps(result, indent=2))
