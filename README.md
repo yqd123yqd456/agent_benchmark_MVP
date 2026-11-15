@@ -17,7 +17,7 @@ validated; the grader self-check passes; the agent pipeline was exercised end to
 | Prompt | Hand-written issue-style statement in `tasks/prompts/<id>.md` (behaviour and examples, no file names) |
 | Agent environment | Task image, `--network none`, 2 CPUs / 4 GB; no upstream history, no PyPI copy of sqlglot |
 | Hidden material | Post-fix test files and the reference patch under `hidden/<id>/`; never copied into the agent image |
-| Grading | New container from the task image; model patch restricted to `sqlglot/**`; hidden tests overwrite `tests/`; full test suite |
+| Grading | New container from the task image; model patch restricted to `sqlglot/**` (patch text filter, `git apply --include`, and a restore of everything else after applying); hidden tests overwrite `tests/`; full test suite |
 | Score | `resolved` (all FAIL_TO_PASS and all PASS_TO_PASS tests pass) and a partial `score` in [0, 1] |
 
 ## Layout
@@ -51,7 +51,7 @@ pip install -r requirements-host.txt
 ## Reproduce the validation of one task
 
 Builds both base images if missing, rebuilds the task, re-validates it (base fails / reference
-passes, twice each), runs the 16-case grader self-check and compares with the committed files.
+passes, twice each), runs the 21-case grader self-check and compares with the committed files.
 Takes about 15 minutes on 4 cores. No API key needed.
 
 ```bash
