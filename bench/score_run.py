@@ -59,6 +59,7 @@ ROW_KEYS = ("category", "resolved", "score", "f2p_passed", "f2p_total", "p2p_not
 
 def grade_instance(run_dir: Path, iid: str, preds: dict, results_dir: Path, hidden_root: Path, *,
                    workers: int = ev.DEFAULT_WORKERS, timeout: int = ev.DEFAULT_TIMEOUT,
+                   cpus: str | None = None, memory: str | None = None,
                    regrade: bool = False) -> dict:
     """Grade one instance of a run directory (or reuse its score.json) and return a result row."""
     out = results_dir / iid
@@ -77,7 +78,8 @@ def grade_instance(run_dir: Path, iid: str, preds: dict, results_dir: Path, hidd
         score_path.write_text(json.dumps(score, indent=2))
     else:
         patch = preds[iid].get("model_patch") or ""
-        score = ev.evaluate(iid, patch, out, hidden_root, workers=workers, timeout=timeout)
+        score = ev.evaluate(iid, patch, out, hidden_root, workers=workers, timeout=timeout,
+                            cpus=cpus, memory=memory)
     row = {**info, **{k: score.get(k) for k in ROW_KEYS}}
     row["eval_seconds"] = row.pop("duration_s")
     row["submitted_patch"] = bool(info["has_prediction"] and (preds[iid].get("model_patch") or "").strip())
@@ -93,6 +95,8 @@ def main() -> None:
     ap.add_argument("--jobs", type=int, default=1, help="instances graded in parallel")
     ap.add_argument("--workers", type=int, default=ev.DEFAULT_WORKERS, help="pytest workers per instance")
     ap.add_argument("--timeout", type=int, default=ev.DEFAULT_TIMEOUT)
+    ap.add_argument("--cpus", help="Docker CPU cap per scoring container")
+    ap.add_argument("--memory", help="Docker memory cap per scoring container")
     ap.add_argument("--regrade", action="store_true")
     args = ap.parse_args()
 
@@ -103,7 +107,7 @@ def main() -> None:
 
     def one(iid: str) -> dict:
         row = grade_instance(args.run_dir, iid, preds, results_dir, args.hidden_root, workers=args.workers,
-                             timeout=args.timeout, regrade=args.regrade)
+                             timeout=args.timeout, regrade=args.regrade, cpus=args.cpus, memory=args.memory)
         print(json.dumps({k: row[k] for k in ("instance_id", "exit_status", "category", "score", "api_calls",
                                               "cost_usd")}), flush=True)
         return row

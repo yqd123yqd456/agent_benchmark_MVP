@@ -24,7 +24,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-EVAL_VERSION = "1.1"  # 1.1: path guard enforced at apply time and after it (see filter_patch)
+EVAL_VERSION = "1.2"  # Retains 1.1 path guards; adds configurable, recorded CPU/memory limits.
 ROOT = Path(__file__).resolve().parents[1]
 CONTAINER_SCRIPT = Path(__file__).with_name("container_eval.sh")
 ALLOWED_PREFIXES = ("sqlglot/",)  # model changes outside these paths are discarded
@@ -124,18 +124,21 @@ def parse_junit(path: Path) -> dict[str, str]:
 
 def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_dir: Path,
                            workers: int = DEFAULT_WORKERS, timeout: int = DEFAULT_TIMEOUT,
-                           allowed_prefixes: tuple[str, ...] = ALLOWED_PREFIXES) -> dict:
+                           allowed_prefixes: tuple[str, ...] = ALLOWED_PREFIXES, *,
+                           cpus: str | None = None, memory: str | None = None) -> dict:
     """Run the container part. Returns a raw record; per-test statuses are in record["tests"].
 
     `allowed_prefixes` is enforced inside the container; pass () to disable the path guard.
     """
+    cpus = str(cpus) if cpus is not None else str(max(1, workers))
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = out_dir / "raw"
     if raw_dir.exists():
         shutil.rmtree(raw_dir)
     name = f"sqlglot-bench-eval-{uuid.uuid4().hex[:10]}"
     rec: dict = {"image": image, "stage": "not_started", "tests": {}, "infra_error": None,
-                 "timed_out": False, "pytest_exit_code": None, "apply_mode": None}
+                 "timed_out": False, "pytest_exit_code": None, "apply_mode": None,
+                 "resources": {"cpus": cpus, "memory": memory, "pytest_workers": workers}}
     t0 = time.time()
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -148,9 +151,8 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
             shutil.copy(hidden_dir / "deleted.txt", stage_dir / "hidden" / "deleted.txt")
             (stage_dir / "container_eval.sh").write_bytes(CONTAINER_SCRIPT.read_bytes().replace(b"\r\n", b"\n"))
 
-            # CPU cap = number of pytest workers, so grading load is predictable when jobs run side by side.
-            docker("run", "-d", "--name", name, "--network", "none", "--cpus", str(max(1, workers)),
-                   "-w", "/testbed", image,
+            limits = (["--cpus", str(cpus)] if cpus else []) + (["--memory", memory] if memory else [])
+            docker("run", "-d", "--name", name, "--network", "none", *limits, "-w", "/testbed", image,
                    "sleep", str(timeout + 300), timeout=120)
             docker("cp", str(stage_dir), f"{name}:/eval", timeout=120)
             try:
@@ -205,7 +207,7 @@ def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
         "tests_reported": len(tests),
         **patch_info,
         **{k: rec.get(k) for k in ("image", "stage", "apply_mode", "changed_files", "pytest_exit_code",
-                                   "timed_out", "duration_s", "infra_error")},
+                                   "timed_out", "duration_s", "infra_error", "resources")},
         # Changes outside the allowed paths that got past the text filter and were undone in the container.
         "patch_files_reverted": rec.get("reverted_files") or [],
     }
@@ -247,6 +249,7 @@ def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
 
 def evaluate(instance_id: str, patch_text: str, out_dir: Path, hidden_root: Path, *,
              workers: int = DEFAULT_WORKERS, timeout: int = DEFAULT_TIMEOUT,
+             cpus: str | None = None, memory: str | None = None,
              spec_override: dict | None = None, hidden_dir_override: Path | None = None,
              filter_paths: bool = True) -> dict:
     hidden_dir = hidden_dir_override or hidden_root / instance_id
@@ -270,7 +273,8 @@ def evaluate(instance_id: str, patch_text: str, out_dir: Path, hidden_root: Path
         result["image"] = spec["image_name"]
     else:
         rec = run_tests_in_container(spec["image_name"], filtered, hidden_dir, out_dir, workers, timeout,
-                                     ALLOWED_PREFIXES if filter_paths else ())
+                                     ALLOWED_PREFIXES if filter_paths else (),
+                                     cpus=cpus, memory=memory)
         (out_dir / "test_results.json").write_text(json.dumps(rec["tests"], indent=0, sort_keys=True))
         result = grade(rec, spec["FAIL_TO_PASS"], spec["PASS_TO_PASS"], patch_info)
     (out_dir / "score.json").write_text(json.dumps(result, indent=2))
@@ -288,6 +292,8 @@ def main() -> None:
     ap.add_argument("--hidden-root", type=Path, default=ROOT / "hidden")
     ap.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    ap.add_argument("--cpus", help="Docker CPU cap per scoring container")
+    ap.add_argument("--memory", help="Docker memory cap per scoring container")
     args = ap.parse_args()
     if args.reference:
         patch = (args.hidden_root / args.instance_id / "reference.patch").read_text()
@@ -296,7 +302,7 @@ def main() -> None:
     else:
         patch = args.patch_file.read_text(errors="replace")
     result = evaluate(args.instance_id, patch, args.out_dir, args.hidden_root,
-                      workers=args.workers, timeout=args.timeout)
+                      workers=args.workers, timeout=args.timeout, cpus=args.cpus, memory=args.memory)
     print(json.dumps({k: result[k] for k in ("instance_id", "category", "resolved", "score", "f2p_passed",
                                              "f2p_total", "p2p_not_passed", "p2p_total", "duration_s")}))
 
