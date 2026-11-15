@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Build and validate one task from a merged sqlglot PR.
+
+Steps
+  1. Resolve the PR's squash commit (fix) and its parent (base) in a local clone.
+  2. Export the base snapshot and build the task image (no upstream git history inside).
+  3. Store hidden material OUTSIDE the image: post-fix test files and the reference patch.
+  4. Validate through the real grader, each run in a fresh container:
+       base + hidden tests      -> some tests must fail
+       reference + hidden tests -> those tests must pass
+     FAIL_TO_PASS = not passing in every base run and passing in every reference run.
+     PASS_TO_PASS = passing in every run of both. Tests with inconsistent status are dropped.
+
+Usage:
+  python tasks/build_task.py --repo-dir .cache/sqlglot --pr 9088
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "eval"))
+import evaluate as ev  # noqa: E402
+
+REPO_URL = "https://github.com/tobymao/sqlglot"
+
+
+def git(repo: Path, *args: str, binary: bool = False):
+    p = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True)
+    return p.stdout if binary else p.stdout.decode("utf-8", errors="replace")
+
+
+def resolve_pr(repo: Path, pr: int, ref: str) -> tuple[str, str, str, str]:
+    log = git(repo, "log", "--first-parent", "--format=%H\t%P\t%cI\t%s", "-F", f"--grep=(#{pr})", ref)
+    hits = [l.split("\t", 3) for l in log.splitlines() if l.rstrip().endswith(f"(#{pr})")]
+    if len(hits) != 1:
+        raise SystemExit(f"expected exactly one first-parent commit for PR #{pr}, found {len(hits)}")
+    sha, parents, date, subject = hits[0]
+    if len(parents.split()) != 1:
+        raise SystemExit(f"PR #{pr}: commit {sha} is not a single-parent (squash) commit")
+    return sha, parents, date, subject
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--repo-dir", type=Path, required=True, help="local clone of tobymao/sqlglot (full history)")
+    ap.add_argument("--pr", type=int, required=True)
+    ap.add_argument("--ref", default="origin/main")
+    ap.add_argument("--base-image", default="sqlglot-bench-base:py312")
+    ap.add_argument("--tasks-dir", type=Path, default=ROOT / "tasks" / "instances")
+    ap.add_argument("--hidden-root", type=Path, default=ROOT / "hidden")
+    ap.add_argument("--prompts-dir", type=Path, default=ROOT / "tasks" / "prompts")
+    ap.add_argument("--build-dir", type=Path, default=ROOT / ".build")
+    ap.add_argument("--runs", type=int, default=2, help="validation repetitions per state")
+    ap.add_argument("--workers", type=int, default=ev.DEFAULT_WORKERS)
+    ap.add_argument("--timeout", type=int, default=ev.DEFAULT_TIMEOUT)
+    args = ap.parse_args()
+
+    repo = args.repo_dir
+    fix, base, date, subject = resolve_pr(repo, args.pr, args.ref)
+    iid = f"sqlglot__pr{args.pr}"
+    image = f"sqlglot-bench:pr{args.pr}"
+    timings: dict[str, float] = {}
+
+    # --- classify changed files -------------------------------------------------------
+    changes = [l.split("\t") for l in git(repo, "diff", "--name-status", "--no-renames", base, fix).splitlines()]
+    src = [p for s, p in changes if p.startswith("sqlglot/")]
+    test_changed = [p for s, p in changes if p.startswith("tests/") and s != "D"]
+    test_deleted = [p for s, p in changes if p.startswith("tests/") and s == "D"]
+    other = [p for s, p in changes if not p.startswith(("sqlglot/", "tests/"))]
+    if not src or not (test_changed or test_deleted) or other:
+        raise SystemExit(f"PR #{args.pr} is not a src+tests-only change (src={src}, other={other})")
+
+    # --- hidden material (never enters the image) -------------------------------------
+    hidden = args.hidden_root / iid
+    hidden.mkdir(parents=True, exist_ok=True)
+    if test_changed:
+        (hidden / "tests.tar").write_bytes(git(repo, "archive", "--format=tar", fix, "--", *test_changed, binary=True))
+    else:
+        raise SystemExit("PR only deletes tests; unsupported")
+    (hidden / "deleted.txt").write_text("".join(p + "\n" for p in test_deleted))
+    reference = git(repo, "diff", "--binary", "--no-renames", base, fix, "--", "sqlglot/")
+    (hidden / "reference.patch").write_text(reference, encoding="utf-8", newline="\n")
+
+    # --- task image -------------------------------------------------------------------
+    ctx = args.build_dir / iid
+    if ctx.exists():
+        shutil.rmtree(ctx)
+    (ctx / "testbed").mkdir(parents=True)
+    tar = subprocess.Popen(["git", "-C", str(repo), "archive", "--format=tar", base], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-x", "-C", str(ctx / "testbed")], stdin=tar.stdout, check=True)
+    if tar.wait() != 0:
+        raise SystemExit("git archive failed")
+    t0 = time.time()
+    p = subprocess.run(["docker", "build", "-q", "--network", "none", "--build-arg", f"BASE_IMAGE={args.base_image}",
+                        "-f", str(ROOT / "environment" / "Dockerfile.task"), "-t", image, str(ctx)],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise SystemExit(f"docker build failed:\n{p.stderr[-3000:]}")
+    timings["image_build_s"] = round(time.time() - t0, 1)
+    image_id = p.stdout.strip()
+    shutil.rmtree(ctx)
+
+    # --- leak checks on the image -----------------------------------------------------
+    chk = subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", image, "bash", "-c",
+         "cd /testbed && git rev-list --count HEAD && git status --porcelain | wc -l && "
+         "python -c \"import sqlglot,sys; print(sqlglot.__file__)\" && "
+         "(pip list 2>/dev/null | grep -ci '^sqlglot' || true)"],
+        capture_output=True, text=True, check=True).stdout.split()
+    leak = {"git_commits_in_image": int(chk[0]), "dirty_files": int(chk[1]),
+            "sqlglot_imported_from": chk[2], "pip_sqlglot_packages": int(chk[3])}
+    if leak != {"git_commits_in_image": 1, "dirty_files": 0,
+                "sqlglot_imported_from": "/testbed/sqlglot/__init__.py", "pip_sqlglot_packages": 0}:
+        raise SystemExit(f"image leak check failed: {leak}")
+
+    # --- validation through the grader ------------------------------------------------
+    val_dir = hidden / "validation"
+    if val_dir.exists():
+        shutil.rmtree(val_dir)
+    runs: dict[str, list[dict]] = {"base": [], "reference": []}
+    summary = []
+    for state, patch in (("base", ""), ("reference", reference)):
+        for i in range(args.runs):
+            out = val_dir / f"{state}_run{i + 1}"
+            rec = ev.run_tests_in_container(image, patch, hidden, out, args.workers, args.timeout)
+            (out / "test_results.json").write_text(json.dumps(rec["tests"], indent=0, sort_keys=True))
+            if rec["infra_error"] or rec["stage"] != "tests_ran" or not rec["tests"]:
+                raise SystemExit(f"validation run failed ({state} #{i + 1}): stage={rec['stage']} "
+                                 f"infra={rec['infra_error']} exit={rec['pytest_exit_code']}")
+            runs[state].append(rec["tests"])
+            counts: dict[str, int] = {}
+            for s in rec["tests"].values():
+                counts[s] = counts.get(s, 0) + 1
+            summary.append({"state": state, "run": i + 1, "pytest_exit_code": rec["pytest_exit_code"],
+                            "duration_s": rec["duration_s"], "counts": counts})
+            print(json.dumps(summary[-1]), flush=True)
+
+    all_ids = sorted(set().union(*[set(r) for rs in runs.values() for r in rs]))
+
+    def statuses(state: str, tid: str) -> set[str]:
+        return {r.get(tid, "missing") for r in runs[state]}
+
+    f2p, p2p, flaky, ref_not_passing = [], [], [], []
+    for tid in all_ids:
+        b, r = statuses("base", tid), statuses("reference", tid)
+        if len(b) > 1 or len(r) > 1:
+            flaky.append(tid)
+        elif r == {"passed"} and b == {"passed"}:
+            p2p.append(tid)
+        elif r == {"passed"} and b <= {"failed", "error", "missing"}:
+            f2p.append(tid)
+        elif r != {"passed"} and r != {"skipped"}:
+            ref_not_passing.append(tid)
+    valid = bool(f2p)
+
+    prompt_file = args.prompts_dir / f"{iid}.md"
+    prompt = prompt_file.read_text(encoding="utf-8").strip() if prompt_file.exists() else ""
+
+    numstat = [l.split("\t") for l in git(repo, "diff", "--numstat", base, fix, "--", "sqlglot/").splitlines()]
+    spec = {
+        "instance_id": iid, "image_name": image, "image_id": image_id,
+        "FAIL_TO_PASS": f2p, "PASS_TO_PASS": p2p,
+        "flaky_excluded": flaky, "reference_not_passing": ref_not_passing,
+        "hidden_test_files": test_changed, "deleted_test_files": test_deleted,
+        "validation": {"runs_per_state": args.runs, "summary": summary, "valid": valid,
+                       "reference_clean": not ref_not_passing, "leak_check": leak},
+        "timings": timings,
+    }
+    (hidden / "spec.json").write_text(json.dumps(spec, indent=1))
+
+    task = {
+        "instance_id": iid, "repo": "tobymao/sqlglot", "repo_url": REPO_URL, "pr_number": args.pr,
+        "pr_subject": subject, "fix_commit": fix, "base_commit": base, "fix_commit_date": date,
+        "image_name": image, "base_image": args.base_image,
+        "problem_statement": prompt, "prompt_status": "handwritten" if prompt else "missing",
+        "allowed_patch_paths": list(ev.ALLOWED_PREFIXES),
+        "strata": {"src_files": [n[2] for n in numstat],
+                   "src_lines_changed": sum(int(n[0]) + int(n[1]) for n in numstat if n[0] != "-"),
+                   "n_fail_to_pass": len(f2p), "n_pass_to_pass": len(p2p)},
+    }
+    args.tasks_dir.mkdir(parents=True, exist_ok=True)
+    (args.tasks_dir / f"{iid}.json").write_text(json.dumps(task, indent=1))
+    print(json.dumps({"instance_id": iid, "valid": valid, "n_f2p": len(f2p), "n_p2p": len(p2p),
+                      "flaky": len(flaky), "reference_not_passing": len(ref_not_passing),
+                      "image_build_s": timings["image_build_s"]}))
+    if not valid:
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()

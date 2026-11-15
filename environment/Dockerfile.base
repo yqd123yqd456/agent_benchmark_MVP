@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# Base image shared by all tasks: Python + git + pinned test dependencies.
+ARG PYTHON_IMAGE=python:3.12-bookworm@sha256:4209fae09a3e20afd863e528bfddc235da5fd5977983e1996cd54cc9a72e6267
+FROM ${PYTHON_IMAGE}
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/testbed \
+    PAGER=cat
+
+COPY requirements.txt /tmp/requirements.txt
+# The optional secret is only needed behind a TLS-intercepting proxy (see scripts/build_base.sh).
+RUN --mount=type=secret,id=cacert,required=false \
+    if [ -s /run/secrets/cacert ]; then export PIP_CERT=/run/secrets/cacert; fi; \
+    pip install -r /tmp/requirements.txt && pip freeze > /pip-freeze.txt
+
+RUN git config --system user.name "bench" \
+ && git config --system user.email "bench@example.invalid" \
+ && git config --system --add safe.directory "*"
+
+WORKDIR /testbed

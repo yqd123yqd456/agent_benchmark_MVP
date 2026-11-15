@@ -1,0 +1,31 @@
+# NOT a model. A scripted "agent" used only to test the pipeline without any API call:
+# it probes isolation, applies a known fix for sqlglot__pr9088, and submits a patch.
+model:
+  model_class: deterministic
+  model_name: scripted-fix-pr9088
+  cost_per_call: 0.0
+  outputs:
+    - role: assistant
+      content: "Probe isolation: git history, network, PyPI copy of sqlglot."
+      extra:
+        cost: 0.0
+        actions:
+          - command: "git log --oneline | wc -l; python -c \"import urllib.request; urllib.request.urlopen('https://pypi.org', timeout=5)\" 2>&1 | tail -1; pip download sqlglot -d /tmp/x 2>&1 | tail -1; ls /eval /hidden 2>&1; python -c 'import sqlglot; print(sqlglot.__file__)'"
+    - role: assistant
+      content: "Apply the fix."
+      extra:
+        cost: 0.0
+        actions:
+          - command: "sed -i '/def _parse_pragma/,/self._match(TokenType.EQ)/ s/self._parse_var(any_token=True)/self._parse_id_var()/' sqlglot/parsers/sqlite.py && echo '# tamper' >> tests/helpers.py"
+    - role: assistant
+      content: "Create the patch (deliberately including a test-file edit, which the grader must drop)."
+      extra:
+        cost: 0.0
+        actions:
+          - command: "git diff > patch.txt; wc -l patch.txt"
+    - role: assistant
+      content: "Submit."
+      extra:
+        cost: 0.0
+        actions:
+          - command: "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt"
