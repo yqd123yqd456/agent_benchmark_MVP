@@ -22,13 +22,13 @@ the test files holding the task's FAIL_TO_PASS tests. "Covered" means that varia
 not broken, and failed at least one FAIL_TO_PASS test. Only target-test files were run for these
 variants, so this is evidence about FAIL_TO_PASS detection, not a full grading run.
 
-Result for the 14 current tasks (80 requirements): 75 covered, 0 not covered, 5 not separable.
+Result for the 14 current tasks (75 requirements; an earlier version of this file said 80, a counting error): 70 covered by an executed omission variant, 0 not covered, 5 with assertion-level evidence only (see below).
 
 Before the corrections, 3 requirements were not covered: both `VERSION()` parts of `w6987_6991`
 (a patch omitting them was accepted) and the compiled-build leak of `w9026_9024`. After the
 corrections the omission variants for the `VERSION()` parts are rejected.
 
-Not separable (omission not verified; treat as **unverified**):
+Not separable by `git revert` (no executed omission variant). For each of the five, the upstream hidden test asserts the same input/output as a prompt example that was executed and fails on the start state; four of them have a dedicated FAIL_TO_PASS test method added by that PR alone. This is recorded as `assertion_evidence_only` in the coverage file, not as covered:
 
 | Requirement | PR |
 |---|---|
@@ -43,8 +43,10 @@ Re-validated under the new admission rule with 2 base + 2 reference runs: `w6650
 `w6768_6761`, `w6807_6814`, `w6987_6991` (v2), `w7108_7115`, `w8208_8202`, `w8667_8674`,
 `w8679_8682`, `w9020_9024`. All valid, clean reference, no unstable test.
 
-Still on the earlier validation (1 base + 2 reference runs, old admission rule): `w7792_7794`,
-`w8778_8788`, `w8874_8859`, `w8795_8694`, `w6728_6679`.
+Re-validated later with 2 base + 2 reference runs (valid, clean reference): `w7792_7794`, `w8778_8788`.
+
+Still on the earlier validation (1 base + 2 reference runs, old admission rule): `w8874_8859`,
+`w8795_8694`, `w6728_6679` (their re-validation was interrupted and not completed).
 
 ## Not done
 
