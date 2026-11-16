@@ -1,0 +1,132 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 54877b4..a1ff14a 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -96,6 +96,19 @@ def _build_dispatch(
+     return dispatch
+ 
+ 
++GROUPING_MODIFIER_KEYS = ("with_", "order", "limit", "offset")
++
++
++def has_grouping_modifiers(expression: exp.Expr) -> bool:
++    """Whether a chain of parenthesized queries carries WITH / ORDER BY / LIMIT / OFFSET."""
++    node = expression
++    while isinstance(node, exp.Subquery):
++        if any(node.args.get(key) for key in GROUPING_MODIFIER_KEYS):
++            return True
++        node = node.this
++    return False
++
++
+ class Generator:
+     """
+     Generator converts a given syntax tree to the corresponding SQL string.
+@@ -2035,7 +2048,10 @@ class Generator:
+                 elif (
+                     not self.SET_OP_PARENTHESIZED_OPERANDS
+                     and isinstance(node, exp.Subquery)
+-                    and isinstance(node.unnest(), exp.SetOperation)
++                    and (
++                        isinstance(node.unnest(), exp.SetOperation)
++                        or has_grouping_modifiers(node)
++                    )
+                 ):
+                     node = exp.select("*").from_(node, copy=False)
+                 sqls.append(open_parens + self.indent(self.sql(node), level=depth, pad=0))
+diff --git a/sqlglot/generators/sqlite.py b/sqlglot/generators/sqlite.py
+index 0fe1ca4..76ca6a6 100644
+--- a/sqlglot/generators/sqlite.py
++++ b/sqlglot/generators/sqlite.py
+@@ -15,7 +15,7 @@ from sqlglot.dialects.dialect import (
+     rename_func,
+     strposition_sql,
+ )
+-from sqlglot.generator import unsupported_args
++from sqlglot.generator import GROUPING_MODIFIER_KEYS, has_grouping_modifiers, unsupported_args
+ from sqlglot.tokens import TokenType
+ 
+ 
+@@ -82,7 +82,7 @@ def _generated_to_auto_increment(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ def _offset_to_limit(expression: exp.Expr) -> exp.Expr:
+-    if not isinstance(expression, exp.Select):
++    if not isinstance(expression, (exp.Select, exp.SetOperation)):
+         return expression
+ 
+     offset = expression.args.get("offset")
+@@ -94,6 +94,45 @@ def _offset_to_limit(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
++def _move_grouping_modifiers(source: exp.Expr, target: exp.Expr) -> None:
++    for key in GROUPING_MODIFIER_KEYS:
++        value = source.args.get(key)
++        if value:
++            source.set(key, None)
++            target.set(key, value)
++
++
++def _grouping_modifiers_conflict(source: exp.Expr, target: exp.Expr) -> bool:
++    return any(source.args.get(key) and target.args.get(key) for key in GROUPING_MODIFIER_KEYS)
++
++
++def _merge_grouping(grouping: exp.Subquery) -> exp.Expr:
++    """
++    Merges the modifiers of a parenthesized query into the query it encloses, level by level,
++    and returns the resulting query. If a modifier clashes with one already present on the
++    enclosed query, the enclosed query is selected from instead, e.g. `SELECT * FROM (...) LIMIT 2`.
++    """
++    while (
++        isinstance(grouping.this, exp.Subquery)
++        and not any(grouping.this.args.get(key) for key in ("alias", "sample", "pivots"))
++        and not _grouping_modifiers_conflict(grouping, grouping.this)
++    ):
++        inner = grouping.this
++        _move_grouping_modifiers(grouping, inner)
++        grouping = inner
++
++    query = grouping.this
++    if isinstance(query, (exp.Select, exp.SetOperation)) and not _grouping_modifiers_conflict(
++        grouping, query
++    ):
++        _move_grouping_modifiers(grouping, query)
++        return query
++
++    wrapper = exp.select("*").from_(exp.Subquery(this=query), copy=False)
++    _move_grouping_modifiers(grouping, wrapper)
++    return wrapper
++
++
+ class SQLiteGenerator(generator.Generator):
+     SELECT_KINDS: tuple[str, ...] = ()
+     TRY_SUPPORTED = False
+@@ -408,6 +447,27 @@ class SQLiteGenerator(generator.Generator):
+     def respectnulls_sql(self, expression: exp.RespectNulls) -> str:
+         return self.sql(expression.this)
+ 
++    def subquery_sql(self, expression: exp.Subquery, sep: str = " AS ") -> str:
++        if not has_grouping_modifiers(expression):
++            return super().subquery_sql(expression, sep)
++
++        top = expression.copy()
++        query = _merge_grouping(top)
++
++        # Top-level groupings are dropped entirely, e.g. `(SELECT 1) LIMIT 1` -> `SELECT 1 LIMIT 1`
++        if expression.parent is None and not any(
++            expression.args.get(key) for key in ("alias", "sample", "pivots")
++        ):
++            return self.sql(query)
++
++        wrapper = exp.Subquery(this=query)
++        for key in ("alias", "sample", "pivots"):
++            wrapper.set(key, top.args.get(key))
++        return super().subquery_sql(wrapper, sep)
++
++    def set_operations(self, expression: exp.SetOperation) -> str:
++        return super().set_operations(_offset_to_limit(expression))
++
+     def windowspec_sql(self, expression: exp.WindowSpec) -> str:
+         if (
+             expression.text("kind").upper() == "RANGE"

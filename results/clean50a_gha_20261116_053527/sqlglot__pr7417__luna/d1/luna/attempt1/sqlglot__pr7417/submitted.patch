@@ -1,0 +1,26 @@
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index ba9a657..c785fd6 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -4009,6 +4009,21 @@ class DuckDBGenerator(generator.Generator):
+         result_sql = super().trim_sql(expression)
+         return _gen_with_cast_to_blob(self, expression, result_sql)
+ 
++    def trunc_sql(self, expression: exp.Trunc) -> str:
++        decimals = expression.args.get("decimals")
++
++        if decimals is not None:
++            non_integer_literal = decimals.is_number and not decimals.is_int
++            non_integer_cast = (
++                isinstance(decimals, exp.Cast)
++                and decimals.to.is_type(*exp.DataType.NUMERIC_TYPES)
++                and not decimals.to.is_type(*exp.DataType.INTEGER_TYPES)
++            )
++            if non_integer_literal or non_integer_cast:
++                decimals = exp.cast(decimals, exp.DType.INT)
++
++        return self.func("TRUNC", expression.this, decimals)
++
+     def round_sql(self, expression: exp.Round) -> str:
+         this = expression.this
+         decimals = expression.args.get("decimals")

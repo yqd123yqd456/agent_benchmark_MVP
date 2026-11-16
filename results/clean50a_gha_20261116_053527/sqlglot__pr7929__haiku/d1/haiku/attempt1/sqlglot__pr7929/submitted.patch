@@ -1,0 +1,92 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index d2f5ee6..e3e7a72 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -3518,6 +3518,7 @@ class Parser:
+         local = self._match_text_seq("LOCAL")
+         alternative = None
+         is_function = None
++        set_expression: exp.Expr | None = None
+ 
+         if self._match_text_seq("DIRECTORY"):
+             this: exp.Expr | None = self.expression(
+@@ -3542,6 +3543,13 @@ class Parser:
+ 
+             this = self._parse_function() if is_function else self._parse_insert_table()
+ 
++            # e.g. MySQL's `INSERT INTO t SET a = 1`, normalized to `INSERT INTO t (a) VALUES (1)`
++            set_insert = None if is_function else self._parse_insert_set()
++            if set_insert:
++                columns, values = set_insert
++                this = self.expression(exp.Schema(this=this, expressions=columns))
++                set_expression = values
++
+         returning = self._parse_returning()  # TSQL allows RETURNING before source
+ 
+         return self.expression(
+@@ -3557,7 +3565,9 @@ class Parser:
+                 partition=self._match(TokenType.PARTITION_BY) and self._parse_partitioned_by(),
+                 settings=self._match_text_seq("SETTINGS") and self._parse_settings_property(),
+                 default=self._match_text_seq("DEFAULT", "VALUES"),
+-                expression=self._parse_derived_table_values() or self._parse_ddl_select(),
++                expression=set_expression
++                or self._parse_derived_table_values()
++                or self._parse_ddl_select(),
+                 conflict=self._parse_on_conflict(),
+                 returning=returning or self._parse_returning(),
+                 overwrite=overwrite,
+@@ -3568,6 +3578,10 @@ class Parser:
+             comments=comments,
+         )
+ 
++    def _parse_insert_set(self) -> tuple[list[exp.Expr], exp.Values] | None:
++        """Parses the `SET col = value, ...` form of INSERT, if supported by the dialect."""
++        return None
++
+     def _parse_insert_table(self) -> exp.Expr | None:
+         this = self._parse_table(schema=True, parse_partition=True)
+         if isinstance(this, exp.Table) and self._match(TokenType.ALIAS, advance=False):
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index 7315568..2d41a1a 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -306,6 +306,39 @@ class MySQLParser(parser.Parser):
+     VALUES_FOLLOWED_BY_PAREN = False
+     SUPPORTS_PARTITION_SELECTION = True
+ 
++    def _parse_insert_set(self) -> tuple[list[exp.Expr], exp.Values] | None:
++        # INSERT [INTO] tbl_name SET col = value [, col = value] ... [AS row_alias] ...
++        # Normalized to INSERT [INTO] tbl_name (col, ...) VALUES (value, ...)
++        if not self._match(TokenType.SET):
++            return None
++
++        columns: list[exp.Expr] = []
++        values: list[exp.Expr] = []
++
++        def _parse_assignment_item() -> None:
++            column = self._parse_column()
++            if not column:
++                self.raise_error("Expected column name in INSERT ... SET")
++                return
++
++            columns.append(column.this if isinstance(column, exp.Column) else column)
++            self._match(TokenType.EQ)
++
++            if self._match(TokenType.DEFAULT):
++                values.append(exp.var("DEFAULT"))
++            else:
++                values.append(self._parse_assignment())
++
++        self._parse_csv(_parse_assignment_item)
++        alias = self._parse_table_alias()
++        values_expr = self.expression(
++            exp.Values(
++                expressions=[self.expression(exp.Tuple(expressions=values))],
++                alias=alias or self._parse_table_alias(),
++            )
++        )
++        return columns, values_expr
++
+     def _parse_alter_table_rename(self):
+         if self._match_texts(("INDEX", "KEY")):
+             old = self._parse_field(any_token=True)

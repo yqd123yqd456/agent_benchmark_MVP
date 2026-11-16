@@ -1,0 +1,48 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 1bfca3d..73f5d31 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -1658,6 +1658,10 @@ class Parser:
+     }
+     QUERY_MODIFIER_TOKENS: t.ClassVar = set(QUERY_MODIFIER_PARSERS)
+ 
++    # Query modifier tokens that are also non-reserved identifiers, and so may appear as
++    # expressions in a GROUP BY list (e.g. Oracle's SAMPLE)
++    GROUP_BY_IDENTIFIER_TOKENS: t.ClassVar[set[TokenType]] = set()
++
+     SET_PARSERS: t.ClassVar = {
+         "GLOBAL": lambda self: self._parse_set_item_assignment("GLOBAL"),
+         "LOCAL": lambda self: self._parse_set_item_assignment("LOCAL"),
+@@ -5734,7 +5738,9 @@ class Parser:
+         while True:
+             # Stop before consuming modifier tokens like LIMIT, OFFSET and WINDOW,
+             # which are also valid identifiers
+-            if self._match_set(self.QUERY_MODIFIER_TOKENS, advance=False):
++            if self._curr.token_type not in self.GROUP_BY_IDENTIFIER_TOKENS and self._match_set(
++                self.QUERY_MODIFIER_TOKENS, advance=False
++            ):
+                 break
+ 
+             elements["expressions"].extend(
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index ee22832..fd543d6 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -23,6 +23,17 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+ class OracleParser(parser.Parser):
+     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
+ 
++    # SAMPLE, TABLESAMPLE and MATCH_RECOGNIZE are non-reserved in Oracle, so they can also be
++    # used as identifiers. They are not added to TABLE_ALIAS_TOKENS, so that a table followed by
++    # a sample / MATCH_RECOGNIZE clause still parses as such.
++    ID_VAR_TOKENS = {
++        *parser.Parser.ID_VAR_TOKENS,
++        TokenType.MATCH_RECOGNIZE,
++        TokenType.TABLE_SAMPLE,
++    }
++    ALIAS_TOKENS = ID_VAR_TOKENS
++    GROUP_BY_IDENTIFIER_TOKENS = {TokenType.MATCH_RECOGNIZE, TokenType.TABLE_SAMPLE}
++
+     WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}
+     VALUES_FOLLOWED_BY_PAREN = False
+     SUPPORTS_NTH_VALUE_FROM_MODIFIER = True

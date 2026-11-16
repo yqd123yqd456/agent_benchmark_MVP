@@ -1,0 +1,48 @@
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index ea604e5..02a46d4 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -41,6 +41,12 @@ def _date_diff_sql(self: Exasol.Generator, expression: exp.DateDiff | exp.TsOrDs
+     return self.func(f"{unit}S_BETWEEN", expression.this, expression.expression)
+ 
+ 
++def _anchor_regex(expression: exp.Expression) -> exp.Expression:
++    if isinstance(expression, exp.Literal) and expression.is_string:
++        return exp.Literal.string(f".*{expression.this}.*")
++    return exp.Concat(expressions=[exp.Literal.string(".*"), expression.copy(), exp.Literal.string(".*")])
++
++
+ # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/zeroifnull.htm
+ def _build_zeroifnull(args: t.List) -> exp.If:
+     cond = exp.Is(this=seq_get(args, 0), expression=exp.Null())
+@@ -298,6 +304,7 @@ class Exasol(Dialect):
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/if.htm
+             "ENDIF": TokenType.END,
+             "LONG VARCHAR": TokenType.TEXT,
++            "REGEXP_LIKE": TokenType.RLIKE,
+             "SEPARATOR": TokenType.SEPARATOR,
+             "SYSTIMESTAMP": TokenType.SYSTIMESTAMP,
+         }
+@@ -348,6 +355,7 @@ class Exasol(Dialect):
+             ),
+             "NOW": exp.CurrentTimestamp.from_arg_list,
+             "NULLIFZERO": _build_nullifzero,
++            "REGEXP_LIKE": exp.RegexpLike.from_arg_list,
+             "REGEXP_SUBSTR": exp.RegexpExtract.from_arg_list,
+             "REGEXP_REPLACE": lambda args: exp.RegexpReplace(
+                 this=seq_get(args, 0),
+@@ -490,6 +498,14 @@ class Exasol(Dialect):
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/dense_rank.htm
+             exp.DenseRank: unsupported_args("expressions")(lambda *_: "DENSE_RANK()"),
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/regexp_substr.htm
++            exp.RegexpLike: lambda self, e: self.binary(
++                exp.RegexpLike(
++                    this=e.this,
++                    expression=e.expression if e.args.get("full_match") else _anchor_regex(e.expression),
++                    full_match=True,
++                ),
++                "REGEXP_LIKE",
++            ),
+             exp.RegexpExtract: unsupported_args("parameters", "group")(
+                 rename_func("REGEXP_SUBSTR")
+             ),

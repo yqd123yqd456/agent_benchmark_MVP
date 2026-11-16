@@ -1,0 +1,31 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index d423c00..0721a6f 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -1196,6 +1196,7 @@ class Parser:
+         ),
+         "PIVOT": lambda self, query: self._parse_pipe_syntax_pivot(query),
+         "SELECT": lambda self, query: self._parse_pipe_syntax_select(query),
++        "DISTINCT": lambda self, query: self._parse_pipe_syntax_distinct(query),
+         "TABLESAMPLE": lambda self, query: self._parse_pipe_syntax_tablesample(query),
+         "UNPIVOT": lambda self, query: self._parse_pipe_syntax_pivot(query),
+         "WHERE": lambda self, query: query.where(self._parse_where(), copy=False),
+@@ -9582,6 +9583,18 @@ class Parser:
+             query=query.select(*select.expressions, append=False), expressions=[exp.Star()]
+         )
+ 
++    def _parse_pipe_syntax_distinct(self, query: exp.Query) -> exp.Query:
++        if isinstance(query, exp.Subquery):
++            query = query.unnest()
++
++        if isinstance(query, exp.SetOperation):
++            query = exp.select("*").from_(query, copy=False)
++        elif not isinstance(query, exp.Select):
++            query = exp.select("*").from_(query.subquery(copy=False), copy=False)
++
++        query.set("distinct", exp.Distinct())
++        return query
++
+     def _parse_pipe_syntax_limit(self, query: exp.Select) -> exp.Select:
+         limit = self._parse_limit()
+         offset = self._parse_offset()

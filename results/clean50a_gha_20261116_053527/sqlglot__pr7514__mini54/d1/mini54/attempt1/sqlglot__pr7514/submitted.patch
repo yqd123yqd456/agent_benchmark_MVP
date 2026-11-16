@@ -1,0 +1,60 @@
+diff --git a/sqlglot/parsers/doris.py b/sqlglot/parsers/doris.py
+index 215731e..edfe94f 100644
+--- a/sqlglot/parsers/doris.py
++++ b/sqlglot/parsers/doris.py
+@@ -23,9 +23,25 @@ def _build_date_trunc(args: list[exp.Expr]) -> exp.Expr:
+     return exp.TimestampTrunc(this=this, unit=unit)
+ 
+ 
++DATE_DELTA = exp.DateAdd | exp.DateSub
++
++
++def _build_date_delta(args: list[exp.Expr], expression_class: type[DATE_DELTA]) -> exp.Expr | None:
++    if len(args) < 2:
++        return None
++
++    interval = args[1]
++    if isinstance(interval, exp.Interval):
++        return expression_class(this=args[0], expression=interval.this, unit=interval.args.get("unit"))
++
++    return expression_class(this=args[0], expression=interval)
++
++
+ class DorisParser(MySQLParser):
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
++        "DATE_ADD": lambda args: _build_date_delta(args, exp.DateAdd),
++        "DATE_SUB": lambda args: _build_date_delta(args, exp.DateSub),
+         "COLLECT_SET": exp.ArrayUniqueAgg.from_arg_list,
+         "DATE_TRUNC": _build_date_trunc,
+         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 0042642..2c5f61a 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -7,9 +7,25 @@ from sqlglot.helper import seq_get
+ from sqlglot.parsers.mysql import MySQLParser
+ 
+ 
++DATE_DELTA = exp.DateAdd | exp.DateSub
++
++
++def _build_date_delta(args: list[exp.Expr], expression_class: type[DATE_DELTA]) -> exp.Expr | None:
++    if len(args) < 2:
++        return None
++
++    interval = args[1]
++    if isinstance(interval, exp.Interval):
++        return expression_class(this=args[0], expression=interval.this, unit=interval.args.get("unit"))
++
++    return expression_class(this=args[0], expression=interval)
++
++
+ class StarRocksParser(MySQLParser):
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
++        "DATE_ADD": lambda args: _build_date_delta(args, exp.DateAdd),
++        "DATE_SUB": lambda args: _build_date_delta(args, exp.DateSub),
+         "DATE_TRUNC": build_timestamp_trunc,
+         "DATEDIFF": lambda args: exp.DateDiff(
+             this=seq_get(args, 0), expression=seq_get(args, 1), unit=exp.Literal.string("DAY")

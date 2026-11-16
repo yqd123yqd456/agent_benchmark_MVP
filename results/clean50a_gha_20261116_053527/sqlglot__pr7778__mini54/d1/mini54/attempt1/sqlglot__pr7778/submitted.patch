@@ -1,0 +1,41 @@
+diff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py
+index bdf87af..13ea7f9 100644
+--- a/sqlglot/expressions/temporal.py
++++ b/sqlglot/expressions/temporal.py
+@@ -433,6 +433,10 @@ class DiToDate(Expression, Func):
+     pass
+ 
+ 
++class FromISO8601Date(Expression, Func):
++    _sql_names = ["FROM_ISO8601_DATE"]
++
++
+ class FromISO8601Timestamp(Expression, Func):
+     _sql_names = ["FROM_ISO8601_TIMESTAMP"]
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index bd40817..581f4da 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3991,6 +3991,9 @@ class Generator:
+         zone = self.sql(expression, "zone")
+         return f"{this} AT TIME ZONE {zone} AT TIME ZONE 'UTC'"
+ 
++    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:
++        return self.sql(exp.cast(expression.this, exp.DType.DATE))
++
+     def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:
+         return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))
+ 
+diff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py
+index ea7d254..4cc8801 100644
+--- a/sqlglot/generators/presto.py
++++ b/sqlglot/generators/presto.py
+@@ -291,6 +291,7 @@ class PrestoGenerator(generator.Generator):
+         exp.DateAdd: _date_delta_sql("DATE_ADD"),
+         exp.DateDiff: lambda self, e: self.func("DATE_DIFF", unit_to_str(e), e.expression, e.this),
+         exp.DateStrToDate: datestrtodate_sql,
++        exp.FromISO8601Date: rename_func("FROM_ISO8601_DATE"),
+         exp.DateToDi: lambda self, e: (
+             f"CAST(DATE_FORMAT({self.sql(e, 'this')}, {type(self.dialect).DATEINT_FORMAT}) AS INT)"
+         ),

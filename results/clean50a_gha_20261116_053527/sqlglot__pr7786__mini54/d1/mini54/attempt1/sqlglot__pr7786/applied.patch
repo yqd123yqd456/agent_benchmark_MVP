@@ -1,0 +1,37 @@
+diff --git a/sqlglot/generators/exasol.py b/sqlglot/generators/exasol.py
+index 5806f62..640f8a5 100644
+--- a/sqlglot/generators/exasol.py
++++ b/sqlglot/generators/exasol.py
+@@ -349,7 +349,7 @@ class ExasolGenerator(generator.Generator):
+         exp.DayOfWeek: lambda self, e: f"CAST(TO_CHAR({self.sql(e, 'this')}, 'D') AS INTEGER)",
+         exp.DatetimeTrunc: timestamptrunc_sql(),
+         exp.GroupConcat: lambda self, e: groupconcat_sql(
+-            self, e, func_name="LISTAGG", within_group=True
++            self, e, func_name="LISTAGG", within_group=True, on_overflow=True
+         ),
+         # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/edit_distance.htm#EDIT_DISTANCE
+         exp.Levenshtein: unsupported_args("ins_cost", "del_cost", "sub_cost", "max_dist")(
+diff --git a/sqlglot/parsers/exasol.py b/sqlglot/parsers/exasol.py
+index 0d21560..bc20bae 100644
+--- a/sqlglot/parsers/exasol.py
++++ b/sqlglot/parsers/exasol.py
+@@ -120,7 +120,8 @@ class ExasolParser(parser.Parser):
+         **parser.Parser.FUNCTION_PARSERS,
+         # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/listagg.htm
+         # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/group_concat.htm
+-        **dict.fromkeys(("GROUP_CONCAT", "LISTAGG"), lambda self: self._parse_group_concat()),
++        "GROUP_CONCAT": lambda self: self._parse_group_concat(),
++        "LISTAGG": lambda self: self._parse_listagg(),
+         # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/json_value.htm
+         "JSON_VALUE": lambda self: self._parse_json_value(),
+         # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/json_extract.htm
+@@ -146,6 +147,9 @@ class ExasolParser(parser.Parser):
+             column.set("table", None)
+         return column
+ 
++    def _parse_listagg(self) -> exp.GroupConcat:
++        return self._parse_string_agg()
++
+     def _parse_json_extract(self) -> exp.JSONExtract:
+         args = self._parse_expressions()
+         self._match_r_paren()

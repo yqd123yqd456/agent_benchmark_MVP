@@ -1,0 +1,7 @@
+{
+  "sqlglot__pr7394": {
+    "model_name_or_path": "openai/gpt-5.4-mini",
+    "instance_id": "sqlglot__pr7394",
+    "model_patch": "diff --git a/sqlglot/generator.py b/sqlglot/generator.py\nindex e513cfc..0d4902c 100644\n--- a/sqlglot/generator.py\n+++ b/sqlglot/generator.py\n@@ -4109,17 +4109,25 @@ class Generator:\n             else:\n                 exprs = [exprs]\n \n+            escape = expression.args.get(\"escape\")\n+\n+            def _make_like(expr: exp.Expr) -> exp.Expr:\n+                like = exp_class(this=this, expression=expr)\n+                if escape:\n+                    like = exp.Escape(this=like, expression=escape.copy())\n+                return like\n+\n             connective = exp.or_ if isinstance(rhs, exp.Any) else exp.and_\n \n-            like_expr: exp.Expr = exp_class(this=this, expression=exprs[0])\n+            like_expr: exp.Expr = _make_like(exprs[0])\n             for expr in exprs[1:]:\n-                like_expr = connective(like_expr, exp_class(this=this, expression=expr))\n+                like_expr = connective(like_expr, _make_like(expr))\n \n             parent = expression.parent\n             if not isinstance(parent, type(like_expr)) and isinstance(parent, exp.Condition):\n                 like_expr = exp.paren(like_expr, copy=False)\n \n-            return self.sql(like_expr)\n+            return self.sql(like_expr.this if escape and isinstance(like_expr, exp.Escape) else like_expr)\n \n         return self.binary(expression, op)\n \n"
+  }
+}

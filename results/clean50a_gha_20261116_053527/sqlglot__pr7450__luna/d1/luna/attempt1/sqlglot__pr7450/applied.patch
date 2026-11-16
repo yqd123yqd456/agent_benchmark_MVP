@@ -1,0 +1,35 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index d423c00..3783e12 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -9582,6 +9582,14 @@ class Parser:
+             query=query.select(*select.expressions, append=False), expressions=[exp.Star()]
+         )
+ 
++    def _parse_pipe_syntax_distinct(self, query: exp.Query) -> exp.Query:
++        self._match(TokenType.DISTINCT)
++
++        if not isinstance(query, exp.Select):
++            query = exp.select("*").from_(query.subquery(copy=False), copy=False)
++
++        return query.distinct(copy=False)
++
+     def _parse_pipe_syntax_limit(self, query: exp.Select) -> exp.Select:
+         limit = self._parse_limit()
+         offset = self._parse_offset()
+diff --git a/sqlglot/parsers/bigquery.py b/sqlglot/parsers/bigquery.py
+index f0b99ff..7e03e53 100644
+--- a/sqlglot/parsers/bigquery.py
++++ b/sqlglot/parsers/bigquery.py
+@@ -150,6 +150,11 @@ class BigQueryParser(parser.Parser):
+     SUPPORTS_IMPLICIT_UNNEST: t.ClassVar = True
+     JOINS_HAVE_EQUAL_PRECEDENCE: t.ClassVar = True
+ 
++    PIPE_SYNTAX_TRANSFORM_PARSERS: t.ClassVar = {
++        **parser.Parser.PIPE_SYNTAX_TRANSFORM_PARSERS,
++        "DISTINCT": lambda self, query: self._parse_pipe_syntax_distinct(query),
++    }
++
+     # BigQuery does not allow ASC/DESC to be used as an identifier, allows GRANT as an identifier
+     ID_VAR_TOKENS: t.ClassVar = {
+         *parser.Parser.ID_VAR_TOKENS,

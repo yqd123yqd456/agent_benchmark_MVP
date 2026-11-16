@@ -1,0 +1,77 @@
+diff --git a/sqlglot/expressions/dml.py b/sqlglot/expressions/dml.py
+index 95763ec..d7b3cd4 100644
+--- a/sqlglot/expressions/dml.py
++++ b/sqlglot/expressions/dml.py
+@@ -274,6 +274,10 @@ class OnConflict(Expression):
+     }
+ 
+ 
++class ConflictKey(Expression):
++    arg_types = {"this": True, "collate": False, "desc": False}
++
++
+ class Returning(Expression):
+     arg_types = {"expressions": True, "into": False}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 26ea7cd..6dae279 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -2299,9 +2299,9 @@ class Generator:
+         constraint = self.sql(expression, "constraint")
+         constraint = f" ON CONSTRAINT {constraint}" if constraint else ""
+ 
+-        conflict_keys = self.expressions(expression, key="conflict_keys", flat=True)
+-        if conflict_keys:
+-            conflict_keys = f"({conflict_keys})"
++        conflict_keys_exprs = expression.args.get("conflict_keys") or []
++        conflict_keys = ", ".join(self.sql(e) for e in conflict_keys_exprs)
++        conflict_keys = f"({conflict_keys})" if conflict_keys else ""
+ 
+         index_predicate = self.sql(expression, "index_predicate")
+         conflict_keys = f"{conflict_keys}{index_predicate} "
+@@ -2316,6 +2316,14 @@ class Generator:
+         where = self.sql(expression, "where")
+         return f"{conflict}{constraint}{conflict_keys}{action}{expressions}{where}"
+ 
++    def conflictkey_sql(self, expression: exp.ConflictKey) -> str:
++        this = self.sql(expression, "this")
++        collate = self.sql(expression, "collate")
++        collate = f" COLLATE {collate}" if collate else ""
++        desc = expression.args.get("desc")
++        sort_order = " DESC" if desc else (" ASC" if desc is False else "")
++        return f"{this}{collate}{sort_order}"
++
+     def returning_sql(self, expression: exp.Returning) -> str:
+         return f"{self.seg('RETURNING')} {self.expressions(expression, flat=True)}"
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 9fa6b92..169cca1 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -3544,7 +3544,7 @@ class Parser:
+             if self._match_text_seq("ON", "CONSTRAINT"):
+                 constraint = self._parse_id_var()
+             elif self._match(TokenType.L_PAREN):
+-                conflict_keys = self._parse_csv(self._parse_id_var)
++                conflict_keys = self._parse_csv(self._parse_on_conflict_key)
+                 self._match_r_paren()
+ 
+         index_predicate = self._parse_where()
+@@ -3568,6 +3568,16 @@ class Parser:
+             )
+         )
+ 
++    def _parse_on_conflict_key(self) -> exp.Expr:
++        this = self._parse_bitwise()
++        if not this:
++            this = self._parse_id_var()
++
++        collate = self._match(TokenType.COLLATE) and (self._parse_identifier() or self._parse_column())
++        asc = self._match(TokenType.ASC)
++        desc = True if self._match(TokenType.DESC) else (False if asc else None)
++        return self.expression(exp.ConflictKey(this=this, collate=collate, desc=desc))
++
+     def _parse_returning(self) -> exp.Returning | None:
+         if not self._match(TokenType.RETURNING):
+             return None

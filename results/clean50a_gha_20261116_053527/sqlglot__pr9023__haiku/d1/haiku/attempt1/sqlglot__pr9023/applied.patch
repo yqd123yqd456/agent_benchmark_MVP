@@ -1,0 +1,61 @@
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index ad812c9..ac9807f 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -1,5 +1,6 @@
+ from __future__ import annotations
+ 
++import re
+ import typing as t
+ 
+ from sqlglot import exp, parser
+@@ -40,15 +41,45 @@ def _build_make_interval(args: list) -> exp.MakeInterval:
+     )
+ 
+ 
++# A "simple" interval: an optional sign, a decimal number and a single unit word, e.g. '+1 day' or '.5 hours'
++SIMPLE_INTERVAL_RE = re.compile(r"\s*([+-]\s*)?(\d+\.?\d*|\.\d+)\s*([A-Za-z]+)\s*")
++
++
++def _simple_interval(value: str) -> exp.Interval | None:
++    match = SIMPLE_INTERVAL_RE.fullmatch(value)
++    if not match:
++        return None
++
++    sign, number, unit = match.groups()
++    if number.startswith("."):
++        number = f"0{number}"
++    if number.endswith("."):
++        number = number[:-1]
++    if sign and sign.strip() == "-":
++        number = f"-{number}"
++
++    return exp.Interval(
++        this=exp.Literal.string(number),
++        unit=exp.var(unit.upper()),
++        fraction_in_string="." in number or None,
++    )
++
++
+ def _build_generate_series(args: list) -> exp.ExplodingGenerateSeries:
+-    # The goal is to convert step values like '1 day' or INTERVAL '1 day' into INTERVAL '1' day
++    # The goal is to convert simple step values like '1 day' or INTERVAL '1 day' into INTERVAL '1' day.
++    # Any other step (e.g. '1', '1 month 2 days', 'P1M2D', '00:00:01') is kept exactly as written.
+     # Note: postgres allows calls with just two arguments -- the "step" argument defaults to 1
+     step = seq_get(args, 2)
+     if step is not None:
+         if step.is_string:
+-            args[2] = exp.to_interval(step.this)
+-        elif isinstance(step, exp.Interval) and not step.args.get("unit"):
+-            args[2] = exp.to_interval(step.this.this)
++            interval = _simple_interval(step.this)
++            if interval is not None:
++                args[2] = interval
++        elif isinstance(step, exp.Interval) and not step.args.get("unit") and step.this:
++            if step.this.is_string:
++                interval = _simple_interval(step.this.this)
++                if interval is not None:
++                    args[2] = interval
+ 
+     return exp.ExplodingGenerateSeries.from_arg_list(args)
+ 

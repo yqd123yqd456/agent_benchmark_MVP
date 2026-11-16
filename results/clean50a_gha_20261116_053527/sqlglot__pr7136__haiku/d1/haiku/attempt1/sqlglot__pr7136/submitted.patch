@@ -1,0 +1,77 @@
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index ea604e5..5630643 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -25,6 +25,38 @@ from sqlglot.tokens import TokenType
+ from sqlglot.optimizer.scope import build_scope
+ 
+ 
++def _build_regexp_like_range(
++    self: Exasol.Parser, this: t.Optional[exp.Expression]
++) -> exp.RegexpLike:
++    # Exasol's REGEXP_LIKE is an infix predicate that matches the whole string, unlike the
++    # partial-match RLIKE / REGEXP of other dialects
++    # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/regexp_like.htm
++    full_match = self._prev.text.upper() == "REGEXP_LIKE"
++    return self.expression(
++        exp.RegexpLike, this=this, expression=self._parse_bitwise(), full_match=full_match
++    )
++
++
++def _regexp_like_sql(self: Exasol.Generator, expression: exp.RegexpLike) -> str:
++    if expression.args.get("flag"):
++        self.unsupported("REGEXP_LIKE flags are not supported in Exasol.")
++
++    pattern = expression.expression
++
++    # Other dialects' regex predicates match any part of the string, so the pattern is
++    # wrapped with '.*' on both sides to preserve that semantics in Exasol's full-match form
++    if not expression.args.get("full_match"):
++        if isinstance(pattern, exp.Literal) and pattern.is_string:
++            pattern = exp.Literal.string(f".*{pattern.this}.*")
++        else:
++            pattern = exp.DPipe(
++                this=exp.DPipe(this=exp.Literal.string(".*"), expression=pattern),
++                expression=exp.Literal.string(".*"),
++            )
++
++    return f"{self.sql(expression, 'this')} REGEXP_LIKE {self.sql(pattern)}"
++
++
+ def _sha2_sql(self: Exasol.Generator, expression: exp.SHA2) -> str:
+     length = expression.text("length")
+     func_name = "HASH_SHA256" if length == "256" else "HASH_SHA512"
+@@ -295,6 +327,7 @@ class Exasol(Dialect):
+         KEYWORDS = {
+             **tokens.Tokenizer.KEYWORDS,
+             "USER": TokenType.CURRENT_USER,
++            "REGEXP_LIKE": TokenType.RLIKE,
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/if.htm
+             "ENDIF": TokenType.END,
+             "LONG VARCHAR": TokenType.TEXT,
+@@ -377,6 +410,17 @@ class Exasol(Dialect):
+             TokenType.SYSTIMESTAMP,
+         }
+ 
++        ID_VAR_TOKENS = {
++            *parser.Parser.ID_VAR_TOKENS,
++            # REGEXP_LIKE was previously a plain identifier in Exasol, keep it usable as one
++            TokenType.RLIKE,
++        }
++
++        RANGE_PARSERS = {
++            **parser.Parser.RANGE_PARSERS,
++            TokenType.RLIKE: _build_regexp_like_range,
++        }
++
+         NO_PAREN_FUNCTIONS = {
+             **parser.Parser.NO_PAREN_FUNCTIONS,
+             TokenType.SYSTIMESTAMP: exp.Systimestamp,
+@@ -495,6 +539,7 @@ class Exasol(Dialect):
+             ),
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/regexp_replace.htm
+             exp.RegexpReplace: unsupported_args("modifiers")(rename_func("REGEXP_REPLACE")),
++            exp.RegexpLike: _regexp_like_sql,
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/var_pop.htm
+             exp.VariancePop: rename_func("VAR_POP"),
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/approximate_count_distinct.htm

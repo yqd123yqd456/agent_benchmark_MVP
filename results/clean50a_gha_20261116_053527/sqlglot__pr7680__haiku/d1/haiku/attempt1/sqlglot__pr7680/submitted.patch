@@ -1,0 +1,106 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 009573d..caf74f8 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -3639,11 +3639,34 @@ class Parser:
+             )
+         )
+ 
++    def _parse_update_tables(self) -> exp.Expr | None:
++        """
++        Parses the table part of an UPDATE statement, which may be a comma-separated list of
++        tables and/or joins (e.g. MySQL's multi-table UPDATE). The extra tables and joins are
++        attached as joins of the first table, preserving their original order and syntax.
++        """
++        table = self._parse_table(alias_tokens=self.UPDATE_ALIAS_TOKENS)
++        if not table:
++            return None
++
++        while True:
++            if self._match(TokenType.COMMA):
++                join = exp.Join(this=self._parse_table(alias_tokens=self.UPDATE_ALIAS_TOKENS))
++            else:
++                join = self._parse_join(alias_tokens=self.UPDATE_ALIAS_TOKENS)
++
++            if not join:
++                break
++
++            table.append("joins", join)
++
++        return table
++
+     def _parse_update(self) -> exp.Update:
+         hint = self._parse_hint()
+         kwargs: dict[str, object] = {
+             "hint": hint,
+-            "this": self._parse_table(joins=True, alias_tokens=self.UPDATE_ALIAS_TOKENS),
++            "this": self._parse_update_tables(),
+         }
+         while self._curr:
+             if self._match(TokenType.SET):
+@@ -4400,7 +4423,10 @@ class Parser:
+         return self._parse_wrapped_csv(_parse_column_as_identifier, optional=True)
+ 
+     def _parse_join(
+-        self, skip_join_token: bool = False, parse_bracket: bool = False
++        self,
++        skip_join_token: bool = False,
++        parse_bracket: bool = False,
++        alias_tokens: t.Collection[TokenType] | None = None,
+     ) -> exp.Join | None:
+         if self._match(TokenType.COMMA):
+             table = self._try_parse(self._parse_table)
+@@ -4430,7 +4456,9 @@ class Parser:
+         if not skip_join_token and not join and not outer_apply and not cross_apply:
+             return None
+ 
+-        kwargs: dict[str, t.Any] = {"this": self._parse_table(parse_bracket=parse_bracket)}
++        kwargs: dict[str, t.Any] = {
++            "this": self._parse_table(parse_bracket=parse_bracket, alias_tokens=alias_tokens)
++        }
+         if kind and kind.token_type == TokenType.ARRAY and self._match(TokenType.COMMA):
+             kwargs["expressions"] = self._parse_csv(
+                 lambda: self._parse_table(parse_bracket=parse_bracket)
+@@ -4459,7 +4487,7 @@ class Parser:
+             and not (kind and kind.token_type in (TokenType.CROSS, TokenType.ARRAY))
+         ):
+             index = self._index
+-            joins: list | None = list(self._parse_joins())
++            joins: list | None = list(self._parse_joins(alias_tokens=alias_tokens))
+ 
+             if joins and self._match(TokenType.ON):
+                 kwargs["on"] = self._parse_disjunction()
+@@ -5056,8 +5084,10 @@ class Parser:
+             return None
+         return list(iter(self._parse_pivot, None)) or None
+ 
+-    def _parse_joins(self) -> t.Iterator[exp.Join]:
+-        return iter(self._parse_join, None)
++    def _parse_joins(
++        self, alias_tokens: t.Collection[TokenType] | None = None
++    ) -> t.Iterator[exp.Join]:
++        return iter(lambda: self._parse_join(alias_tokens=alias_tokens), None)
+ 
+     def _parse_unpivot_columns(self) -> exp.UnpivotColumns | None:
+         if not self._match(TokenType.INTO):
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 8d72bbf..fbe22e4 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -663,9 +663,14 @@ class ClickHouseParser(parser.Parser):
+         return is_global, side or kind, kind_pre or kind
+ 
+     def _parse_join(
+-        self, skip_join_token: bool = False, parse_bracket: bool = False
++        self,
++        skip_join_token: bool = False,
++        parse_bracket: bool = False,
++        alias_tokens: t.Collection[TokenType] | None = None,
+     ) -> exp.Join | None:
+-        join = super()._parse_join(skip_join_token=skip_join_token, parse_bracket=True)
++        join = super()._parse_join(
++            skip_join_token=skip_join_token, parse_bracket=True, alias_tokens=alias_tokens
++        )
+         if join:
+             method = join.args.get("method")
+             join.set("method", None)

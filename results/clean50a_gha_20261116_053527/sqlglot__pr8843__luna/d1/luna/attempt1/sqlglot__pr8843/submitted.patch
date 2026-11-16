@@ -1,0 +1,100 @@
+diff --git a/sqlglot/generators/sqlite.py b/sqlglot/generators/sqlite.py
+index 0fe1ca4..4e9d420 100644
+--- a/sqlglot/generators/sqlite.py
++++ b/sqlglot/generators/sqlite.py
+@@ -82,7 +82,7 @@ def _generated_to_auto_increment(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ def _offset_to_limit(expression: exp.Expr) -> exp.Expr:
+-    if not isinstance(expression, exp.Select):
++    if not isinstance(expression, (exp.Select, exp.SetOperation)):
+         return expression
+ 
+     offset = expression.args.get("offset")
+@@ -204,6 +204,86 @@ class SQLiteGenerator(generator.Generator):
+ 
+     LIMIT_FETCH = "LIMIT"
+ 
++    def subquery_sql(self, expression: exp.Subquery, sep: str = " AS ") -> str:
++        query = expression.this
++        modifier_keys = ("with_", "order", "limit", "offset")
++        outer_modifiers = {
++            key: expression.args.get(key) for key in modifier_keys if expression.args.get(key)
++        }
++        merged = False
++
++        if outer_modifiers and isinstance(query, exp.Query):
++            # Parentheses around a query are only grouping here. Drop empty
++            # grouping levels before applying the outer modifiers.
++            while (
++                isinstance(query, exp.Subquery)
++                and query.is_wrapper
++                and not any(query.args.get(key) for key in exp.QUERY_MODIFIERS)
++            ):
++                inner = query.this
++                query.set("this", None)
++                expression.set("this", inner)
++                query = expression.this
++
++            if any(query.args.get(key) for key in outer_modifiers):
++                # SQLite cannot apply modifiers to a parenthesized query. If the same
++                # modifier is present on both levels, preserve the inner query as a
++                # derived table and apply all outer modifiers to the enclosing SELECT.
++                select = exp.select("*").from_(exp.Subquery(this=query.copy()))
++                for key, value in outer_modifiers.items():
++                    select.set(key, value.copy())
++                    expression.set(key, None)
++                return self.sql(select)
++
++            for key, value in outer_modifiers.items():
++                query.set(key, value.copy())
++                expression.set(key, None)
++
++            # Carry modifiers through nested grouping levels when possible. This
++            # both removes redundant parentheses and leaves conflicts grouped.
++            while isinstance(query, exp.Subquery) and not query.args.get("alias"):
++                inner = query.this
++                if not isinstance(inner, exp.Query):
++                    break
++                query_modifiers = {
++                    key: query.args.get(key) for key in modifier_keys if query.args.get(key)
++                }
++                if any(inner.args.get(key) for key in query_modifiers):
++                    break
++                if not query_modifiers:
++                    break
++                for key, value in query_modifiers.items():
++                    inner.set(key, value)
++                    query.set(key, None)
++                expression.set("this", inner)
++                query = inner
++            merged = True
++
++        alias = self.sql(expression, "alias")
++        alias = f"{sep}{alias}" if alias else ""
++        sample = self.sql(expression, "sample")
++        if self.dialect.ALIAS_POST_TABLESAMPLE and sample:
++            alias = f"{sample}{alias}"
++            expression.set("sample", None)
++
++        pivots = self.expressions(expression, key="pivots", sep="", flat=True)
++        if merged and expression.parent is None and not alias and not pivots:
++            sql = self.sql(expression, "this")
++        elif (
++            expression.is_wrapper
++            and isinstance(expression.this, exp.Subquery)
++            and any(expression.this.args.get(key) for key in modifier_keys)
++        ):
++            sql = self.sql(expression, "this")
++        else:
++            sql = self.wrap(expression)
++        sql = self.query_modifiers(expression, sql, alias, pivots)
++        return self.prepend_ctes(expression, sql)
++
++    def set_operations(self, expression: exp.SetOperation) -> str:
++        _offset_to_limit(expression)
++        return super().set_operations(expression)
++
+     def autoincrementcolumnconstraint_sql(
+         self, expression: exp.AutoIncrementColumnConstraint
+     ) -> str:

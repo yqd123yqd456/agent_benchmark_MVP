@@ -1,0 +1,58 @@
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index 9e12db7..a798322 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -80,10 +80,52 @@ class MySQLParser(parser.Parser):
+         TokenType.DPIPE: exp.Or,
+     }
+ 
++    def _parse_update(self) -> exp.Update:
++        hint = self._parse_hint()
++        tables = self._parse_csv(
++            lambda: self._parse_table(joins=True, alias_tokens=self.UPDATE_ALIAS_TOKENS)
++        )
++        table = tables[0] if tables else None
++
++        if len(tables) > 1 and table:
++            joins = table.args.get("joins") or []
++            table.set("joins", None)
++            for additional_table in tables[1:]:
++                if not additional_table:
++                    continue
++                additional_joins = additional_table.args.get("joins") or []
++                additional_table.set("joins", None)
++                joins.append(self.expression(exp.Join(this=additional_table)))
++                joins.extend(additional_joins)
++            table.set("joins", joins or None)
++
++        kwargs: dict[str, object] = {"hint": hint, "this": table}
++        while self._curr:
++            if self._match(TokenType.SET):
++                kwargs["expressions"] = self._parse_csv(self._parse_equality)
++            elif self._match(TokenType.RETURNING, advance=False):
++                kwargs["returning"] = self._parse_returning()
++            elif self._match(TokenType.FROM, advance=False):
++                from_ = self._parse_from(joins=True)
++                table = from_.this if from_ else None
++                if isinstance(table, exp.Subquery) and self._match(TokenType.JOIN, advance=False):
++                    table.set("joins", list(self._parse_joins()) or None)
++                kwargs["from_"] = from_
++            elif self._match(TokenType.WHERE, advance=False):
++                kwargs["where"] = self._parse_where()
++            elif self._match(TokenType.ORDER_BY, advance=False):
++                kwargs["order"] = self._parse_order()
++            elif self._match(TokenType.LIMIT, advance=False):
++                kwargs["limit"] = self._parse_limit()
++            else:
++                break
++
++        return self.expression(exp.Update(**kwargs))
++
+     TABLE_ALIAS_TOKENS = (
+         (parser.Parser.TABLE_ALIAS_TOKENS | {TokenType.ANTI, TokenType.SEMI})
+         - parser.Parser.TABLE_INDEX_HINT_TOKENS
+-        - {TokenType.STRAIGHT_JOIN}
++        - {TokenType.STRAIGHT_JOIN, TokenType.SET}
+     )
+ 
+     RANGE_PARSERS = {

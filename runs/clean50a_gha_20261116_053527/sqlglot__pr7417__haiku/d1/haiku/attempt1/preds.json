@@ -1,0 +1,7 @@
+{
+  "sqlglot__pr7417": {
+    "model_name_or_path": "anthropic/claude-haiku-5-5",
+    "instance_id": "sqlglot__pr7417",
+    "model_patch": "diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py\nindex ba9a657..6fb21f8 100644\n--- a/sqlglot/generators/duckdb.py\n+++ b/sqlglot/generators/duckdb.py\n@@ -3945,6 +3945,20 @@ class DuckDBGenerator(generator.Generator):\n         # UNHEX('FF') correctly produces blob \\xFF in DuckDB\n         return super().hexstring_sql(expression, binary_function_repr=\"UNHEX\")\n \n+    def trunc_sql(self, expression: exp.Trunc) -> str:\n+        decimals = expression.args.get(\"decimals\")\n+\n+        # DuckDB's TRUNC only accepts an integer scale, so cast known non-integer numeric scales\n+        if (\n+            decimals\n+            and decimals.is_type(*exp.DataType.NUMERIC_TYPES)\n+            and not decimals.is_type(*exp.DataType.INTEGER_TYPES)\n+        ):\n+            expression = expression.copy()\n+            expression.set(\"decimals\", exp.cast(decimals.copy(), exp.DType.INT))\n+\n+        return self.function_fallback_sql(expression)\n+\n     def datetrunc_sql(self, expression: exp.DateTrunc) -> str:\n         unit = expression.args.get(\"unit\")\n         date = expression.this\n"
+  }
+}
