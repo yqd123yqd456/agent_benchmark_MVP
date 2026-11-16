@@ -1,0 +1,30 @@
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index ee22832..60bc2bf 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -23,6 +23,25 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+ class OracleParser(parser.Parser):
+     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
+ 
++    # SAMPLE, TABLESAMPLE and MATCH_RECOGNIZE are non-reserved in Oracle, so they can be used
++    # as identifiers (columns, CTEs, implicit aliases). They are deliberately kept out of
++    # TABLE_ALIAS_TOKENS so that a sample / MATCH_RECOGNIZE clause following a table is still
++    # parsed as such rather than being consumed as the table alias.
++    ID_VAR_TOKENS: t.ClassVar[set] = {
++        *parser.Parser.ID_VAR_TOKENS,
++        TokenType.TABLE_SAMPLE,
++        TokenType.MATCH_RECOGNIZE,
++    }
++
++    ALIAS_TOKENS: t.ClassVar = ID_VAR_TOKENS
++
++    # Used by GROUP BY to stop before a trailing clause; these must not stop it, since they can
++    # be grouping expressions (e.g. GROUP BY sample) in Oracle
++    QUERY_MODIFIER_TOKENS: t.ClassVar = parser.Parser.QUERY_MODIFIER_TOKENS - {
++        TokenType.TABLE_SAMPLE,
++        TokenType.MATCH_RECOGNIZE,
++    }
++
+     WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}
+     VALUES_FOLLOWED_BY_PAREN = False
+     SUPPORTS_NTH_VALUE_FROM_MODIFIER = True

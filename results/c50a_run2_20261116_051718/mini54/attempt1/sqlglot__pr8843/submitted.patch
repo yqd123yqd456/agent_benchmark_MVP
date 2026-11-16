@@ -1,0 +1,71 @@
+diff --git a/sqlglot/generators/sqlite.py b/sqlglot/generators/sqlite.py
+index 0fe1ca4..f20a39e 100644
+--- a/sqlglot/generators/sqlite.py
++++ b/sqlglot/generators/sqlite.py
+@@ -94,6 +94,58 @@ def _offset_to_limit(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
++def _merge_subquery_modifiers(expression: exp.Expr) -> exp.Expr:
++    if not isinstance(expression, exp.Paren):
++        return expression
++
++    parent = expression.parent
++    if not isinstance(parent, exp.Subquery):
++        return expression
++
++    inner = expression.this
++    if not isinstance(inner, (exp.Select, exp.SetOperation, exp.Subquery)):
++        return expression
++
++    if parent.args.get("alias") or parent.args.get("sample") or parent.args.get("pivots"):
++        return expression
++
++    outer_with = parent.args.get("with_")
++    outer_order = parent.args.get("order")
++    outer_limit = parent.args.get("limit")
++    outer_offset = parent.args.get("offset")
++
++    inner_with = inner.args.get("with_")
++    inner_order = inner.args.get("order")
++    inner_limit = inner.args.get("limit")
++    inner_offset = inner.args.get("offset")
++
++    if outer_with and inner_with:
++        return expression
++    if outer_order and inner_order:
++        return expression
++    if outer_limit and inner_limit:
++        return expression
++    if outer_offset and inner_offset:
++        return expression
++
++    merged = inner.copy()
++    if outer_with and not inner_with:
++        merged.set("with_", outer_with)
++    if outer_order and not inner_order:
++        merged.set("order", outer_order)
++    if outer_limit and not inner_limit:
++        merged.set("limit", outer_limit)
++    if outer_offset and not inner_offset:
++        merged.set("offset", outer_offset)
++
++    if isinstance(merged, exp.Select) and merged.args.get("offset") and (not merged.args.get("limit") or (isinstance(merged.args.get("limit"), exp.Limit) and merged.args["limit"].is_limit_all)):
++        merged.limit(-1, copy=False)
++
++    expression.replace(merged)
++    return merged
++
++
++
+ class SQLiteGenerator(generator.Generator):
+     SELECT_KINDS: tuple[str, ...] = ()
+     TRY_SUPPORTED = False
+@@ -152,6 +204,7 @@ class SQLiteGenerator(generator.Generator):
+         exp.CountIf: count_if_to_sum,
+         exp.Create: transforms.preprocess([_transform_create]),
+         exp.CurrentDate: lambda *_: "CURRENT_DATE",
++        exp.Paren: transforms.preprocess([_merge_subquery_modifiers]),
+         exp.CurrentTime: lambda *_: "CURRENT_TIME",
+         exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+         exp.CurrentVersion: lambda *_: "SQLITE_VERSION()",

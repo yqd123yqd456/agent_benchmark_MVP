@@ -1,0 +1,86 @@
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index 2ea5cdb..2f65eab 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -103,11 +103,9 @@ class Oracle(Dialect):
+             "BINARY_FLOAT": TokenType.FLOAT,
+             "BULK COLLECT INTO": TokenType.BULK_COLLECT_INTO,
+             "COLUMNS": TokenType.COLUMN,
+-            "MATCH_RECOGNIZE": TokenType.MATCH_RECOGNIZE,
+             "MINUS": TokenType.EXCEPT,
+             "NVARCHAR2": TokenType.NVARCHAR,
+             "ORDER SIBLINGS BY": TokenType.ORDER_SIBLINGS_BY,
+-            "SAMPLE": TokenType.TABLE_SAMPLE,
+             "START": TokenType.BEGIN,
+             "SUBPARTITION": TokenType.PARTITION,
+             "TOP": TokenType.TOP,
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index ee22832..340273d 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -22,6 +22,65 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+ 
+ class OracleParser(parser.Parser):
+     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
++    ID_VAR_TOKENS = {
++        *parser.Parser.ID_VAR_TOKENS,
++        TokenType.TABLE_SAMPLE,
++        TokenType.MATCH_RECOGNIZE,
++    }
++    ALIAS_TOKENS = {
++        *parser.Parser.ALIAS_TOKENS,
++        TokenType.TABLE_SAMPLE,
++        TokenType.MATCH_RECOGNIZE,
++    }
++    TABLE_ALIAS_TOKENS = {
++        *parser.Parser.TABLE_ALIAS_TOKENS,
++        TokenType.TABLE_SAMPLE,
++        TokenType.MATCH_RECOGNIZE,
++    }
++
++    def _parse_match_recognize(self) -> exp.MatchRecognize | None:
++        if not self._match(TokenType.MATCH_RECOGNIZE):
++            return None
++
++        if not self._match(TokenType.L_PAREN, advance=False):
++            self._retreat(self._index - 1)
++            return None
++
++        return super()._parse_match_recognize()
++
++    def _parse_table(
++        self,
++        schema: bool = False,
++        joins: bool = False,
++        alias_tokens: t.Collection[TokenType] | None = None,
++        parse_bracket: bool = True,
++        parse_partition: bool = False,
++        is_db_reference: bool = False,
++        consume_pipe: bool = False,
++    ) -> exp.Expr | None:
++        if self._curr.text.upper() == "MATCH_RECOGNIZE" and self._next.token_type == TokenType.L_PAREN:
++            self._curr.token_type = TokenType.MATCH_RECOGNIZE
++            try:
++                return super()._parse_table(
++                    schema=schema,
++                    joins=joins,
++                    alias_tokens=alias_tokens,
++                    parse_bracket=parse_bracket,
++                    parse_partition=parse_partition,
++                    is_db_reference=is_db_reference,
++                    consume_pipe=consume_pipe,
++                )
++            finally:
++                self._curr.token_type = TokenType.VAR
++        return super()._parse_table(
++            schema=schema,
++            joins=joins,
++            alias_tokens=alias_tokens,
++            parse_bracket=parse_bracket,
++            parse_partition=parse_partition,
++            is_db_reference=is_db_reference,
++            consume_pipe=consume_pipe,
++        )
+ 
+     WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}
+     VALUES_FOLLOWED_BY_PAREN = False

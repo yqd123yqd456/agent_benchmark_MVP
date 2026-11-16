@@ -1,0 +1,53 @@
+diff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py
+index bdf87af..13ea7f9 100644
+--- a/sqlglot/expressions/temporal.py
++++ b/sqlglot/expressions/temporal.py
+@@ -433,6 +433,10 @@ class DiToDate(Expression, Func):
+     pass
+ 
+ 
++class FromISO8601Date(Expression, Func):
++    _sql_names = ["FROM_ISO8601_DATE"]
++
++
+ class FromISO8601Timestamp(Expression, Func):
+     _sql_names = ["FROM_ISO8601_TIMESTAMP"]
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index bd40817..581f4da 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3991,6 +3991,9 @@ class Generator:
+         zone = self.sql(expression, "zone")
+         return f"{this} AT TIME ZONE {zone} AT TIME ZONE 'UTC'"
+ 
++    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:
++        return self.sql(exp.cast(expression.this, exp.DType.DATE))
++
+     def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:
+         return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))
+ 
+diff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py
+index ea7d254..4f2ccdc 100644
+--- a/sqlglot/generators/presto.py
++++ b/sqlglot/generators/presto.py
+@@ -304,6 +304,7 @@ class PrestoGenerator(generator.Generator):
+         exp.Encode: lambda self, e: encode_decode_sql(self, e, "TO_UTF8"),
+         exp.FileFormatProperty: lambda self, e: f"format={self.sql(exp.Literal.string(e.name))}",
+         exp.First: _first_last_sql,
++        exp.FromISO8601Date: rename_func("FROM_ISO8601_DATE"),
+         exp.FromISO8601Timestamp: rename_func("FROM_ISO8601_TIMESTAMP"),
+         exp.FromTimeZone: lambda self, e: (
+             f"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'"
+diff --git a/sqlglot/parsers/presto.py b/sqlglot/parsers/presto.py
+index b655e0e..a3143ed 100644
+--- a/sqlglot/parsers/presto.py
++++ b/sqlglot/parsers/presto.py
+@@ -98,6 +98,7 @@ class PrestoParser(parser.Parser):
+             this=seq_get(args, 0), expressions=[seq_get(args, 1)], offset=1, safe=True
+         ),
+         "FROM_HEX": exp.Unhex.from_arg_list,
++        "FROM_ISO8601_DATE": exp.FromISO8601Date.from_arg_list,
+         "FROM_UNIXTIME": _build_from_unixtime,
+         "FROM_UTF8": lambda args: exp.Decode(
+             this=seq_get(args, 0), replace=seq_get(args, 1), charset=exp.Literal.string("utf-8")
