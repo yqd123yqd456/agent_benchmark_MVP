@@ -1,0 +1,29 @@
+{
+ "instance_id": "sqlglot__pr7990",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7990,
+ "pr_subject": "feat(clickhouse): support refreshable materialized views [CODEX] (#7990)",
+ "fix_commit": "d10d7eef5ef3c7723c36502aa4498720156d63ae",
+ "base_commit": "9815ccb32f1e5d17c31f4a1bdd868508b39f63dc",
+ "fix_commit_date": "2026-07-30T16:19:46+03:00",
+ "image_name": "sqlglot-bench:pr7990",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "ClickHouse: support refreshable materialized views (`CREATE MATERIALIZED VIEW ... REFRESH ...`)\n\nClickHouse materialized views can be refreshed on a schedule (https://clickhouse.com/docs/materialized-view/refreshable-materialized-view):\n\n```\nCREATE MATERIALIZED VIEW [IF NOT EXISTS] name [ON CLUSTER cluster]\nREFRESH EVERY|AFTER interval [OFFSET interval]\n[RANDOMIZE FOR interval]\n[DEPENDS ON view [, view ...]]\n[SETTINGS name = value [, ...]]\n[APPEND]\n[TO db.table] [(columns)]\nAS SELECT ...\n```\n\nsqlglot's ClickHouse dialect does not understand the `REFRESH` clause; such statements are not parsed into a structured `CREATE` statement.\n\nExpected behaviour (read and write dialect `clickhouse`)\n\nStatements with a refresh clause are parsed into an `exp.Create` node (not an `exp.Command`) and are generated unchanged. The clause consists of the parts shown above, in that order:\n\n- a schedule `EVERY <n> <unit>` or `AFTER <n> <unit>`, optionally followed by `OFFSET` with one or more `<n> <unit>` pairs and by `RANDOMIZE FOR <n> <unit>`; units are written as given (`SECOND`, `MINUTE`, `HOUR`, `DAY`, `MONTH`, ...);\n- `DEPENDS ON` with a comma-separated list of (optionally qualified) view names; `DEPENDS ON` may also appear without a schedule;\n- `SETTINGS name = value`;\n- `APPEND`, followed by the usual `TO db.table` target;\n- an optional column list such as `(id UInt64)` before `AS`.\n\nExamples that must round-trip:\n\n- `CREATE MATERIALIZED VIEW v REFRESH EVERY 30 SECOND AS SELECT 1`\n- `CREATE MATERIALIZED VIEW v ON CLUSTER '{cluster}' REFRESH EVERY 1 MONTH OFFSET 5 DAY 2 HOUR RANDOMIZE FOR 1 HOUR DEPENDS ON db.x, db.y SETTINGS refresh_retries = 5 APPEND TO db.t AS SELECT 1`\n\nA `REFRESH` keyword that is followed by neither a schedule nor `DEPENDS ON` is not valid: `CREATE MATERIALIZED VIEW v REFRESH AS SELECT 1` keeps the existing fallback, i.e. it is returned as an `exp.Command` with the usual \"unsupported syntax\" warning and its text is preserved. Materialized views without a refresh clause (`CREATE MATERIALIZED VIEW v TO db.t AS SELECT 1`) are unchanged.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/expressions/properties.py",
+   "sqlglot/generator.py",
+   "sqlglot/generators/clickhouse.py",
+   "sqlglot/parser.py",
+   "sqlglot/parsers/clickhouse.py"
+  ],
+  "src_lines_changed": 135,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1151
+ }
+}

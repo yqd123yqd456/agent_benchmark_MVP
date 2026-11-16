@@ -1,0 +1,27 @@
+{
+ "instance_id": "sqlglot__pr7690",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7690,
+ "pr_subject": "Feat(duckdb): add support for overloaded `MACRO` DDL syntax (#7690)",
+ "fix_commit": "96a90befb8493a70c6bd98e7f252480b23803eb1",
+ "base_commit": "22fd000c6993dc46786fe3c4ffa7a41f14a3a863",
+ "fix_commit_date": "2026-05-29T16:49:55+03:00",
+ "image_name": "sqlglot-bench:pr7690",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "DuckDB: support overloaded macros in `CREATE MACRO`\n\nDuckDB lets one `CREATE MACRO` statement define several overloads of a macro, each with its own parameter list and body, separated by commas (https://duckdb.org/docs/stable/sql/statements/create_macro#overloading):\n\n```sql\nCREATE MACRO add_x (a, b) AS a + b, (a, b, c) AS a + b + c\n```\n\nsqlglot's DuckDB dialect does not parse this form.\n\nExpected behaviour (read and write dialect `duckdb`)\n\n- Overloaded scalar macros round-trip unchanged, written as `CREATE MACRO name (params) AS body, (params) AS body, ...` with one space between the macro name and the first parameter list. This includes `CREATE OR REPLACE MACRO`, more than two overloads, and typed parameters, e.g. `CREATE MACRO foo (a TINYINT) AS a + 1, (a INT) AS a + 2`.\n- Overloaded table macros round-trip unchanged: `CREATE MACRO tbl (a) AS TABLE (SELECT a AS x), (a, b) AS TABLE (SELECT a AS x, b AS y)`.\n- A macro body may be a comparison. `CREATE MACRO foo(a TINYINT) AS a = 127` (single definition) and `CREATE MACRO is_maximal (a TINYINT) AS a = 127, (a INT) AS a = 2147483647` (overloaded) must round-trip; the `name = value` body must not be consumed as a property of the statement.\n- Macros with a single definition keep their current output.\n\nInterface contract (checked by the tests)\n\n- There is an expression class `exp.MacroOverloads`. For an overloaded macro, the `expression` of the resulting `exp.Create` node is an `exp.MacroOverloads` whose `expressions` list has one node per overload, in source order.\n- Each overload node stores whether it is a table macro in its `is_table` argument: `overload.args.get(\"is_table\")` is truthy for `AS TABLE ...` overloads.\n- For an overloaded macro the parameters live on the overload nodes, not on the function signature: `create.this.args.get(\"expressions\")` is `None`.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/expressions/ddl.py",
+   "sqlglot/generator.py",
+   "sqlglot/parser.py"
+  ],
+  "src_lines_changed": 101,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1110
+ }
+}

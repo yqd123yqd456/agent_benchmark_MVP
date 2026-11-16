@@ -1,0 +1,25 @@
+{
+ "instance_id": "sqlglot__pr8321",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8321,
+ "pr_subject": "fix(executor): plan DISTINCT before ORDER BY so the sort survives [CLAUDE] (#8321)",
+ "fix_commit": "e27b7654a9d710e29da6f42994de845a99444c84",
+ "base_commit": "87d16d022d76e642705681cb6140a544dbde24df",
+ "fix_commit_date": "2026-09-14T16:27:36+03:00",
+ "image_name": "sqlglot-bench:pr8321",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Executor: `SELECT DISTINCT ... ORDER BY ...` does not return rows in the requested order\n\nThe Python executor (`sqlglot.executor.execute`) returns the rows of a `SELECT DISTINCT` query with an `ORDER BY` in the wrong order: de-duplication does not preserve the sort.\n\n```python\nfrom sqlglot.executor import execute\n\ntables = {\"x\": [{\"a\": 1, \"b\": 5}, {\"a\": 3, \"b\": 6}, {\"a\": 2, \"b\": 7}, {\"a\": 3, \"b\": 6}]}\nschema = {\"x\": {\"a\": \"int\", \"b\": \"int\"}}\nexecute(\"SELECT DISTINCT a FROM x ORDER BY a DESC\", schema, tables=tables).rows\n# expected: [(3,), (2,), (1,)]\n```\n\nExpected behaviour\n\nThe result of a `SELECT DISTINCT` query contains each distinct output row once, in the order given by `ORDER BY`, and `LIMIT` / `OFFSET` are applied to that ordered, de-duplicated result (`SELECT DISTINCT a FROM x ORDER BY a DESC LIMIT 1` returns `[(3,)]` for the table above, and adding `OFFSET 1` returns `[(2,)]`). This must hold for every form of sort key:\n\n- a selected column, ascending or descending, including `NULLS FIRST` / `NULLS LAST` (NULL is one distinct value);\n- several selected columns, e.g. `SELECT DISTINCT a, b FROM x ORDER BY b DESC`;\n- the alias of a computed projection (`SELECT DISTINCT a + 1 AS c FROM x ORDER BY c DESC`), or the projection's expression written out again, whether the projection is aliased or not (`SELECT DISTINCT a AS z FROM x ORDER BY x.a DESC`, `SELECT DISTINCT a + 1 AS z FROM x ORDER BY a + 1 DESC`, `SELECT DISTINCT UPPER(c) FROM x ORDER BY UPPER(c) DESC`);\n- an expression over selected columns that is not itself selected (`SELECT DISTINCT a FROM x ORDER BY a + 1 DESC`);\n- with `GROUP BY`: a grouped column, or an aggregate that is not selected (`SELECT DISTINCT a FROM x GROUP BY a ORDER BY AVG(b)`); selected aggregates keep working (`SELECT DISTINCT a, SUM(b) AS s FROM x GROUP BY a ORDER BY a DESC`);\n- a column that is not in the select list, including a column of another joined table (`SELECT DISTINCT x.a FROM x JOIN y ON x.id = y.id ORDER BY y.a`). Postgres rejects this; the executor follows DuckDB/SQLite and accepts it. When several input rows collapse into one distinct output row, the sort key of that output row is the key of the first of those input rows in input order. With `x = [{\"a\": 5, \"b\": 10}, {\"a\": 1, \"b\": 10}, {\"a\": 3, \"b\": 20}]`, `SELECT DISTINCT b FROM x ORDER BY a` returns `[(20,), (10,)]` and `... ORDER BY a DESC` returns `[(10,), (20,)]`.\n\nQueries without `DISTINCT`, and `DISTINCT` queries without `ORDER BY`, must return the same rows as before.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/planner.py"
+  ],
+  "src_lines_changed": 61,
+  "n_fail_to_pass": 7,
+  "n_pass_to_pass": 1250
+ }
+}

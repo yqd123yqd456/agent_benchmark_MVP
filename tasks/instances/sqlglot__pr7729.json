@@ -1,0 +1,25 @@
+{
+ "instance_id": "sqlglot__pr7729",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7729,
+ "pr_subject": "Feat(lineage): add support for `UNPIVOT` (#7729)",
+ "fix_commit": "74bef2f4617f2fa25881dded12ae3851a7ddfa1f",
+ "base_commit": "32ed149002aa76a1b0b674b2c27af39daf70fdf5",
+ "fix_commit_date": "2026-06-10T17:00:13+03:00",
+ "image_name": "sqlglot-bench:pr7729",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Lineage: columns produced by `UNPIVOT` have no lineage\n\n`sqlglot.lineage.lineage` cannot trace the columns of a query whose source is unpivoted. In\n\n```sql\nSELECT id, metric_name, score\nFROM sales UNPIVOT (score FOR metric_name IN (jan, feb))\n```\n\nthe value column `score` and the name column `metric_name` are both derived from the unpivoted columns `jan` and `feb`, and `id` passes through unchanged.\n\nExpected behaviour (examples use `dialect=\"snowflake\"` and `schema = {\"sales\": {\"id\": \"int\", \"jan\": \"int\", \"feb\": \"int\"}}`; `node = lineage(column, sql, schema=schema, dialect=\"snowflake\")`)\n\n- For the value column and for the name column of an `UNPIVOT`, the lineage node's `downstream` list has one node per column listed in the `IN (...)` clause, in the order in which they are listed. For the query above, `[d.name for d in node.downstream]` is `[\"SALES.JAN\", \"SALES.FEB\"]` both for `score` and for `metric_name`.\n- A column that is not part of the `UNPIVOT` clause is traced to the source column as usual: `id` gives `[\"SALES.ID\"]`.\n- When the unpivoted source is a CTE or subquery, the downstream nodes refer to that source and continue into it:\n\n  ```sql\n  WITH src AS (SELECT id, jan, feb FROM sales)\n  SELECT id, metric_name, score\n  FROM src UNPIVOT (score FOR metric_name IN (jan, feb))\n  ```\n\n  For `score`, `[d.name for d in node.downstream]` is `[\"SRC.JAN\", \"SRC.FEB\"]`, and each of these nodes has the corresponding table column as its own first downstream node (`node.downstream[0].downstream[0].name` is `\"SALES.JAN\"`, `node.downstream[1].downstream[0].name` is `\"SALES.FEB\"`). For `id`, the chain is `SRC.ID` and then `SALES.ID`.\n\nLineage for queries without `UNPIVOT`, including `PIVOT`, must not change.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/lineage.py"
+  ],
+  "src_lines_changed": 69,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 1113
+ }
+}

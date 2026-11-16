@@ -1,0 +1,30 @@
+{
+ "instance_id": "sqlglot__pr8896",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8896,
+ "pr_subject": "fix(duckdb): distinguish top-n min and max aggregates (#8896)",
+ "fix_commit": "3c90c25c06e12070bac56eafb02d44d4bf546cb3",
+ "base_commit": "63065dac2a204ca6b2b4a70ac7ef76b91804a8fc",
+ "fix_commit_date": "2026-11-04T15:10:21+02:00",
+ "image_name": "sqlglot-bench:pr8896",
+ "base_image": "sqlglot-bench-base:py312",
+ "problem_statement": "DuckDB: `MIN(x, n)` and `MAX(x, n)` are top-n aggregates and must not be treated as multi-value MIN/MAX\n\nIn DuckDB, `MIN(arg, n)` and `MAX(arg, n)` are aggregates that return a list with the `n` smallest / largest values of `arg`. sqlglot currently stores the second argument as just another value of a variadic `MIN`/`MAX`, so the count is indistinguishable from a value, other dialects silently generate a different function, and the result type is wrong.\n\nExpected behaviour\n\n- DuckDB round trip: `SELECT MIN(x, 2) FROM t` and `SELECT MAX(x, 2) FROM t` are generated unchanged for DuckDB. The same holds in combination with `DISTINCT` (`MIN(DISTINCT x)`, `MIN(DISTINCT x, 2)`), with an `ORDER BY` inside the call (`MIN(x, 2 ORDER BY x)`), with `FILTER(WHERE ...)` and with `OVER (...)`. Parsing the generated DuckDB SQL again must give a tree equal to the first one.\n- One-argument `MIN(x)` / `MAX(x)` keep working as before in every dialect.\n- The count has no equivalent in dialects without top-n `MIN`/`MAX` (for example Postgres, Snowflake, SQLite). When a DuckDB top-n call is generated for such a dialect:\n  - with `unsupported_level=ErrorLevel.RAISE` an `UnsupportedError` is raised;\n  - with the default level the generator logs a warning that contains the text `Argument 'count' is not supported`, and the call is still written with both arguments, e.g. `SELECT MIN(x, 2) FROM t`.\n- Type annotation (`sqlglot.optimizer.annotate_types.annotate_types(..., dialect=\"duckdb\")`): without a count the type is the type of the argument (`MIN(1)` is `INT`, `MAX('a')` is `VARCHAR`); with a count it is an array of that type (`MIN(1, 2)` is `ARRAY<INT>`, `MAX('a', 2)` is `ARRAY<VARCHAR>`).\n\nInterface contract (checked by the tests)\n\n- `exp.Min` and `exp.Max` have an optional argument named `count`.\n- When DuckDB parses `MIN(x, n)` / `MAX(x, n)`, the node has `this` = `x`, `args[\"count\"]` = `n` (for `MIN(x, 2)` it equals `exp.Literal.number(2)`), and its `expressions` argument is empty.\n\n```python\nimport sqlglot\nfrom sqlglot import exp\n\nnode = sqlglot.parse_one(\"SELECT MIN(x, 2) FROM t\", read=\"duckdb\").find(exp.Min)\nnode.args[\"count\"]      # the literal 2\nnode.expressions        # empty\n```",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/dialect.py",
+   "sqlglot/expressions/aggregate.py",
+   "sqlglot/generator.py",
+   "sqlglot/generators/duckdb.py",
+   "sqlglot/parsers/duckdb.py",
+   "sqlglot/typing/__init__.py"
+  ],
+  "src_lines_changed": 36,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1462
+ }
+}

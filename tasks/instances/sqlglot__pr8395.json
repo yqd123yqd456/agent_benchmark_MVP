@@ -1,0 +1,27 @@
+{
+ "instance_id": "sqlglot__pr8395",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8395,
+ "pr_subject": "fix(executor): support DISTINCT calculations CLAUDE (#8395)",
+ "fix_commit": "8b6ff9386ddf4f6f8e3120a21f1991a384e60abd",
+ "base_commit": "99940ea16df4827cc23a942a8fe7e24ab09ca907",
+ "fix_commit_date": "2026-09-19T20:14:39-07:00",
+ "image_name": "sqlglot-bench:pr8395",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Executor: `DISTINCT` inside aggregate functions is ignored\n\nThe Python executor (`sqlglot.executor.execute`) computes `COUNT(DISTINCT ...)` and `SUM(DISTINCT ...)` as if `DISTINCT` were not there.\n\n```python\nfrom sqlglot.executor import execute\n\nrows = [{\"a\": \"x\", \"v\": 1}, {\"a\": \"x\", \"v\": 1}, {\"a\": \"x\", \"v\": 2}, {\"a\": \"y\", \"v\": None}]\nschema = {\"t\": {\"a\": \"VARCHAR\", \"v\": \"INT\"}}\nexecute(\"SELECT COUNT(DISTINCT v) AS c FROM t\", schema=schema, tables={\"t\": rows}).rows\n# expected: [(2,)]\n```\n\nExpected behaviour (standard SQL semantics)\n\n- `COUNT(DISTINCT v)` counts the distinct non-NULL values of `v`; `SUM(DISTINCT v)` sums each distinct non-NULL value once (3 for the table above).\n- With `GROUP BY` the de-duplication is per group; a group whose values are all NULL has a distinct count of 0: `SELECT a, COUNT(DISTINCT v) AS c FROM t GROUP BY a` returns the rows `(\"x\", 2)` and `(\"y\", 0)`.\n- `COUNT(DISTINCT a, b)` with several arguments counts the distinct combinations in which no argument is NULL. For the rows `(\"x\", 1)`, `(\"x\", 1)`, `(\"x\", 2)`, `(NULL, 1)`, `(\"y\", NULL)` the result is 2.\n- Aggregates without `DISTINCT` are unchanged: for the table above `COUNT(v)` is 3 and `COUNT(*)` is 4.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/executor/env.py",
+   "sqlglot/generators/python.py",
+   "sqlglot/planner.py"
+  ],
+  "src_lines_changed": 31,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 1264
+ }
+}

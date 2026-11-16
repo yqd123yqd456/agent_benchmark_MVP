@@ -1,0 +1,27 @@
+{
+ "instance_id": "sqlglot__pr8026",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8026,
+ "pr_subject": "feat(optimizer): add a journal to record rule mutations (#8026)",
+ "fix_commit": "d3bdb7ccc636dbb709a8e5ac434f7c183e4e5e71",
+ "base_commit": "6443883c2ab2178434a26c6d9acc8faa78293f1d",
+ "fix_commit_date": "2026-08-03T19:00:09+03:00",
+ "image_name": "sqlglot-bench:pr8026",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Optimizer: add a journal that records the mutations of optimizer rules so they can be reverted\n\nSome optimizer rules modify the syntax tree in place by detaching nodes: `eliminate_ctes` removes unused CTEs and `pushdown_projections` removes unused projections. There is currently no way to undo such a rule on the same tree. Add a small journal facility and let these two rules write to it.\n\nInterface contract (checked by the tests)\n\nNew module `sqlglot.optimizer.journal` with two functions:\n\n- `record(journal, node, arg_key)`: appends to the list `journal` what is needed to restore the current value of `node.args[arg_key]`. It is called before the argument is mutated. If the value is a list, later changes to that list (or replacing it) must not affect what was recorded.\n- `revert(journal)`: restores every recorded argument, most recent first, and leaves `journal` empty (`journal == []`). Restored child expressions are reattached correctly: for each restored child, `child.parent` is the node, `child.arg_key` is the argument name and `child.index` is its position in the list.\n\nA journal is a plain Python `list`; callers create it with `[]` and may reuse the same list for several rule invocations.\n\nBoth rules accept an optional keyword argument `journal` (default `None`, meaning the behaviour is unchanged):\n\n- `sqlglot.optimizer.eliminate_ctes.eliminate_ctes(expression, journal=journal)`\n- `sqlglot.optimizer.pushdown_projections.pushdown_projections(expression, schema=schema, journal=journal)`\n\nWhen a journal is passed, the rule records its mutations so that `revert(journal)` afterwards restores the tree to exactly the SQL it had before the rule ran.\n\nExpected behaviour\n\n```python\nfrom sqlglot import parse_one, optimizer\nfrom sqlglot.optimizer.journal import record, revert\n\njournal = []\nexpression = parse_one(\"SELECT a, b FROM x\")\nrecord(journal, expression, \"expressions\")\nexpression.set(\"expressions\", [expression.expressions[0]])\nexpression.sql()          # 'SELECT a FROM x'\nrevert(journal)\nexpression.sql()          # 'SELECT a, b FROM x'\njournal                   # []\n```\n\n`eliminate_ctes` with a journal, followed by `revert`, must restore the original statement in each of these situations:\n\n- the only CTE is removed, which removes the whole `WITH` clause: `WITH y AS (SELECT a FROM x) SELECT a FROM z` becomes `SELECT a FROM z`, and is restored by `revert`;\n- one of several CTEs is removed and the `WITH` clause stays;\n- a chain of CTEs is removed one after another (`WITH y AS (SELECT a FROM x), z AS (SELECT a FROM y) SELECT 1 AS c` becomes `SELECT 1 AS c`), so the same `WITH` clause is recorded more than once.\n\n`pushdown_projections` with a journal: for a qualified query such as `SELECT t.a AS a FROM (SELECT x.a AS a, x.b AS b FROM x AS x) AS t` the rule removes the unused projection `b` from the subquery; `revert` restores it.\n\nThe results of both rules without a journal must not change.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/optimizer/eliminate_ctes.py",
+   "sqlglot/optimizer/journal.py",
+   "sqlglot/optimizer/pushdown_projections.py"
+  ],
+  "src_lines_changed": 48,
+  "n_fail_to_pass": 85,
+  "n_pass_to_pass": 1074
+ }
+}

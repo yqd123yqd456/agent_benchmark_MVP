@@ -1,0 +1,30 @@
+[
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.journal import record, revert\njournal = []\ne = parse_one(\"SELECT a, b FROM x\")\nrecord(journal, e, \"expressions\")\ne.set(\"expressions\", [e.expressions[0]])\nmid = e.sql()\nrevert(journal)\n(mid, e.sql(), journal, [(s.parent is e, s.arg_key, s.index) for s in e.expressions])",
+  "expected": "('SELECT a FROM x', 'SELECT a, b FROM x', [], [(True, 'expressions', 0), (True, 'expressions', 1)])",
+  "base": "<ModuleNotFoundError>",
+  "reference": "('SELECT a FROM x', 'SELECT a, b FROM x', [], [(True, 'expressions', 0), (True, 'expressions', 1)])",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, optimizer\nfrom sqlglot.optimizer.journal import revert\njournal = []\nsql = \"WITH y AS (SELECT a FROM x), z AS (SELECT a FROM y) SELECT 1 AS c\"\ne = parse_one(sql)\noptimizer.eliminate_ctes.eliminate_ctes(e, journal=journal)\nmid = e.sql()\nrevert(journal)\n(mid, e.sql() == sql, journal)",
+  "expected": "('SELECT 1 AS c', True, [])",
+  "base": "<ModuleNotFoundError>",
+  "reference": "('SELECT 1 AS c', True, [])",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, optimizer\nfrom sqlglot.optimizer.journal import revert\njournal = []\nschema = {\"x\": {\"a\": \"INT\", \"b\": \"INT\"}}\ne = optimizer.qualify.qualify(parse_one(\"SELECT a FROM (SELECT a, b FROM x) AS t\"), schema=schema, identify=False)\nbefore = e.sql()\noptimizer.pushdown_projections.pushdown_projections(e, schema=schema, journal=journal)\nmid = e.sql()\nrevert(journal)\n(mid, e.sql() == before)",
+  "expected": "('SELECT t.a AS a FROM (SELECT x.a AS a FROM x AS x) AS t', True)",
+  "base": "<ModuleNotFoundError>",
+  "reference": "('SELECT t.a AS a FROM (SELECT x.a AS a FROM x AS x) AS t', True)",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, optimizer\noptimizer.eliminate_ctes.eliminate_ctes(parse_one(\"WITH y AS (SELECT a FROM x), z AS (SELECT b FROM x) SELECT b FROM z\")).sql()",
+  "expected": "WITH z AS (SELECT b FROM x) SELECT b FROM z",
+  "base": "WITH z AS (SELECT b FROM x) SELECT b FROM z",
+  "reference": "WITH z AS (SELECT b FROM x) SELECT b FROM z",
+  "ok": true
+ }
+]

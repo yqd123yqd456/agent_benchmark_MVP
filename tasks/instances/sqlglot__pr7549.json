@@ -1,0 +1,26 @@
+{
+ "instance_id": "sqlglot__pr7549",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7549,
+ "pr_subject": "fix(optimizer): EXPLODE qualify and annotate (#7549)",
+ "fix_commit": "5351ca128bc48caeb557996ab577d2e89775200f",
+ "base_commit": "234198a311c56085b58f72f2871ec42103ff9a19",
+ "fix_commit_date": "2026-04-23T15:54:01+03:00",
+ "image_name": "sqlglot-bench:pr7549",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Optimizer: columns of a Spark `LATERAL VIEW EXPLODE(...)` over an array of structs are qualified and typed incorrectly when the view alias equals the column alias\n\nIn Spark, `LATERAL VIEW EXPLODE(items) ci AS ci` names both the lateral view and its single output column `ci`. If `items` is an array of structs, `ci.name` is then a field access on the exploded struct value. `sqlglot.optimizer.qualify.qualify` and `sqlglot.optimizer.annotate_types.annotate_types` do not handle this: such references are not resolved against the exploded column and their types are not derived from the struct's fields.\n\nExpected behaviour (read and write dialect `spark`, with `schema` passed to both `qualify` and `annotate_types`)\n\n```python\nfrom sqlglot import parse_one, optimizer\nfrom sqlglot.optimizer.annotate_types import annotate_types\n\nschema = {\"my_table\": {\"items\": \"ARRAY<STRUCT<name STRING, age INT>>\"}}\nsql = \"SELECT ci.name, ci.age FROM my_table LATERAL VIEW EXPLODE(items) ci AS ci\"\nexpression = annotate_types(\n    optimizer.qualify.qualify(parse_one(sql, read=\"spark\"), schema=schema, dialect=\"spark\"),\n    schema=schema, dialect=\"spark\",\n)\nexpression.sql(dialect=\"spark\")\n```\n\nmust return\n\n```\nSELECT `ci`.`name` AS `name`, `ci`.`age` AS `age` FROM `my_table` AS `my_table` LATERAL VIEW EXPLODE(`my_table`.`items`) ci AS `ci`\n```\n\nand the two projections must be annotated with the types of the struct fields: `expression.selects[0].type` equals `exp.DataType.build(\"STRING\", dialect=\"spark\")` and `expression.selects[1].type` equals `exp.DataType.build(\"INT\", dialect=\"spark\")`.\n\nThe same must work when the lateral view is inside a correlated scalar subquery and the fields are used in an aggregate and in `WHERE`. With `schema = {\"my_table\": {\"items\": \"ARRAY<STRUCT<amount FLOAT, type STRING>>\"}}`,\n\n```\nSELECT (SELECT SUM(ci.amount) FROM my_table LATERAL VIEW EXPLODE(items) ci AS ci WHERE ci.type = 'promotion') AS total FROM my_table\n```\n\nbecomes\n\n```\nSELECT (SELECT SUM(`ci`.`amount`) AS `_col_0` FROM `my_table` AS `my_table` LATERAL VIEW EXPLODE(`my_table`.`items`) ci AS `ci` WHERE `ci`.`type` = 'promotion') AS `total` FROM `my_table` AS `my_table`\n```\n\nand the type of the outer projection is `DOUBLE` (the Spark result type of `SUM` over a `FLOAT` field).\n\nExisting qualification and annotation of `EXPLODE`, `UNNEST` and lateral views in other shapes must not change.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/optimizer/annotate_types.py",
+   "sqlglot/optimizer/resolver.py"
+  ],
+  "src_lines_changed": 76,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1089
+ }
+}

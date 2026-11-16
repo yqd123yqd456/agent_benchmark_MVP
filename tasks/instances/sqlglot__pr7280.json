@@ -1,0 +1,26 @@
+{
+ "instance_id": "sqlglot__pr7280",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7280,
+ "pr_subject": "fix(bigquery): no warning for window funcs with NULL order (#7280)",
+ "fix_commit": "6d6250db9b8bf257d86a59266c48a02fe10cd1b3",
+ "base_commit": "a2964ddb88ac518a57e19c620358e7e4a03e611e",
+ "fix_commit_date": "2026-03-13T16:49:48+02:00",
+ "image_name": "sqlglot-bench:pr7280",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "BigQuery: `NULLS FIRST` / `NULLS LAST` is dropped from the `ORDER BY` of window functions that support it\n\nBigQuery does not accept `ASC NULLS LAST` or `DESC NULLS FIRST` in the `ORDER BY` of aggregate functions, so sqlglot's BigQuery generator removes such a null ordering and reports it as unsupported. It currently does the same for every window function. However, BigQuery's navigation and numbering functions do accept an explicit null ordering in their window `ORDER BY`, so for them the clause must be kept and no \"unsupported\" warning must be produced.\n\nExpected behaviour (read and write dialect `bigquery`)\n\nFor these functions used with `OVER (...)`:\n\n`FIRST_VALUE`, `LAST_VALUE`, `NTH_VALUE`, `LAG`, `LEAD`, `CUME_DIST`, `DENSE_RANK`, `NTILE`, `PERCENT_RANK`, `RANK`, `ROW_NUMBER`\n\nan `ORDER BY ... ASC NULLS LAST` or `ORDER BY ... DESC NULLS FIRST` inside the window is generated unchanged when the window has no frame clause or has a `ROWS` frame. Both statements below must round-trip exactly, without an unsupported warning:\n\n```sql\nWITH t AS (SELECT 1 AS id, 2 AS col1) SELECT RANK() OVER (PARTITION BY id ORDER BY col1 ASC NULLS LAST) FROM t\n```\n\n```sql\nWITH t AS (SELECT 1 AS id, 2 AS col1) SELECT LAST_VALUE(col1) OVER (PARTITION BY id ORDER BY col1 DESC NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM t\n```\n\nEverything else keeps the current behaviour: with a `RANGE` frame, and for aggregate functions used as window functions (for example `SUM(...) OVER (...)`) or as plain aggregates, the unsupported null ordering is still removed and reported.",
+ "prompt_status": "handwritten",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/bigquery.py",
+   "sqlglot/generator.py"
+  ],
+  "src_lines_changed": 83,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1058
+ }
+}
