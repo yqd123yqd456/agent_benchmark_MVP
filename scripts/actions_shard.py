@@ -595,7 +595,7 @@ def cmd_shard_finalize(a) -> int:
         "disk_free_gb_end": disk_free_gb(),
         "github": {k: os.getenv(k) for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA", "RUNNER_NAME")}})
     hits = [str(f) for f in log_dir.rglob("*") if f.is_file()
-            and (f.suffix == ".patch" or CREDENTIAL.search(f.read_text(errors="replace")))]
+            and ((f.suffix == ".patch" and f.stat().st_size > 0) or CREDENTIAL.search(f.read_text(errors="replace")))]
     stage = ROOT / "stage" / "_shard"
     if stage.exists():
         shutil.rmtree(stage)
