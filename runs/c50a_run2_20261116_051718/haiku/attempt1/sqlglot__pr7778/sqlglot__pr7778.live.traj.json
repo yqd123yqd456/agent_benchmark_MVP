@@ -1,0 +1,916 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.00280414,
+      "api_calls": 7
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.285,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP_clean50a_run2/runs/c50a_run2_20261116_051718/haiku/attempt1/sqlglot__pr7778/sqlglot__pr7778.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "anthropic/claude-haiku-5-5",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": "default_end",
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr7778",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py\nindex bdf87af..344e35f 100644\n--- a/sqlglot/expressions/temporal.py\n+++ b/sqlglot/expressions/temporal.py\n@@ -437,6 +437,11 @@ class FromISO8601Timestamp(Expression, Func):\n     _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n \n \n+class FromISO8601Date(Expression, Func):\n+    _sql_names = [\"FROM_ISO8601_DATE\"]\n+    arg_types = {\"this\": True}\n+\n+\n class ParseDatetime(Expression, Func):\n     arg_types = {\"this\": True, \"format\": False, \"zone\": False, \"default_year\": False}\n \ndiff --git a/sqlglot/generator.py b/sqlglot/generator.py\nindex bd40817..07df2cf 100644\n--- a/sqlglot/generator.py\n+++ b/sqlglot/generator.py\n@@ -3994,6 +3994,9 @@ class Generator:\n     def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\n         return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n \n+    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\n+        return self.sql(exp.cast(expression.this, exp.DType.DATE))\n+\n     def add_sql(self, expression: exp.Add) -> str:\n         return self.binary(expression, \"+\")\n \ndiff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py\nindex ea7d254..4f2ccdc 100644\n--- a/sqlglot/generators/presto.py\n+++ b/sqlglot/generators/presto.py\n@@ -304,6 +304,7 @@ class PrestoGenerator(generator.Generator):\n         exp.Encode: lambda self, e: encode_decode_sql(self, e, \"TO_UTF8\"),\n         exp.FileFormatProperty: lambda self, e: f\"format={self.sql(exp.Literal.string(e.name))}\",\n         exp.First: _first_last_sql,\n+        exp.FromISO8601Date: rename_func(\"FROM_ISO8601_DATE\"),\n         exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n         exp.FromTimeZone: lambda self, e: (\n             f\"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'\"\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 14.382267288999856,
+      "tool_seconds": 6.873550415000068,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nPresto/Trino `FROM_ISO8601_DATE` is passed through verbatim to dialects that do not have it\n\n`FROM_ISO8601_DATE(string)` is a Presto/Trino function that parses an ISO 8601 date string into a date. sqlglot does not recognise it, so when a Presto or Trino query is transpiled, the call is copied unchanged into every target dialect, where the function does not exist:\n\n```python\nimport sqlglot\nsqlglot.transpile(\"SELECT FROM_ISO8601_DATE(col) FROM t\", read=\"trino\", write=\"snowflake\")[0]\n# actual:   SELECT FROM_ISO8601_DATE(col) FROM t\n# expected: SELECT CAST(col AS DATE) FROM t\n```\n\nExpected behaviour\n\nWhen `FROM_ISO8601_DATE(<arg>)` is read from Presto or Trino:\n\n- For target dialects other than the Presto family, it is written as a cast of its argument to a date, with exactly the text `CAST(<arg> AS DATE)`. This is the default for all dialects, not a list of selected ones; it must hold at least for DuckDB, Snowflake, Spark, Databricks and BigQuery.\n- For Presto and Trino (and dialects derived from them, such as Athena), the native function is kept: `FROM_ISO8601_DATE(<arg>)` round-trips unchanged.\n\nThe argument itself is rendered as usual for the target dialect.\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && git status && grep -rn \\\"ISO8601\\\\|iso8601\\\" sqlglot/ | head -40\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01NTNgxaJM4kZiiTnKRYbMVq",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git status && grep -rn \"ISO8601\\|iso8601\" sqlglot/ | head -40",
+            "tool_call_id": "toolu_01NTNgxaJM4kZiiTnKRYbMVq"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-5faae185-57dd-4340-a70d-8aa356dba636",
+          "created": 1794806731,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && git status && grep -rn \\\"ISO8601\\\\|iso8601\\\" sqlglot/ | head -40\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01NTNgxaJM4kZiiTnKRYbMVq",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 84,
+            "prompt_tokens": 2934,
+            "total_tokens": 3018,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 84
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 2930,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": 4,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 2930,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 2930,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 2930,
+            "cache_read_input_tokens": 0,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00040865,
+        "timestamp": 1794806731.7233205
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nOn branch main\nnothing to commit, working tree clean\nsqlglot/expressions/temporal.py:436:class FromISO8601Timestamp(Expression, Func):\nsqlglot/expressions/temporal.py:437:    _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\nsqlglot/generator.py:3994:    def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\nsqlglot/generators/presto.py:307:        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n</output>",
+      "extra": {
+        "raw_output": "On branch main\nnothing to commit, working tree clean\nsqlglot/expressions/temporal.py:436:class FromISO8601Timestamp(Expression, Func):\nsqlglot/expressions/temporal.py:437:    _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\nsqlglot/generator.py:3994:    def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\nsqlglot/generators/presto.py:307:        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n",
+        "returncode": 0,
+        "timestamp": 1794806732.2666361,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01NTNgxaJM4kZiiTnKRYbMVq",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && sed -n 425,445p sqlglot/expressions/temporal.py && sed -n 3985,4000p sqlglot/generator.py && grep -n \\\"FromISO8601\\\\|fromiso8601\\\" -r sqlglot/ && sed -n 300,312p sqlglot/generators/presto.py && grep -n \\\"def fromiso\\\\|FROM_ISO\\\" -r sqlglot/generators/ sqlglot/dialects/ sqlglot/parser.py | head; grep -n \\\"Cast\\\\b\\\\|exp.cast(\\\" sqlglot/generators/presto.py | head -3\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01WZAy45F8pa7msm5N5CG2nt",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQShwgKEAgTGAI4AUIIdGhpbmtpbmcSDCJBFJF4TLBsUuVl4BoMkg+zw3zUdaY3RF3/IjBLg1UnE7Kv0I7HJN0XCAQTUNFkDOUxGvLSZrYlEGIOP7YoZMt3NS9tvsO7sy911QAqpAdQMJWENfdTb7qb3PuA8BD4+e3jgsajS1zvHvgHNiKaL0DRXZeoXaDyxVBW/pcV0/WeCoPJoNHW+AJo++KJ2VEUE8YWIaPNoKWf59igs2Q+e3RnnKCeGAGun7sfFb/6W58ORJW7kv4UGRU3hTUmz6WTAjwtpoSVQHiKaOlS6pB89O6ImSpq8ookmm5JHnwisHt67jqOvT3SVktiHrBzJcJ1B3H1xcvmnURIiMrYC7w37KojUS+HCakPVQI0iEz9vV42DYSCJU+YaeodXxQqur7+n35WPIljpLjLUQdBC4LiCbj3mlvVs6TKN0hazp0U1fgriIcTvDkG//Jr9+ZkC0WAxoblR/jWXkQaZCo19i2vk21tJ+pp64T3unoIFW5C+oG50RQ6IH0+MeKlaCmUH0GmDBhx0A1WxdXO+Gb4kBvTUo5C3Nnz8i9VevhI0EaKbYJECPsc/fgWjttN8nnY5tfzYEgDaqrvwIFwd6HwNb5Q5vtjgQo8+dyJkroC0rh9wb8A3CwvNM4CywWsnBsZe4zLQXxy+Q0+pUmv9qeGPcxCqUqvx+V6qJfumHOd5eWaKeZs3r8vIuZ1Yn3Xb2W60EcvfxVyVA3XZFNSuli5BbpzmNYSBCPiYP8UZbzGy9DWXykpi/jBVbA2fMzlsUj6bY5CWzkujcsLzgX9/7P58Uj+uvQayqWY8/o1K2wV5dqnuc9AKS3XD1nnyytUSPhUCnuZoOGozpr7MYAQ+6MtoRmrpmjyEPZzSQ8S32qUfpaLGv6geH0ICzh42ai6RPvCN42zepE3419QP8FBTeiicTnwQf7LtuSUtGwAVZeFvfzBUonYMe7c47IOiteXMFWzwdGglZlAZGeV/jbYIzxtL/0BWAAR57pn/IBl5LHVQM5OVdwgA447d6A9ULqXFHTAI4FYAAd14nqV+T9cExVJglSJgixq08awd5lpSpYqsoiiBwjY30QC7v35+XifeeSFcX5aIiBt1Sm6OEPNY10ljx7Gss8+rQdkXmzn6eOV1SAgmy6agdPTunNzkNMYWLDDVPX8nZlwOgcfaBXDKg27N/q0FCwpg3k9hrdwD8bSz7yRnZElk9jl1W46Stzt0FtyIoAZ/LLN2QtaUEfKEmFpwJRP31tTI+rX4lrvLkyfX9c3rlHerV+dMZ+M1PNa+gp3otivMCYlhIKfpFRvoQK1kmZkz+5eaGd2m/g7jQkYTVL3VU9TxKQuavmvCfxlXDPuAVICSllP2xgB"
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQShwgKEAgTGAI4AUIIdGhpbmtpbmcSDCJBFJF4TLBsUuVl4BoMkg+zw3zUdaY3RF3/IjBLg1UnE7Kv0I7HJN0XCAQTUNFkDOUxGvLSZrYlEGIOP7YoZMt3NS9tvsO7sy911QAqpAdQMJWENfdTb7qb3PuA8BD4+e3jgsajS1zvHvgHNiKaL0DRXZeoXaDyxVBW/pcV0/WeCoPJoNHW+AJo++KJ2VEUE8YWIaPNoKWf59igs2Q+e3RnnKCeGAGun7sfFb/6W58ORJW7kv4UGRU3hTUmz6WTAjwtpoSVQHiKaOlS6pB89O6ImSpq8ookmm5JHnwisHt67jqOvT3SVktiHrBzJcJ1B3H1xcvmnURIiMrYC7w37KojUS+HCakPVQI0iEz9vV42DYSCJU+YaeodXxQqur7+n35WPIljpLjLUQdBC4LiCbj3mlvVs6TKN0hazp0U1fgriIcTvDkG//Jr9+ZkC0WAxoblR/jWXkQaZCo19i2vk21tJ+pp64T3unoIFW5C+oG50RQ6IH0+MeKlaCmUH0GmDBhx0A1WxdXO+Gb4kBvTUo5C3Nnz8i9VevhI0EaKbYJECPsc/fgWjttN8nnY5tfzYEgDaqrvwIFwd6HwNb5Q5vtjgQo8+dyJkroC0rh9wb8A3CwvNM4CywWsnBsZe4zLQXxy+Q0+pUmv9qeGPcxCqUqvx+V6qJfumHOd5eWaKeZs3r8vIuZ1Yn3Xb2W60EcvfxVyVA3XZFNSuli5BbpzmNYSBCPiYP8UZbzGy9DWXykpi/jBVbA2fMzlsUj6bY5CWzkujcsLzgX9/7P58Uj+uvQayqWY8/o1K2wV5dqnuc9AKS3XD1nnyytUSPhUCnuZoOGozpr7MYAQ+6MtoRmrpmjyEPZzSQ8S32qUfpaLGv6geH0ICzh42ai6RPvCN42zepE3419QP8FBTeiicTnwQf7LtuSUtGwAVZeFvfzBUonYMe7c47IOiteXMFWzwdGglZlAZGeV/jbYIzxtL/0BWAAR57pn/IBl5LHVQM5OVdwgA447d6A9ULqXFHTAI4FYAAd14nqV+T9cExVJglSJgixq08awd5lpSpYqsoiiBwjY30QC7v35+XifeeSFcX5aIiBt1Sm6OEPNY10ljx7Gss8+rQdkXmzn6eOV1SAgmy6agdPTunNzkNMYWLDDVPX8nZlwOgcfaBXDKg27N/q0FCwpg3k9hrdwD8bSz7yRnZElk9jl1W46Stzt0FtyIoAZ/LLN2QtaUEfKEmFpwJRP31tTI+rX4lrvLkyfX9c3rlHerV+dMZ+M1PNa+gp3otivMCYlhIKfpFRvoQK1kmZkz+5eaGd2m/g7jQkYTVL3VU9TxKQuavmvCfxlXDPuAVICSllP2xgB"
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n 425,445p sqlglot/expressions/temporal.py && sed -n 3985,4000p sqlglot/generator.py && grep -n \"FromISO8601\\|fromiso8601\" -r sqlglot/ && sed -n 300,312p sqlglot/generators/presto.py && grep -n \"def fromiso\\|FROM_ISO\" -r sqlglot/generators/ sqlglot/dialects/ sqlglot/parser.py | head; grep -n \"Cast\\b\\|exp.cast(\" sqlglot/generators/presto.py | head -3",
+            "tool_call_id": "toolu_01WZAy45F8pa7msm5N5CG2nt"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-143b695a-c798-401b-942b-b07397131db8",
+          "created": 1794806734,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && sed -n 425,445p sqlglot/expressions/temporal.py && sed -n 3985,4000p sqlglot/generator.py && grep -n \\\"FromISO8601\\\\|fromiso8601\\\" -r sqlglot/ && sed -n 300,312p sqlglot/generators/presto.py && grep -n \\\"def fromiso\\\\|FROM_ISO\\\" -r sqlglot/generators/ sqlglot/dialects/ sqlglot/parser.py | head; grep -n \\\"Cast\\\\b\\\\|exp.cast(\\\" sqlglot/generators/presto.py | head -3\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01WZAy45F8pa7msm5N5CG2nt",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQShwgKEAgTGAI4AUIIdGhpbmtpbmcSDCJBFJF4TLBsUuVl4BoMkg+zw3zUdaY3RF3/IjBLg1UnE7Kv0I7HJN0XCAQTUNFkDOUxGvLSZrYlEGIOP7YoZMt3NS9tvsO7sy911QAqpAdQMJWENfdTb7qb3PuA8BD4+e3jgsajS1zvHvgHNiKaL0DRXZeoXaDyxVBW/pcV0/WeCoPJoNHW+AJo++KJ2VEUE8YWIaPNoKWf59igs2Q+e3RnnKCeGAGun7sfFb/6W58ORJW7kv4UGRU3hTUmz6WTAjwtpoSVQHiKaOlS6pB89O6ImSpq8ookmm5JHnwisHt67jqOvT3SVktiHrBzJcJ1B3H1xcvmnURIiMrYC7w37KojUS+HCakPVQI0iEz9vV42DYSCJU+YaeodXxQqur7+n35WPIljpLjLUQdBC4LiCbj3mlvVs6TKN0hazp0U1fgriIcTvDkG//Jr9+ZkC0WAxoblR/jWXkQaZCo19i2vk21tJ+pp64T3unoIFW5C+oG50RQ6IH0+MeKlaCmUH0GmDBhx0A1WxdXO+Gb4kBvTUo5C3Nnz8i9VevhI0EaKbYJECPsc/fgWjttN8nnY5tfzYEgDaqrvwIFwd6HwNb5Q5vtjgQo8+dyJkroC0rh9wb8A3CwvNM4CywWsnBsZe4zLQXxy+Q0+pUmv9qeGPcxCqUqvx+V6qJfumHOd5eWaKeZs3r8vIuZ1Yn3Xb2W60EcvfxVyVA3XZFNSuli5BbpzmNYSBCPiYP8UZbzGy9DWXykpi/jBVbA2fMzlsUj6bY5CWzkujcsLzgX9/7P58Uj+uvQayqWY8/o1K2wV5dqnuc9AKS3XD1nnyytUSPhUCnuZoOGozpr7MYAQ+6MtoRmrpmjyEPZzSQ8S32qUfpaLGv6geH0ICzh42ai6RPvCN42zepE3419QP8FBTeiicTnwQf7LtuSUtGwAVZeFvfzBUonYMe7c47IOiteXMFWzwdGglZlAZGeV/jbYIzxtL/0BWAAR57pn/IBl5LHVQM5OVdwgA447d6A9ULqXFHTAI4FYAAd14nqV+T9cExVJglSJgixq08awd5lpSpYqsoiiBwjY30QC7v35+XifeeSFcX5aIiBt1Sm6OEPNY10ljx7Gss8+rQdkXmzn6eOV1SAgmy6agdPTunNzkNMYWLDDVPX8nZlwOgcfaBXDKg27N/q0FCwpg3k9hrdwD8bSz7yRnZElk9jl1W46Stzt0FtyIoAZ/LLN2QtaUEfKEmFpwJRP31tTI+rX4lrvLkyfX9c3rlHerV+dMZ+M1PNa+gp3otivMCYlhIKfpFRvoQK1kmZkz+5eaGd2m/g7jQkYTVL3VU9TxKQuavmvCfxlXDPuAVICSllP2xgB"
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQShwgKEAgTGAI4AUIIdGhpbmtpbmcSDCJBFJF4TLBsUuVl4BoMkg+zw3zUdaY3RF3/IjBLg1UnE7Kv0I7HJN0XCAQTUNFkDOUxGvLSZrYlEGIOP7YoZMt3NS9tvsO7sy911QAqpAdQMJWENfdTb7qb3PuA8BD4+e3jgsajS1zvHvgHNiKaL0DRXZeoXaDyxVBW/pcV0/WeCoPJoNHW+AJo++KJ2VEUE8YWIaPNoKWf59igs2Q+e3RnnKCeGAGun7sfFb/6W58ORJW7kv4UGRU3hTUmz6WTAjwtpoSVQHiKaOlS6pB89O6ImSpq8ookmm5JHnwisHt67jqOvT3SVktiHrBzJcJ1B3H1xcvmnURIiMrYC7w37KojUS+HCakPVQI0iEz9vV42DYSCJU+YaeodXxQqur7+n35WPIljpLjLUQdBC4LiCbj3mlvVs6TKN0hazp0U1fgriIcTvDkG//Jr9+ZkC0WAxoblR/jWXkQaZCo19i2vk21tJ+pp64T3unoIFW5C+oG50RQ6IH0+MeKlaCmUH0GmDBhx0A1WxdXO+Gb4kBvTUo5C3Nnz8i9VevhI0EaKbYJECPsc/fgWjttN8nnY5tfzYEgDaqrvwIFwd6HwNb5Q5vtjgQo8+dyJkroC0rh9wb8A3CwvNM4CywWsnBsZe4zLQXxy+Q0+pUmv9qeGPcxCqUqvx+V6qJfumHOd5eWaKeZs3r8vIuZ1Yn3Xb2W60EcvfxVyVA3XZFNSuli5BbpzmNYSBCPiYP8UZbzGy9DWXykpi/jBVbA2fMzlsUj6bY5CWzkujcsLzgX9/7P58Uj+uvQayqWY8/o1K2wV5dqnuc9AKS3XD1nnyytUSPhUCnuZoOGozpr7MYAQ+6MtoRmrpmjyEPZzSQ8S32qUfpaLGv6geH0ICzh42ai6RPvCN42zepE3419QP8FBTeiicTnwQf7LtuSUtGwAVZeFvfzBUonYMe7c47IOiteXMFWzwdGglZlAZGeV/jbYIzxtL/0BWAAR57pn/IBl5LHVQM5OVdwgA447d6A9ULqXFHTAI4FYAAd14nqV+T9cExVJglSJgixq08awd5lpSpYqsoiiBwjY30QC7v35+XifeeSFcX5aIiBt1Sm6OEPNY10ljx7Gss8+rQdkXmzn6eOV1SAgmy6agdPTunNzkNMYWLDDVPX8nZlwOgcfaBXDKg27N/q0FCwpg3k9hrdwD8bSz7yRnZElk9jl1W46Stzt0FtyIoAZ/LLN2QtaUEfKEmFpwJRP31tTI+rX4lrvLkyfX9c3rlHerV+dMZ+M1PNa+gp3otivMCYlhIKfpFRvoQK1kmZkz+5eaGd2m/g7jQkYTVL3VU9TxKQuavmvCfxlXDPuAVICSllP2xgB"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 414,
+            "prompt_tokens": 3260,
+            "total_tokens": 3674,
+            "completion_tokens_details": {
+              "reasoning_tokens": 169,
+              "text_tokens": 245
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 328,
+              "cached_tokens": 2930,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 328,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 328,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 328,
+            "cache_read_input_tokens": 2930,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00027749999999999997,
+        "timestamp": 1794806734.4266515
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n    pass\n\n\nclass DateToDi(Expression, Func):\n    pass\n\n\nclass DiToDate(Expression, Func):\n    pass\n\n\nclass FromISO8601Timestamp(Expression, Func):\n    _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n\n\nclass ParseDatetime(Expression, Func):\n    arg_types = {\"this\": True, \"format\": False, \"zone\": False, \"default_year\": False}\n\n\nclass ParseTime(Expression, Func):\n    arg_types = {\"this\": True, \"format\": True}\n        this = self.sql(expression, \"this\")\n        zone = self.sql(expression, \"zone\")\n        return f\"{this} AT TIME ZONE {zone}\"\n\n    def fromtimezone_sql(self, expression: exp.FromTimeZone) -> str:\n        this = self.sql(expression, \"this\")\n        zone = self.sql(expression, \"zone\")\n        return f\"{this} AT TIME ZONE {zone} AT TIME ZONE 'UTC'\"\n\n    def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\n        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n\n    def add_sql(self, expression: exp.Add) -> str:\n        return self.binary(expression, \"+\")\n\n    def and_sql(self, expression: exp.And, stack: list[str | exp.Expr] | None = None) -> str:\nsqlglot/expressions/temporal.py:436:class FromISO8601Timestamp(Expression, Func):\nsqlglot/generator.py:3994:    def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\nsqlglot/generators/presto.py:307:        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n        exp.Decode: lambda self, e: encode_decode_sql(self, e, \"FROM_UTF8\"),\n        exp.DiToDate: lambda self, e: (\n            f\"CAST(DATE_PARSE(CAST({self.sql(e, 'this')} AS VARCHAR), {type(self.dialect).DATEINT_FORMAT}) AS DATE)\"\n        ),\n        exp.Encode: lambda self, e: encode_decode_sql(self, e, \"TO_UTF8\"),\n        exp.FileFormatProperty: lambda self, e: f\"format={self.sql(exp.Literal.string(e.name))}\",\n        exp.First: _first_last_sql,\n        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n        exp.FromTimeZone: lambda self, e: (\n            f\"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'\"\n        ),\n        exp.GenerateSeries: sequence_sql,\n        exp.GenerateDateArray: sequence_sql,\nsqlglot/generators/presto.py:307:        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n95:        return self.sql(exp.cast(_str_to_time_sql(self, expression), exp.DType.DATE))\n96:    return self.sql(exp.cast(exp.cast(expression.this, exp.DType.TIMESTAMP), exp.DType.DATE))\n106:    this = exp.cast(expression.this, exp.DType.TIMESTAMP)\n</output>",
+      "extra": {
+        "raw_output": "    pass\n\n\nclass DateToDi(Expression, Func):\n    pass\n\n\nclass DiToDate(Expression, Func):\n    pass\n\n\nclass FromISO8601Timestamp(Expression, Func):\n    _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n\n\nclass ParseDatetime(Expression, Func):\n    arg_types = {\"this\": True, \"format\": False, \"zone\": False, \"default_year\": False}\n\n\nclass ParseTime(Expression, Func):\n    arg_types = {\"this\": True, \"format\": True}\n        this = self.sql(expression, \"this\")\n        zone = self.sql(expression, \"zone\")\n        return f\"{this} AT TIME ZONE {zone}\"\n\n    def fromtimezone_sql(self, expression: exp.FromTimeZone) -> str:\n        this = self.sql(expression, \"this\")\n        zone = self.sql(expression, \"zone\")\n        return f\"{this} AT TIME ZONE {zone} AT TIME ZONE 'UTC'\"\n\n    def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\n        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n\n    def add_sql(self, expression: exp.Add) -> str:\n        return self.binary(expression, \"+\")\n\n    def and_sql(self, expression: exp.And, stack: list[str | exp.Expr] | None = None) -> str:\nsqlglot/expressions/temporal.py:436:class FromISO8601Timestamp(Expression, Func):\nsqlglot/generator.py:3994:    def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\nsqlglot/generators/presto.py:307:        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n        exp.Decode: lambda self, e: encode_decode_sql(self, e, \"FROM_UTF8\"),\n        exp.DiToDate: lambda self, e: (\n            f\"CAST(DATE_PARSE(CAST({self.sql(e, 'this')} AS VARCHAR), {type(self.dialect).DATEINT_FORMAT}) AS DATE)\"\n        ),\n        exp.Encode: lambda self, e: encode_decode_sql(self, e, \"TO_UTF8\"),\n        exp.FileFormatProperty: lambda self, e: f\"format={self.sql(exp.Literal.string(e.name))}\",\n        exp.First: _first_last_sql,\n        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n        exp.FromTimeZone: lambda self, e: (\n            f\"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'\"\n        ),\n        exp.GenerateSeries: sequence_sql,\n        exp.GenerateDateArray: sequence_sql,\nsqlglot/generators/presto.py:307:        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n95:        return self.sql(exp.cast(_str_to_time_sql(self, expression), exp.DType.DATE))\n96:    return self.sql(exp.cast(exp.cast(expression.this, exp.DType.TIMESTAMP), exp.DType.DATE))\n106:    this = exp.cast(expression.this, exp.DType.TIMESTAMP)\n",
+        "returncode": 0,
+        "timestamp": 1794806734.990261,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01WZAy45F8pa7msm5N5CG2nt",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python - <<'EOF'\\nimport re\\np='sqlglot/expressions/temporal.py'\\ns=open(p).read()\\ns=s.replace('''class FromISO8601Timestamp(Expression, Func):\\n    _sql_names = [\\\"FROM_ISO8601_TIMESTAMP\\\"]\\n''','''class FromISO8601Timestamp(Expression, Func):\\n    _sql_names = [\\\"FROM_ISO8601_TIMESTAMP\\\"]\\n\\n\\nclass FromISO8601Date(Expression, Func):\\n    _sql_names = [\\\"FROM_ISO8601_DATE\\\"]\\n    arg_types = {\\\"this\\\": True}\\n''',1)\\nopen(p,'w').write(s)\\np='sqlglot/generator.py'\\ns=open(p).read()\\ns=s.replace('''        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\\n''','''        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\\n\\n    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\\n        return self.sql(exp.cast(expression.this, exp.DType.DATE))\\n''',1)\\nopen(p,'w').write(s)\\np='sqlglot/generators/presto.py'\\ns=open(p).read()\\ns=s.replace('''        exp.FromISO8601Timestamp: rename_func(\\\"FROM_ISO8601_TIMESTAMP\\\"),\\n''','''        exp.FromISO8601Date: rename_func(\\\"FROM_ISO8601_DATE\\\"),\\n        exp.FromISO8601Timestamp: rename_func(\\\"FROM_ISO8601_TIMESTAMP\\\"),\\n''',1)\\nopen(p,'w').write(s)\\nEOF\\npython -c \\\"\\nimport sqlglot\\nfor d in ['snowflake','duckdb','spark','databricks','bigquery','presto','trino','athena','hive']:\\n    print(d, sqlglot.transpile('SELECT FROM_ISO8601_DATE(col) FROM t', read='trino', write=d)[0])\\nprint(sqlglot.transpile('SELECT FROM_ISO8601_DATE(a+b) FROM t', read='presto', write='duckdb')[0])\\nprint(sqlglot.transpile('SELECT FROM_ISO8601_DATE(col) FROM t', read='presto', write='presto')[0])\\n\\\"\"}",
+            "name": "bash"
+          },
+          "id": "toolu_0119tpsKay4M7zigG7HCeCeF",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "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"
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'EOF'\nimport re\np='sqlglot/expressions/temporal.py'\ns=open(p).read()\ns=s.replace('''class FromISO8601Timestamp(Expression, Func):\n    _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n''','''class FromISO8601Timestamp(Expression, Func):\n    _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n\n\nclass FromISO8601Date(Expression, Func):\n    _sql_names = [\"FROM_ISO8601_DATE\"]\n    arg_types = {\"this\": True}\n''',1)\nopen(p,'w').write(s)\np='sqlglot/generator.py'\ns=open(p).read()\ns=s.replace('''        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n''','''        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n\n    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\n        return self.sql(exp.cast(expression.this, exp.DType.DATE))\n''',1)\nopen(p,'w').write(s)\np='sqlglot/generators/presto.py'\ns=open(p).read()\ns=s.replace('''        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n''','''        exp.FromISO8601Date: rename_func(\"FROM_ISO8601_DATE\"),\n        exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n''',1)\nopen(p,'w').write(s)\nEOF\npython -c \"\nimport sqlglot\nfor d in ['snowflake','duckdb','spark','databricks','bigquery','presto','trino','athena','hive']:\n    print(d, sqlglot.transpile('SELECT FROM_ISO8601_DATE(col) FROM t', read='trino', write=d)[0])\nprint(sqlglot.transpile('SELECT FROM_ISO8601_DATE(a+b) FROM t', read='presto', write='duckdb')[0])\nprint(sqlglot.transpile('SELECT FROM_ISO8601_DATE(col) FROM t', read='presto', write='presto')[0])\n\"",
+            "tool_call_id": "toolu_0119tpsKay4M7zigG7HCeCeF"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-f6d579dd-eecf-4cac-bfdc-72943d2720f2",
+          "created": 1794806740,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python - <<'EOF'\\nimport re\\np='sqlglot/expressions/temporal.py'\\ns=open(p).read()\\ns=s.replace('''class FromISO8601Timestamp(Expression, Func):\\n    _sql_names = [\\\"FROM_ISO8601_TIMESTAMP\\\"]\\n''','''class FromISO8601Timestamp(Expression, Func):\\n    _sql_names = [\\\"FROM_ISO8601_TIMESTAMP\\\"]\\n\\n\\nclass FromISO8601Date(Expression, Func):\\n    _sql_names = [\\\"FROM_ISO8601_DATE\\\"]\\n    arg_types = {\\\"this\\\": True}\\n''',1)\\nopen(p,'w').write(s)\\np='sqlglot/generator.py'\\ns=open(p).read()\\ns=s.replace('''        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\\n''','''        return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\\n\\n    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\\n        return self.sql(exp.cast(expression.this, exp.DType.DATE))\\n''',1)\\nopen(p,'w').write(s)\\np='sqlglot/generators/presto.py'\\ns=open(p).read()\\ns=s.replace('''        exp.FromISO8601Timestamp: rename_func(\\\"FROM_ISO8601_TIMESTAMP\\\"),\\n''','''        exp.FromISO8601Date: rename_func(\\\"FROM_ISO8601_DATE\\\"),\\n        exp.FromISO8601Timestamp: rename_func(\\\"FROM_ISO8601_TIMESTAMP\\\"),\\n''',1)\\nopen(p,'w').write(s)\\nEOF\\npython -c \\\"\\nimport sqlglot\\nfor d in ['snowflake','duckdb','spark','databricks','bigquery','presto','trino','athena','hive']:\\n    print(d, sqlglot.transpile('SELECT FROM_ISO8601_DATE(col) FROM t', read='trino', write=d)[0])\\nprint(sqlglot.transpile('SELECT FROM_ISO8601_DATE(a+b) FROM t', read='presto', write='duckdb')[0])\\nprint(sqlglot.transpile('SELECT FROM_ISO8601_DATE(col) FROM t', read='presto', write='presto')[0])\\n\\\"\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_0119tpsKay4M7zigG7HCeCeF",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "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"
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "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"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 1348,
+            "prompt_tokens": 4920,
+            "total_tokens": 6268,
+            "completion_tokens_details": {
+              "reasoning_tokens": 490,
+              "text_tokens": 858
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1660,
+              "cached_tokens": 3258,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1660,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 1660,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 1660,
+            "cache_read_input_tokens": 3258,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00091428,
+        "timestamp": 1794806740.1494682
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nsnowflake SELECT CAST(col AS DATE) FROM t\nduckdb SELECT CAST(col AS DATE) FROM t\nspark SELECT CAST(col AS DATE) FROM t\ndatabricks SELECT CAST(col AS DATE) FROM t\nbigquery SELECT CAST(col AS DATE) FROM t\npresto SELECT FROM_ISO8601_DATE(col) FROM t\ntrino SELECT FROM_ISO8601_DATE(col) FROM t\nathena SELECT FROM_ISO8601_DATE(col) FROM t\nhive SELECT CAST(col AS DATE) FROM t\nSELECT CAST(a + b AS DATE) FROM t\nSELECT FROM_ISO8601_DATE(col) FROM t\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nsnowflake SELECT CAST(col AS DATE) FROM t\nduckdb SELECT CAST(col AS DATE) FROM t\nspark SELECT CAST(col AS DATE) FROM t\ndatabricks SELECT CAST(col AS DATE) FROM t\nbigquery SELECT CAST(col AS DATE) FROM t\npresto SELECT FROM_ISO8601_DATE(col) FROM t\ntrino SELECT FROM_ISO8601_DATE(col) FROM t\nathena SELECT FROM_ISO8601_DATE(col) FROM t\nhive SELECT CAST(col AS DATE) FROM t\nSELECT CAST(a + b AS DATE) FROM t\nSELECT FROM_ISO8601_DATE(col) FROM t\n",
+        "returncode": 0,
+        "timestamp": 1794806741.668279,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_0119tpsKay4M7zigG7HCeCeF",
+      "role": "tool"
+    },
+    {
+      "content": "All the expected outputs match. Now I'll run the relevant existing tests for regressions.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -m pytest tests/dialects/test_presto.py tests/dialects/test_trino.py tests/dialects/test_athena.py tests/test_expressions.py -q 2>&1 | tail -5; git diff --stat\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01SN52xujGP4jug79ei4j93c",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSoQcKEAgTGAI4AUIIdGhpbmtpbmcSDLgnuTg3VyGoE64cEhoMQzT9d0hOzg2ScBJgIjCNjQECQSBGDhQ13hIsPE5RWlH7vNS7K0svkTR0O7xtWkkDJkLWgTEIE3KpX0hklsMqvgaD+1okuSNMgzKJUPgbp3l00tcFZIrH3c6p1V+Eoi4ArdKzP0nj3ZrBYsk4VgeMCT1E/BXfLojFv58LxdV9sW903h6Wip4p74EDKACUZkGXTB1qqlhP0FwFIlh5OA8iqi5jZTZeeHzeD3JIzKwW9rczvRxpJkU7oU8DEwU37i8D4p2sLu/qdhMcK8dDkK5F/LZonDyeVKUIRmAMOCnOnn0vdpmF/hjNO5JjzxjNjVCxfJqVSVvq3rAl1BbWouo8kkWAO406epg9T7gj/VISw1ENGPmJbyRs9v8HtS0nlR6QbIF3f+S2vdrAR705WsRVhtYnKksy3WSqCZXCu9aUbRo5xXGQMZVtvBujtCYzrbbj8zo7ZyNfVOaKZ0BibIMWtgaupxcmTZ0R/rHApXUk/vm01poKZk9rNi0IeZbR0yMxfRDkKPkcHWgwiIyDNgE2RZfbExBRbGjsS9twOpwqeKipbx5RulI65AxMSq4kkX3mD5uEijspeJJKIpJJoOOsNoxsBoNRHve52SwoCWQL57iKv2WpWg92yILIdzIUTyuLKPG6rz1/d2w2UL3a+xcfwrexFJdssQPWGGyR6iCz5eBxnOwOMl99XnPbw7e052h0gptxrCFddCjPBSHvNqokb1aQWcsbmIQ/qNrDPa1nmtGTaD5mbaaSNRQykoRvyIcFoGD2xDdpL5lTvx3aDzdCRDhbv7stYM+Ldzx/G8R+inUWtYUkb3C0ILpwI4eOvsOIuA0qV+IFLLMPWwbL7YDRKIKWKl8Z8yEDLswLsxb3qtBJDSTxUPjKsTMiLZt7L14DESYSDJg+HzfiIo8zZ6dB36aKmKW0V32BVNN3YiAJR9nm2HXIIeKrJfj5YS2BflvDF/JvMCYUUiwJZ7sZYol+0cSPjng3zRH3MeIoIiloxInEmjK9Qw2EYPX9P55n6ISLLDNW04lMkXe80B178R0CPjnCIOwgxyChSh3o0FSW3mtwXadLRoZnIxHDzgYYiksNq4hp9R1yk8TAWqBjLQaTRSXQk4xPRUuiyGZGmBNUoZs/7tHZDwO6ocd7BQMvlPaOH4SCOY7L9yRh6t6oKWfSrIHJStBqbQ0fVT/ep1RarRgB"
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQSoQcKEAgTGAI4AUIIdGhpbmtpbmcSDLgnuTg3VyGoE64cEhoMQzT9d0hOzg2ScBJgIjCNjQECQSBGDhQ13hIsPE5RWlH7vNS7K0svkTR0O7xtWkkDJkLWgTEIE3KpX0hklsMqvgaD+1okuSNMgzKJUPgbp3l00tcFZIrH3c6p1V+Eoi4ArdKzP0nj3ZrBYsk4VgeMCT1E/BXfLojFv58LxdV9sW903h6Wip4p74EDKACUZkGXTB1qqlhP0FwFIlh5OA8iqi5jZTZeeHzeD3JIzKwW9rczvRxpJkU7oU8DEwU37i8D4p2sLu/qdhMcK8dDkK5F/LZonDyeVKUIRmAMOCnOnn0vdpmF/hjNO5JjzxjNjVCxfJqVSVvq3rAl1BbWouo8kkWAO406epg9T7gj/VISw1ENGPmJbyRs9v8HtS0nlR6QbIF3f+S2vdrAR705WsRVhtYnKksy3WSqCZXCu9aUbRo5xXGQMZVtvBujtCYzrbbj8zo7ZyNfVOaKZ0BibIMWtgaupxcmTZ0R/rHApXUk/vm01poKZk9rNi0IeZbR0yMxfRDkKPkcHWgwiIyDNgE2RZfbExBRbGjsS9twOpwqeKipbx5RulI65AxMSq4kkX3mD5uEijspeJJKIpJJoOOsNoxsBoNRHve52SwoCWQL57iKv2WpWg92yILIdzIUTyuLKPG6rz1/d2w2UL3a+xcfwrexFJdssQPWGGyR6iCz5eBxnOwOMl99XnPbw7e052h0gptxrCFddCjPBSHvNqokb1aQWcsbmIQ/qNrDPa1nmtGTaD5mbaaSNRQykoRvyIcFoGD2xDdpL5lTvx3aDzdCRDhbv7stYM+Ldzx/G8R+inUWtYUkb3C0ILpwI4eOvsOIuA0qV+IFLLMPWwbL7YDRKIKWKl8Z8yEDLswLsxb3qtBJDSTxUPjKsTMiLZt7L14DESYSDJg+HzfiIo8zZ6dB36aKmKW0V32BVNN3YiAJR9nm2HXIIeKrJfj5YS2BflvDF/JvMCYUUiwJZ7sZYol+0cSPjng3zRH3MeIoIiloxInEmjK9Qw2EYPX9P55n6ISLLDNW04lMkXe80B178R0CPjnCIOwgxyChSh3o0FSW3mtwXadLRoZnIxHDzgYYiksNq4hp9R1yk8TAWqBjLQaTRSXQk4xPRUuiyGZGmBNUoZs/7tHZDwO6ocd7BQMvlPaOH4SCOY7L9yRh6t6oKWfSrIHJStBqbQ0fVT/ep1RarRgB"
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -m pytest tests/dialects/test_presto.py tests/dialects/test_trino.py tests/dialects/test_athena.py tests/test_expressions.py -q 2>&1 | tail -5; git diff --stat",
+            "tool_call_id": "toolu_01SN52xujGP4jug79ei4j93c"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-877cc625-b294-441d-a4a1-f51f461a6839",
+          "created": 1794806743,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "All the expected outputs match. Now I'll run the relevant existing tests for regressions.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -m pytest tests/dialects/test_presto.py tests/dialects/test_trino.py tests/dialects/test_athena.py tests/test_expressions.py -q 2>&1 | tail -5; git diff --stat\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01SN52xujGP4jug79ei4j93c",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQSoQcKEAgTGAI4AUIIdGhpbmtpbmcSDLgnuTg3VyGoE64cEhoMQzT9d0hOzg2ScBJgIjCNjQECQSBGDhQ13hIsPE5RWlH7vNS7K0svkTR0O7xtWkkDJkLWgTEIE3KpX0hklsMqvgaD+1okuSNMgzKJUPgbp3l00tcFZIrH3c6p1V+Eoi4ArdKzP0nj3ZrBYsk4VgeMCT1E/BXfLojFv58LxdV9sW903h6Wip4p74EDKACUZkGXTB1qqlhP0FwFIlh5OA8iqi5jZTZeeHzeD3JIzKwW9rczvRxpJkU7oU8DEwU37i8D4p2sLu/qdhMcK8dDkK5F/LZonDyeVKUIRmAMOCnOnn0vdpmF/hjNO5JjzxjNjVCxfJqVSVvq3rAl1BbWouo8kkWAO406epg9T7gj/VISw1ENGPmJbyRs9v8HtS0nlR6QbIF3f+S2vdrAR705WsRVhtYnKksy3WSqCZXCu9aUbRo5xXGQMZVtvBujtCYzrbbj8zo7ZyNfVOaKZ0BibIMWtgaupxcmTZ0R/rHApXUk/vm01poKZk9rNi0IeZbR0yMxfRDkKPkcHWgwiIyDNgE2RZfbExBRbGjsS9twOpwqeKipbx5RulI65AxMSq4kkX3mD5uEijspeJJKIpJJoOOsNoxsBoNRHve52SwoCWQL57iKv2WpWg92yILIdzIUTyuLKPG6rz1/d2w2UL3a+xcfwrexFJdssQPWGGyR6iCz5eBxnOwOMl99XnPbw7e052h0gptxrCFddCjPBSHvNqokb1aQWcsbmIQ/qNrDPa1nmtGTaD5mbaaSNRQykoRvyIcFoGD2xDdpL5lTvx3aDzdCRDhbv7stYM+Ldzx/G8R+inUWtYUkb3C0ILpwI4eOvsOIuA0qV+IFLLMPWwbL7YDRKIKWKl8Z8yEDLswLsxb3qtBJDSTxUPjKsTMiLZt7L14DESYSDJg+HzfiIo8zZ6dB36aKmKW0V32BVNN3YiAJR9nm2HXIIeKrJfj5YS2BflvDF/JvMCYUUiwJZ7sZYol+0cSPjng3zRH3MeIoIiloxInEmjK9Qw2EYPX9P55n6ISLLDNW04lMkXe80B178R0CPjnCIOwgxyChSh3o0FSW3mtwXadLRoZnIxHDzgYYiksNq4hp9R1yk8TAWqBjLQaTRSXQk4xPRUuiyGZGmBNUoZs/7tHZDwO6ocd7BQMvlPaOH4SCOY7L9yRh6t6oKWfSrIHJStBqbQ0fVT/ep1RarRgB"
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQSoQcKEAgTGAI4AUIIdGhpbmtpbmcSDLgnuTg3VyGoE64cEhoMQzT9d0hOzg2ScBJgIjCNjQECQSBGDhQ13hIsPE5RWlH7vNS7K0svkTR0O7xtWkkDJkLWgTEIE3KpX0hklsMqvgaD+1okuSNMgzKJUPgbp3l00tcFZIrH3c6p1V+Eoi4ArdKzP0nj3ZrBYsk4VgeMCT1E/BXfLojFv58LxdV9sW903h6Wip4p74EDKACUZkGXTB1qqlhP0FwFIlh5OA8iqi5jZTZeeHzeD3JIzKwW9rczvRxpJkU7oU8DEwU37i8D4p2sLu/qdhMcK8dDkK5F/LZonDyeVKUIRmAMOCnOnn0vdpmF/hjNO5JjzxjNjVCxfJqVSVvq3rAl1BbWouo8kkWAO406epg9T7gj/VISw1ENGPmJbyRs9v8HtS0nlR6QbIF3f+S2vdrAR705WsRVhtYnKksy3WSqCZXCu9aUbRo5xXGQMZVtvBujtCYzrbbj8zo7ZyNfVOaKZ0BibIMWtgaupxcmTZ0R/rHApXUk/vm01poKZk9rNi0IeZbR0yMxfRDkKPkcHWgwiIyDNgE2RZfbExBRbGjsS9twOpwqeKipbx5RulI65AxMSq4kkX3mD5uEijspeJJKIpJJoOOsNoxsBoNRHve52SwoCWQL57iKv2WpWg92yILIdzIUTyuLKPG6rz1/d2w2UL3a+xcfwrexFJdssQPWGGyR6iCz5eBxnOwOMl99XnPbw7e052h0gptxrCFddCjPBSHvNqokb1aQWcsbmIQ/qNrDPa1nmtGTaD5mbaaSNRQykoRvyIcFoGD2xDdpL5lTvx3aDzdCRDhbv7stYM+Ldzx/G8R+inUWtYUkb3C0ILpwI4eOvsOIuA0qV+IFLLMPWwbL7YDRKIKWKl8Z8yEDLswLsxb3qtBJDSTxUPjKsTMiLZt7L14DESYSDJg+HzfiIo8zZ6dB36aKmKW0V32BVNN3YiAJR9nm2HXIIeKrJfj5YS2BflvDF/JvMCYUUiwJZ7sZYol+0cSPjng3zRH3MeIoIiloxInEmjK9Qw2EYPX9P55n6ISLLDNW04lMkXe80B178R0CPjnCIOwgxyChSh3o0FSW3mtwXadLRoZnIxHDzgYYiksNq4hp9R1yk8TAWqBjLQaTRSXQk4xPRUuiyGZGmBNUoZs/7tHZDwO6ocd7BQMvlPaOH4SCOY7L9yRh6t6oKWfSrIHJStBqbQ0fVT/ep1RarRgB"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 242,
+            "prompt_tokens": 6590,
+            "total_tokens": 6832,
+            "completion_tokens_details": {
+              "reasoning_tokens": 86,
+              "text_tokens": 156
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1670,
+              "cached_tokens": 4918,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1670,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 1670,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 1670,
+            "cache_read_input_tokens": 4918,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00037913,
+        "timestamp": 1794806743.0328956
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n................................................................................................... [ 94%]\n......                                                                   [100%]\n105 passed, 549 subtests passed in 2.05s\n sqlglot/expressions/temporal.py | 5 +++++\n sqlglot/generator.py            | 3 +++\n sqlglot/generators/presto.py    | 1 +\n 3 files changed, 9 insertions(+)\n</output>",
+      "extra": {
+        "raw_output": "................................................................................................... [ 94%]\n......                                                                   [100%]\n105 passed, 549 subtests passed in 2.05s\n sqlglot/expressions/temporal.py | 5 +++++\n sqlglot/generator.py            | 3 +++\n sqlglot/generators/presto.py    | 1 +\n 3 files changed, 9 insertions(+)\n",
+        "returncode": 0,
+        "timestamp": 1794806746.616122,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01SN52xujGP4jug79ei4j93c",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && git diff -- sqlglot/expressions/temporal.py sqlglot/generator.py sqlglot/generators/presto.py > patch.txt && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01GinP6kKa2PK5P3ouXmjwPm",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- sqlglot/expressions/temporal.py sqlglot/generator.py sqlglot/generators/presto.py > patch.txt && cat patch.txt",
+            "tool_call_id": "toolu_01GinP6kKa2PK5P3ouXmjwPm"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-0ad91895-6fea-4b2d-98d4-b65a3b848aa6",
+          "created": 1794806747,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && git diff -- sqlglot/expressions/temporal.py sqlglot/generator.py sqlglot/generators/presto.py > patch.txt && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01GinP6kKa2PK5P3ouXmjwPm",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 109,
+            "prompt_tokens": 6982,
+            "total_tokens": 7091,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 109
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 392,
+              "cached_tokens": 6588,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 392,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 392,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 392,
+            "cache_read_input_tokens": 6588,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00016958,
+        "timestamp": 1794806747.460596
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py\nindex bdf87af..344e35f 100644\n--- a/sqlglot/expressions/temporal.py\n+++ b/sqlglot/expressions/temporal.py\n@@ -437,6 +437,11 @@ class FromISO8601Timestamp(Expression, Func):\n     _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n \n \n+class FromISO8601Date(Expression, Func):\n+    _sql_names = [\"FROM_ISO8601_DATE\"]\n+    arg_types = {\"this\": True}\n+\n+\n class ParseDatetime(Expression, Func):\n     arg_types = {\"this\": True, \"format\": False, \"zone\": False, \"default_year\": False}\n \ndiff --git a/sqlglot/generator.py b/sqlglot/generator.py\nindex bd40817..07df2cf 100644\n--- a/sqlglot/generator.py\n+++ b/sqlglot/generator.py\n@@ -3994,6 +3994,9 @@ class Generator:\n     def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\n         return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n \n+    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\n+        return self.sql(exp.cast(expression.this, exp.DType.DATE))\n+\n     def add_sql(self, expression: exp.Add) -> str:\n         return self.binary(expression, \"+\")\n \ndiff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py\nindex ea7d254..4f2ccdc 100644\n--- a/sqlglot/generators/presto.py\n+++ b/sqlglot/generators/presto.py\n@@ -304,6 +304,7 @@ class PrestoGenerator(generator.Generator):\n         exp.Encode: lambda self, e: encode_decode_sql(self, e, \"TO_UTF8\"),\n         exp.FileFormatProperty: lambda self, e: f\"format={self.sql(exp.Literal.string(e.name))}\",\n         exp.First: _first_last_sql,\n+        exp.FromISO8601Date: rename_func(\"FROM_ISO8601_DATE\"),\n         exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n         exp.FromTimeZone: lambda self, e: (\n             f\"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'\"\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py\nindex bdf87af..344e35f 100644\n--- a/sqlglot/expressions/temporal.py\n+++ b/sqlglot/expressions/temporal.py\n@@ -437,6 +437,11 @@ class FromISO8601Timestamp(Expression, Func):\n     _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n \n \n+class FromISO8601Date(Expression, Func):\n+    _sql_names = [\"FROM_ISO8601_DATE\"]\n+    arg_types = {\"this\": True}\n+\n+\n class ParseDatetime(Expression, Func):\n     arg_types = {\"this\": True, \"format\": False, \"zone\": False, \"default_year\": False}\n \ndiff --git a/sqlglot/generator.py b/sqlglot/generator.py\nindex bd40817..07df2cf 100644\n--- a/sqlglot/generator.py\n+++ b/sqlglot/generator.py\n@@ -3994,6 +3994,9 @@ class Generator:\n     def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\n         return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n \n+    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\n+        return self.sql(exp.cast(expression.this, exp.DType.DATE))\n+\n     def add_sql(self, expression: exp.Add) -> str:\n         return self.binary(expression, \"+\")\n \ndiff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py\nindex ea7d254..4f2ccdc 100644\n--- a/sqlglot/generators/presto.py\n+++ b/sqlglot/generators/presto.py\n@@ -304,6 +304,7 @@ class PrestoGenerator(generator.Generator):\n         exp.Encode: lambda self, e: encode_decode_sql(self, e, \"TO_UTF8\"),\n         exp.FileFormatProperty: lambda self, e: f\"format={self.sql(exp.Literal.string(e.name))}\",\n         exp.First: _first_last_sql,\n+        exp.FromISO8601Date: rename_func(\"FROM_ISO8601_DATE\"),\n         exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n         exp.FromTimeZone: lambda self, e: (\n             f\"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'\"\n",
+        "returncode": 0,
+        "timestamp": 1794806747.8076131,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01GinP6kKa2PK5P3ouXmjwPm",
+      "role": "tool"
+    },
+    {
+      "role": "user",
+      "content": "Tool call error:\n\n<error>\nNo tool calls found in the response. Every response MUST include at least one tool call.\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).",
+      "extra": {
+        "interrupt_type": "FormatError",
+        "cost": 0.000428,
+        "response": {
+          "id": "chatcmpl-8166d843-ae80-49b5-b40c-bee6645802fc",
+          "created": 1794806750,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "I added a `FROM_ISO8601_DATE` expression so Presto/Trino calls are no longer copied verbatim into other dialects. Transpiling from Trino now gives `CAST(col AS DATE)` for Snowflake, DuckDB, Spark, Databricks, BigQuery and Hive, while Presto, Trino and Athena keep `FROM_ISO8601_DATE(col)`. The relevant test files pass (105 tests across Presto, Trino, Athena and expressions).\n\nThe changes are in three files:\n- **`sqlglot/expressions/temporal.py`**: new `FromISO8601Date` expression, next to `FromISO8601Timestamp`.\n- **`sqlglot/generator.py`**: the default generator renders it as `CAST(<arg> AS DATE)`, so every dialect gets this unless it overrides it.\n- **`sqlglot/generators/presto.py`**: the Presto generator maps it back to the native `FROM_ISO8601_DATE(...)`. Trino and Athena inherit this.\n\nThe argument is passed through the normal generator, so `FROM_ISO8601_DATE(a+b)` becomes `CAST(a + b AS DATE)` for DuckDB.\n\nI did not add new test cases. The patch is written to `patch.txt`, but I have not submitted it yet.",
+                "role": "assistant",
+                "tool_calls": null,
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 446,
+            "prompt_tokens": 8062,
+            "total_tokens": 8508,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 446
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1080,
+              "cached_tokens": 6980,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1080,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 1080,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 1080,
+            "cache_read_input_tokens": 6980,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        }
+      }
+    },
+    {
+      "content": "The patch is written to `patch.txt` and I already checked its contents: only the three source files, with `--- a/` and `+++ b/` headers. Submitting now.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01RFAWkicM4E34GrDoedP8Eg",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSoAgKEAgTGAI4AUIIdGhpbmtpbmcSDAMr+GOzAueDbBTdChoMijMs+8dlBhRNU0R9IjDUgJbWxuZge7NW7nuj6ndZBrfuypExUUR22BiUhi8elaFN5BVqx6oDtBifdbnc+e4qvQdKDbaGVt3XmvMHgB92pUl7KQF+6eUNduZyS5qp/00BNruVYkgGyN0Zs0P7TvTM67SuD1rVbUUjcvqAyBEeIVoj1Ygfi4aAOjRY/SuWpuI5iNk2s4ntQzDXtNWaO0o8PGppKRrDU906O2U3CQve8iBRLklDrSJzjhPJhzh5Cw58gK32hf04pQLiH6KV/cWZKcFjE2xglX5SCWdlqq4+1e5alsrrq0gbFdvhXDba0GNGTIdh55ynBSPAWZX6FiSnT70Rwqj+eeCNW23OJsx2sbw6pTO1us6t/SqFah+9e4X5DDJMd+H9C7or6foSbjBomzvuaUJQMHNepf6v4w5Zeee0S8uoVpbKA4e9ox4xtghn1f1g2GfYvu+GfMlol1Auqflm8sj/caYzRckpqv64knUhanQ5EUOejgNx17jaRxaoWlRCHc4Kw4JDHcuxYbLeK///ckF4HmQ3wGv/GGaLElG1zwXdJrOsJ+ROvgMp9GWBO/+o/nVpu2jPKe1+Cvs9steFBsVsGNGtaOhCay4WF1QAfa9vfoTmEphRVxUIQUc3cVQqDphZnsde8soVg5deeIv0hcKKIktBp2GmqQUn3A7AQdn6is0xsbj0+RV28qolXv4ShVzcG3pL6Hiq2jfT3vuQAvTHJyejHOEqNFc5MhVINqwILaYOe45XgEJCKzPeW8lRq4aT0gw+4kamVbDSUGdAE65B1n78iu0D3n6ysrlHQKhU79uXPF0samKw0EsUou+XzpeX1O6RFOT0/6ncDmOa5YvOx2tibkR61qoxCeKyxWwmFcO3kf+IldJv20MgLzaunUWG0zFjiDepzMmxTnInf/DHGtMP6QTZatnV3kpnzTlZoEw9dyK6nKiZNyR22D7CAsAE4ieWKuJQ8O7ywZdmFPIeBnyOv679VdnAV4PrlvP5jQlaRK/F/yXN1rnd2CvdP+7MaB5EoxZfMRm5risz2wglyW1HLUwQPCD/+oO8Ut0xdQOoO+peFnjq6MxVgzAxj3rUmfFAuZUHldelaUpY/6oDGPaPeRHp03aOG/giq7zZ5LfzviVym8p+KY6zw7bqeOYOEOoQd1j8GxRbMkIZs8hNtJ3iD0knwpPOiSCib4R07NcniGZmthpE7fkD6b5seA/lxgdDXbTRTJcDv+3i4Ayjwq6HbbevcZj4dsuWOpWCPkstXCWl5um3kLVtpqdubmhcWXjlyyfVjcvzhA1rwXBv/UWMW11jIp4Lxf+/pLMDqYoLe+/Y6Aj+aKp+qNQ7hTEJfzL5Tgm29HoYAQ=="
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQSoAgKEAgTGAI4AUIIdGhpbmtpbmcSDAMr+GOzAueDbBTdChoMijMs+8dlBhRNU0R9IjDUgJbWxuZge7NW7nuj6ndZBrfuypExUUR22BiUhi8elaFN5BVqx6oDtBifdbnc+e4qvQdKDbaGVt3XmvMHgB92pUl7KQF+6eUNduZyS5qp/00BNruVYkgGyN0Zs0P7TvTM67SuD1rVbUUjcvqAyBEeIVoj1Ygfi4aAOjRY/SuWpuI5iNk2s4ntQzDXtNWaO0o8PGppKRrDU906O2U3CQve8iBRLklDrSJzjhPJhzh5Cw58gK32hf04pQLiH6KV/cWZKcFjE2xglX5SCWdlqq4+1e5alsrrq0gbFdvhXDba0GNGTIdh55ynBSPAWZX6FiSnT70Rwqj+eeCNW23OJsx2sbw6pTO1us6t/SqFah+9e4X5DDJMd+H9C7or6foSbjBomzvuaUJQMHNepf6v4w5Zeee0S8uoVpbKA4e9ox4xtghn1f1g2GfYvu+GfMlol1Auqflm8sj/caYzRckpqv64knUhanQ5EUOejgNx17jaRxaoWlRCHc4Kw4JDHcuxYbLeK///ckF4HmQ3wGv/GGaLElG1zwXdJrOsJ+ROvgMp9GWBO/+o/nVpu2jPKe1+Cvs9steFBsVsGNGtaOhCay4WF1QAfa9vfoTmEphRVxUIQUc3cVQqDphZnsde8soVg5deeIv0hcKKIktBp2GmqQUn3A7AQdn6is0xsbj0+RV28qolXv4ShVzcG3pL6Hiq2jfT3vuQAvTHJyejHOEqNFc5MhVINqwILaYOe45XgEJCKzPeW8lRq4aT0gw+4kamVbDSUGdAE65B1n78iu0D3n6ysrlHQKhU79uXPF0samKw0EsUou+XzpeX1O6RFOT0/6ncDmOa5YvOx2tibkR61qoxCeKyxWwmFcO3kf+IldJv20MgLzaunUWG0zFjiDepzMmxTnInf/DHGtMP6QTZatnV3kpnzTlZoEw9dyK6nKiZNyR22D7CAsAE4ieWKuJQ8O7ywZdmFPIeBnyOv679VdnAV4PrlvP5jQlaRK/F/yXN1rnd2CvdP+7MaB5EoxZfMRm5risz2wglyW1HLUwQPCD/+oO8Ut0xdQOoO+peFnjq6MxVgzAxj3rUmfFAuZUHldelaUpY/6oDGPaPeRHp03aOG/giq7zZ5LfzviVym8p+KY6zw7bqeOYOEOoQd1j8GxRbMkIZs8hNtJ3iD0knwpPOiSCib4R07NcniGZmthpE7fkD6b5seA/lxgdDXbTRTJcDv+3i4Ayjwq6HbbevcZj4dsuWOpWCPkstXCWl5um3kLVtpqdubmhcWXjlyyfVjcvzhA1rwXBv/UWMW11jIp4Lxf+/pLMDqYoLe+/Y6Aj+aKp+qNQ7hTEJfzL5Tgm29HoYAQ=="
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt",
+            "tool_call_id": "toolu_01RFAWkicM4E34GrDoedP8Eg"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-4124596b-1636-40c1-88c9-1e867ff61640",
+          "created": 1794806751,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "The patch is written to `patch.txt` and I already checked its contents: only the three source files, with `--- a/` and `+++ b/` headers. Submitting now.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01RFAWkicM4E34GrDoedP8Eg",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQSoAgKEAgTGAI4AUIIdGhpbmtpbmcSDAMr+GOzAueDbBTdChoMijMs+8dlBhRNU0R9IjDUgJbWxuZge7NW7nuj6ndZBrfuypExUUR22BiUhi8elaFN5BVqx6oDtBifdbnc+e4qvQdKDbaGVt3XmvMHgB92pUl7KQF+6eUNduZyS5qp/00BNruVYkgGyN0Zs0P7TvTM67SuD1rVbUUjcvqAyBEeIVoj1Ygfi4aAOjRY/SuWpuI5iNk2s4ntQzDXtNWaO0o8PGppKRrDU906O2U3CQve8iBRLklDrSJzjhPJhzh5Cw58gK32hf04pQLiH6KV/cWZKcFjE2xglX5SCWdlqq4+1e5alsrrq0gbFdvhXDba0GNGTIdh55ynBSPAWZX6FiSnT70Rwqj+eeCNW23OJsx2sbw6pTO1us6t/SqFah+9e4X5DDJMd+H9C7or6foSbjBomzvuaUJQMHNepf6v4w5Zeee0S8uoVpbKA4e9ox4xtghn1f1g2GfYvu+GfMlol1Auqflm8sj/caYzRckpqv64knUhanQ5EUOejgNx17jaRxaoWlRCHc4Kw4JDHcuxYbLeK///ckF4HmQ3wGv/GGaLElG1zwXdJrOsJ+ROvgMp9GWBO/+o/nVpu2jPKe1+Cvs9steFBsVsGNGtaOhCay4WF1QAfa9vfoTmEphRVxUIQUc3cVQqDphZnsde8soVg5deeIv0hcKKIktBp2GmqQUn3A7AQdn6is0xsbj0+RV28qolXv4ShVzcG3pL6Hiq2jfT3vuQAvTHJyejHOEqNFc5MhVINqwILaYOe45XgEJCKzPeW8lRq4aT0gw+4kamVbDSUGdAE65B1n78iu0D3n6ysrlHQKhU79uXPF0samKw0EsUou+XzpeX1O6RFOT0/6ncDmOa5YvOx2tibkR61qoxCeKyxWwmFcO3kf+IldJv20MgLzaunUWG0zFjiDepzMmxTnInf/DHGtMP6QTZatnV3kpnzTlZoEw9dyK6nKiZNyR22D7CAsAE4ieWKuJQ8O7ywZdmFPIeBnyOv679VdnAV4PrlvP5jQlaRK/F/yXN1rnd2CvdP+7MaB5EoxZfMRm5risz2wglyW1HLUwQPCD/+oO8Ut0xdQOoO+peFnjq6MxVgzAxj3rUmfFAuZUHldelaUpY/6oDGPaPeRHp03aOG/giq7zZ5LfzviVym8p+KY6zw7bqeOYOEOoQd1j8GxRbMkIZs8hNtJ3iD0knwpPOiSCib4R07NcniGZmthpE7fkD6b5seA/lxgdDXbTRTJcDv+3i4Ayjwq6HbbevcZj4dsuWOpWCPkstXCWl5um3kLVtpqdubmhcWXjlyyfVjcvzhA1rwXBv/UWMW11jIp4Lxf+/pLMDqYoLe+/Y6Aj+aKp+qNQ7hTEJfzL5Tgm29HoYAQ=="
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQSoAgKEAgTGAI4AUIIdGhpbmtpbmcSDAMr+GOzAueDbBTdChoMijMs+8dlBhRNU0R9IjDUgJbWxuZge7NW7nuj6ndZBrfuypExUUR22BiUhi8elaFN5BVqx6oDtBifdbnc+e4qvQdKDbaGVt3XmvMHgB92pUl7KQF+6eUNduZyS5qp/00BNruVYkgGyN0Zs0P7TvTM67SuD1rVbUUjcvqAyBEeIVoj1Ygfi4aAOjRY/SuWpuI5iNk2s4ntQzDXtNWaO0o8PGppKRrDU906O2U3CQve8iBRLklDrSJzjhPJhzh5Cw58gK32hf04pQLiH6KV/cWZKcFjE2xglX5SCWdlqq4+1e5alsrrq0gbFdvhXDba0GNGTIdh55ynBSPAWZX6FiSnT70Rwqj+eeCNW23OJsx2sbw6pTO1us6t/SqFah+9e4X5DDJMd+H9C7or6foSbjBomzvuaUJQMHNepf6v4w5Zeee0S8uoVpbKA4e9ox4xtghn1f1g2GfYvu+GfMlol1Auqflm8sj/caYzRckpqv64knUhanQ5EUOejgNx17jaRxaoWlRCHc4Kw4JDHcuxYbLeK///ckF4HmQ3wGv/GGaLElG1zwXdJrOsJ+ROvgMp9GWBO/+o/nVpu2jPKe1+Cvs9steFBsVsGNGtaOhCay4WF1QAfa9vfoTmEphRVxUIQUc3cVQqDphZnsde8soVg5deeIv0hcKKIktBp2GmqQUn3A7AQdn6is0xsbj0+RV28qolXv4ShVzcG3pL6Hiq2jfT3vuQAvTHJyejHOEqNFc5MhVINqwILaYOe45XgEJCKzPeW8lRq4aT0gw+4kamVbDSUGdAE65B1n78iu0D3n6ysrlHQKhU79uXPF0samKw0EsUou+XzpeX1O6RFOT0/6ncDmOa5YvOx2tibkR61qoxCeKyxWwmFcO3kf+IldJv20MgLzaunUWG0zFjiDepzMmxTnInf/DHGtMP6QTZatnV3kpnzTlZoEw9dyK6nKiZNyR22D7CAsAE4ieWKuJQ8O7ywZdmFPIeBnyOv679VdnAV4PrlvP5jQlaRK/F/yXN1rnd2CvdP+7MaB5EoxZfMRm5risz2wglyW1HLUwQPCD/+oO8Ut0xdQOoO+peFnjq6MxVgzAxj3rUmfFAuZUHldelaUpY/6oDGPaPeRHp03aOG/giq7zZ5LfzviVym8p+KY6zw7bqeOYOEOoQd1j8GxRbMkIZs8hNtJ3iD0knwpPOiSCib4R07NcniGZmthpE7fkD6b5seA/lxgdDXbTRTJcDv+3i4Ayjwq6HbbevcZj4dsuWOpWCPkstXCWl5um3kLVtpqdubmhcWXjlyyfVjcvzhA1rwXBv/UWMW11jIp4Lxf+/pLMDqYoLe+/Y6Aj+aKp+qNQ7hTEJfzL5Tgm29HoYAQ=="
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 249,
+            "prompt_tokens": 8236,
+            "total_tokens": 8485,
+            "completion_tokens_details": {
+              "reasoning_tokens": 109,
+              "text_tokens": 140
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 172,
+              "cached_tokens": 8060,
+              "image_tokens": null,
+              "text_tokens": 4,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 172,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 172,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 172,
+            "cache_read_input_tokens": 8060,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000227,
+        "timestamp": 1794806751.7400024
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py\nindex bdf87af..344e35f 100644\n--- a/sqlglot/expressions/temporal.py\n+++ b/sqlglot/expressions/temporal.py\n@@ -437,6 +437,11 @@ class FromISO8601Timestamp(Expression, Func):\n     _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n \n \n+class FromISO8601Date(Expression, Func):\n+    _sql_names = [\"FROM_ISO8601_DATE\"]\n+    arg_types = {\"this\": True}\n+\n+\n class ParseDatetime(Expression, Func):\n     arg_types = {\"this\": True, \"format\": False, \"zone\": False, \"default_year\": False}\n \ndiff --git a/sqlglot/generator.py b/sqlglot/generator.py\nindex bd40817..07df2cf 100644\n--- a/sqlglot/generator.py\n+++ b/sqlglot/generator.py\n@@ -3994,6 +3994,9 @@ class Generator:\n     def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\n         return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n \n+    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\n+        return self.sql(exp.cast(expression.this, exp.DType.DATE))\n+\n     def add_sql(self, expression: exp.Add) -> str:\n         return self.binary(expression, \"+\")\n \ndiff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py\nindex ea7d254..4f2ccdc 100644\n--- a/sqlglot/generators/presto.py\n+++ b/sqlglot/generators/presto.py\n@@ -304,6 +304,7 @@ class PrestoGenerator(generator.Generator):\n         exp.Encode: lambda self, e: encode_decode_sql(self, e, \"TO_UTF8\"),\n         exp.FileFormatProperty: lambda self, e: f\"format={self.sql(exp.Literal.string(e.name))}\",\n         exp.First: _first_last_sql,\n+        exp.FromISO8601Date: rename_func(\"FROM_ISO8601_DATE\"),\n         exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n         exp.FromTimeZone: lambda self, e: (\n             f\"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'\"\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py\nindex bdf87af..344e35f 100644\n--- a/sqlglot/expressions/temporal.py\n+++ b/sqlglot/expressions/temporal.py\n@@ -437,6 +437,11 @@ class FromISO8601Timestamp(Expression, Func):\n     _sql_names = [\"FROM_ISO8601_TIMESTAMP\"]\n \n \n+class FromISO8601Date(Expression, Func):\n+    _sql_names = [\"FROM_ISO8601_DATE\"]\n+    arg_types = {\"this\": True}\n+\n+\n class ParseDatetime(Expression, Func):\n     arg_types = {\"this\": True, \"format\": False, \"zone\": False, \"default_year\": False}\n \ndiff --git a/sqlglot/generator.py b/sqlglot/generator.py\nindex bd40817..07df2cf 100644\n--- a/sqlglot/generator.py\n+++ b/sqlglot/generator.py\n@@ -3994,6 +3994,9 @@ class Generator:\n     def fromiso8601timestamp_sql(self, expression: exp.FromISO8601Timestamp) -> str:\n         return self.sql(exp.cast(expression.this, exp.DType.TIMESTAMPTZ))\n \n+    def fromiso8601date_sql(self, expression: exp.FromISO8601Date) -> str:\n+        return self.sql(exp.cast(expression.this, exp.DType.DATE))\n+\n     def add_sql(self, expression: exp.Add) -> str:\n         return self.binary(expression, \"+\")\n \ndiff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py\nindex ea7d254..4f2ccdc 100644\n--- a/sqlglot/generators/presto.py\n+++ b/sqlglot/generators/presto.py\n@@ -304,6 +304,7 @@ class PrestoGenerator(generator.Generator):\n         exp.Encode: lambda self, e: encode_decode_sql(self, e, \"TO_UTF8\"),\n         exp.FileFormatProperty: lambda self, e: f\"format={self.sql(exp.Literal.string(e.name))}\",\n         exp.First: _first_last_sql,\n+        exp.FromISO8601Date: rename_func(\"FROM_ISO8601_DATE\"),\n         exp.FromISO8601Timestamp: rename_func(\"FROM_ISO8601_TIMESTAMP\"),\n         exp.FromTimeZone: lambda self, e: (\n             f\"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'\"\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1"
+}

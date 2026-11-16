@@ -1,0 +1,61 @@
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index 2ea5cdb..0641e36 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -103,11 +103,11 @@ class Oracle(Dialect):
+             "BINARY_FLOAT": TokenType.FLOAT,
+             "BULK COLLECT INTO": TokenType.BULK_COLLECT_INTO,
+             "COLUMNS": TokenType.COLUMN,
+-            "MATCH_RECOGNIZE": TokenType.MATCH_RECOGNIZE,
+             "MINUS": TokenType.EXCEPT,
+             "NVARCHAR2": TokenType.NVARCHAR,
+             "ORDER SIBLINGS BY": TokenType.ORDER_SIBLINGS_BY,
+-            "SAMPLE": TokenType.TABLE_SAMPLE,
++            "SAMPLE": TokenType.VAR,
++            "TABLESAMPLE": TokenType.VAR,
+             "START": TokenType.BEGIN,
+             "SUBPARTITION": TokenType.PARTITION,
+             "TOP": TokenType.TOP,
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index ee22832..68b251f 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -138,6 +138,38 @@ class OracleParser(parser.Parser):
+         ),
+     }
+ 
++    def _parse_table_alias(
++        self, alias_tokens: t.Collection[TokenType] | None = None
++    ) -> exp.TableAlias | None:
++        if (
++            self._curr
++            and self._curr.text.upper() == "MATCH_RECOGNIZE"
++            and self._next.token_type == TokenType.L_PAREN
++        ):
++            return None
++        return super()._parse_table_alias(alias_tokens=alias_tokens)
++
++    def _parse_table_sample(self, as_modifier: bool = False) -> exp.TableSample | None:
++        # Oracle accepts SAMPLE and TABLESAMPLE as identifiers, so the tokenizer leaves
++        # them as VARs. In the post-table position they still introduce the sample clause.
++        if (
++            self._curr
++            and self._curr.text.upper() in ("SAMPLE", "TABLESAMPLE")
++            and self._next.token_type == TokenType.L_PAREN
++        ):
++            self._curr.token_type = TokenType.TABLE_SAMPLE
++        return super()._parse_table_sample(as_modifier=as_modifier)
++
++    def _parse_query_modifiers(self, this):
++        if (
++            self._curr
++            and self._curr.token_type == TokenType.VAR
++            and self._curr.text.upper() == "MATCH_RECOGNIZE"
++            and self._next.token_type == TokenType.L_PAREN
++        ):
++            self._curr.token_type = TokenType.MATCH_RECOGNIZE
++        return super()._parse_query_modifiers(this)
++
+     def _parse_physical_property(self) -> exp.PhysicalProperty:
+         name = self._prev.text.upper()
+         value = self._parse_number()

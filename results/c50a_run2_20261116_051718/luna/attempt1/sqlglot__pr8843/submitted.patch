@@ -1,0 +1,106 @@
+diff --git a/sqlglot/generators/sqlite.py b/sqlglot/generators/sqlite.py
+index 0fe1ca4..68ba0e4 100644
+--- a/sqlglot/generators/sqlite.py
++++ b/sqlglot/generators/sqlite.py
+@@ -82,7 +82,7 @@ def _generated_to_auto_increment(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ def _offset_to_limit(expression: exp.Expr) -> exp.Expr:
+-    if not isinstance(expression, exp.Select):
++    if not isinstance(expression, exp.Query):
+         return expression
+ 
+     offset = expression.args.get("offset")
+@@ -204,6 +204,92 @@ class SQLiteGenerator(generator.Generator):
+ 
+     LIMIT_FETCH = "LIMIT"
+ 
++    def set_operations(self, expression: exp.SetOperation) -> str:
++        return super().set_operations(_offset_to_limit(expression))
++
++    def subquery_sql(self, expression: exp.Subquery, sep: str = " AS ") -> str:
++        # Modifiers following a parenthesized query belong to the query itself in
++        # SQLite. Merge them through nested grouping wrappers where possible.
++        root = expression.parent is None
++        query = expression.copy()
++        current = query
++        moved = False
++
++        # Check the whole wrapper chain first so a conflict discovered deeper
++        # down cannot leave some of the outer modifiers partially moved.
++        seen = set()
++        probe = query
++        conflict = False
++        while isinstance(probe, exp.Subquery):
++            modifiers = {
++                key
++                for key in ("with_", "order", "limit", "offset")
++                if probe.args.get(key)
++            }
++            if seen.intersection(modifiers):
++                conflict = True
++                break
++            seen.update(modifiers)
++            probe = probe.this
++
++        if isinstance(probe, exp.Query) and seen.intersection(
++            key for key in ("with_", "order", "limit", "offset") if probe.args.get(key)
++        ):
++            conflict = True
++
++        if conflict and root:
++            modifiers = {
++                key: query.args.get(key)
++                for key in ("with_", "order", "limit", "offset")
++                if query.args.get(key)
++            }
++            if modifiers:
++                select = exp.select("*").from_(exp.Subquery(this=query.this), copy=False)
++                for key, value in modifiers.items():
++                    select.set(key, value.pop())
++                return self.sql(select)
++
++        while isinstance(current, exp.Subquery):
++            inner = current.this
++            if not isinstance(inner, exp.Query):
++                break
++
++            modifiers = {
++                key: current.args.get(key)
++                for key in ("with_", "order", "limit", "offset")
++                if current.args.get(key)
++            }
++            if not modifiers:
++                if isinstance(inner, exp.Subquery) and current.is_wrapper:
++                    current = inner
++                    continue
++                break
++
++            if any(inner.args.get(key) for key in modifiers):
++                if root and not moved:
++                    select = exp.select("*").from_(exp.Subquery(this=inner), copy=False)
++                    for key, value in modifiers.items():
++                        select.set(key, value.pop())
++                    return self.sql(select)
++                break
++
++            for key, value in modifiers.items():
++                inner.set(key, value.pop())
++                current.set(key, None)
++            moved = True
++            current = inner
++
++        if root and moved:
++            while isinstance(current, exp.Subquery) and current.is_wrapper:
++                current = current.this
++            return self.sql(current)
++
++        if moved:
++            while isinstance(query.this, exp.Subquery) and query.this.is_wrapper:
++                query.set("this", query.this.this)
++
++        return super().subquery_sql(query, sep=sep)
++
+     def autoincrementcolumnconstraint_sql(
+         self, expression: exp.AutoIncrementColumnConstraint
+     ) -> str:

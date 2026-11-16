@@ -1,0 +1,110 @@
+diff --git a/sqlglot/generators/sqlite.py b/sqlglot/generators/sqlite.py
+index 0fe1ca4..d550c15 100644
+--- a/sqlglot/generators/sqlite.py
++++ b/sqlglot/generators/sqlite.py
+@@ -94,6 +94,92 @@ def _offset_to_limit(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
++_GROUPING_MODIFIERS = ("with_", "order", "limit", "offset")
++
++
++def _has_extra_grouping_args(expression: exp.Subquery) -> bool:
++    return any(
++        v
++        for k, v in expression.args.items()
++        if k not in ("this", "alias", *_GROUPING_MODIFIERS)
++    )
++
++
++def _is_plain_grouping(expression: exp.Expr) -> bool:
++    return (
++        isinstance(expression, exp.Subquery)
++        and not expression.args.get("alias")
++        and not _has_extra_grouping_args(expression)
++    )
++
++
++def _merge_grouping(expression: exp.Subquery) -> exp.Expr | None:
++    """
++    SQLite doesn't accept query modifiers applied to a parenthesized query, e.g. `(SELECT 1) LIMIT 1`.
++    Moves the modifiers of such a grouping (and of nested plain groupings) onto the enclosed query.
++
++    Returns None when there's nothing to rewrite. Otherwise, the expression that should be generated
++    in place of `expression`; in some cases `expression` itself is updated and returned.
++    """
++    if _has_extra_grouping_args(expression):
++        return None
++
++    mods: dict[str, exp.Expr] = {}
++    for key in _GROUPING_MODIFIERS:
++        if value := expression.args.get(key):
++            mods[key] = value
++
++    inner = expression.this
++    while _is_plain_grouping(inner):
++        inner_mods = {key: inner.args[key] for key in _GROUPING_MODIFIERS if inner.args.get(key)}
++        if set(inner_mods) & set(mods):
++            break
++        mods.update(inner_mods)
++        inner = inner.this
++
++    if not mods:
++        return None
++
++    for value in mods.values():
++        value.pop()
++
++    is_operand = isinstance(expression.parent, exp.SetOperation) and expression.arg_key in (
++        "this",
++        "expression",
++    )
++
++    if isinstance(inner, (exp.Select, exp.SetOperation)) and not any(
++        inner.args.get(key) for key in mods
++    ):
++        query: exp.Expr = inner
++        query.pop()
++
++        for key, value in mods.items():
++            query.set(key, value)
++
++        limit = query.args.get("limit")
++        if query.args.get("offset") and (
++            limit is None or (isinstance(limit, exp.Limit) and limit.is_limit_all)
++        ):
++            query.set("limit", exp.Limit(expression=exp.Literal.number(-1)))
++    else:
++        # Modifiers conflict with the enclosed query's own, so select from it instead
++        inner.pop()
++        query = exp.select("*").from_(exp.Subquery(this=inner), copy=False)
++        for key, value in mods.items():
++            query.set(key, value)
++
++    if is_operand:
++        return exp.select("*").from_(exp.Subquery(this=query), copy=False)
++
++    if expression.parent is None:
++        query.pop()
++        return query
++
++    expression.set("this", query)
++    return expression
++
++
+ class SQLiteGenerator(generator.Generator):
+     SELECT_KINDS: tuple[str, ...] = ()
+     TRY_SUPPORTED = False
+@@ -204,6 +290,12 @@ class SQLiteGenerator(generator.Generator):
+ 
+     LIMIT_FETCH = "LIMIT"
+ 
++    def subquery_sql(self, expression: exp.Subquery, sep: str = " AS ") -> str:
++        merged = _merge_grouping(expression)
++        if merged is not None and merged is not expression:
++            return self.sql(merged)
++        return super().subquery_sql(expression, sep=sep)
++
+     def autoincrementcolumnconstraint_sql(
+         self, expression: exp.AutoIncrementColumnConstraint
+     ) -> str:
