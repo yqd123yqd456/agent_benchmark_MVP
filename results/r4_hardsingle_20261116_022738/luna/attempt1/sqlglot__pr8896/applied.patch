@@ -1,0 +1,151 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index a0d0841..ac3b696 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -2002,12 +2002,22 @@ def encode_decode_sql(
+     return self.func(name, expression.this, expression.args.get("replace") if replace else None)
+ 
+ 
++@unsupported_args("count")
+ def min_or_least(self: Generator, expression: exp.Min) -> str:
++    count = expression.args.get("count")
++    if count:
++        return self.func("MIN", expression.this, count, *expression.expressions)
++
+     name = "LEAST" if expression.expressions else "MIN"
+     return rename_func(name)(self, expression)
+ 
+ 
++@unsupported_args("count")
+ def max_or_greatest(self: Generator, expression: exp.Max) -> str:
++    count = expression.args.get("count")
++    if count:
++        return self.func("MAX", expression.this, count, *expression.expressions)
++
+     name = "GREATEST" if expression.expressions else "MAX"
+     return rename_func(name)(self, expression)
+ 
+diff --git a/sqlglot/expressions/aggregate.py b/sqlglot/expressions/aggregate.py
+index 7dad9a4..1d0d936 100644
+--- a/sqlglot/expressions/aggregate.py
++++ b/sqlglot/expressions/aggregate.py
+@@ -180,7 +180,7 @@ class LogicalOr(Expression, AggFunc):
+ 
+ 
+ class Max(Expression, AggFunc):
+-    arg_types = {"this": True, "expressions": False}
++    arg_types = {"this": True, "count": False, "expressions": False}
+     is_var_len_args = True
+ 
+ 
+@@ -189,7 +189,7 @@ class Median(Expression, AggFunc):
+ 
+ 
+ class Min(Expression, AggFunc):
+-    arg_types = {"this": True, "expressions": False}
++    arg_types = {"this": True, "count": False, "expressions": False}
+     is_var_len_args = True
+ 
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 98ddfd3..7dc954c 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -65,6 +65,11 @@ def unsupported_args(
+     return decorator
+ 
+ 
++@unsupported_args("count")
++def min_max_sql(self: Generator, expression: exp.Min | exp.Max) -> str:
++    return self.function_fallback_sql(expression)
++
++
+ AFTER_HAVING_MODIFIER_TRANSFORMS: dict[str, t.Any] = {
+     "windows": lambda self, e: (
+         self.seg("WINDOW ") + self.expressions(e, key="windows", flat=True)
+@@ -147,6 +152,8 @@ class Generator:
+         exp.ArrayContainsAll: lambda self, e: self.binary(e, "@>"),
+         exp.ArrayOverlaps: lambda self, e: self.binary(e, "&&"),
+         exp.AssumeColumnConstraint: lambda self, e: f"ASSUME ({self.sql(e, 'this')})",
++        exp.Max: min_max_sql,
++        exp.Min: min_max_sql,
+         exp.AutoRefreshProperty: lambda self, e: f"AUTO REFRESH {self.sql(e, 'this')}",
+         exp.BackupProperty: lambda self, e: f"BACKUP {self.sql(e, 'this')}",
+         exp.BinaryColumnConstraint: lambda *_: "BINARY",
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 10628e8..5377661 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1639,6 +1639,8 @@ class DuckDBGenerator(generator.Generator):
+         exp.Boolnot: _boolnot_sql,
+         exp.Booland: _booland_sql,
+         exp.Boolor: _boolor_sql,
++        exp.Max: lambda self, e: self.function_fallback_sql(e),
++        exp.Min: lambda self, e: self.function_fallback_sql(e),
+         exp.Array: transforms.preprocess(
+             [transforms.inherit_struct_field_names],
+             generator=inline_array_unless_query,
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index f7ea401..824dc29 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -258,6 +258,8 @@ class DuckDBParser(parser.Parser):
+ 
+     FUNCTION_PARSERS = {
+         **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "DECODE"},
++        "MAX": lambda self: self._parse_top_n_min_max(exp.Max),
++        "MIN": lambda self: self._parse_top_n_min_max(exp.Min),
+         **dict.fromkeys(
+             ("GROUP_CONCAT", "LISTAGG", "STRINGAGG"), lambda self: self._parse_string_agg()
+         ),
+@@ -267,6 +269,25 @@ class DuckDBParser(parser.Parser):
+         "QUANTILE_DISC": lambda self: self._parse_distinct_arg_function(exp.PercentileDisc),
+     }
+ 
++    def _parse_top_n_min_max(self, func: type[exp.Min] | type[exp.Max]) -> exp.Min | exp.Max:
++        is_distinct = self._match(TokenType.DISTINCT)
++        if not is_distinct:
++            self._match(TokenType.ALL)
++
++        this = self._parse_lambda()
++        if is_distinct and this:
++            this = self.expression(exp.Distinct(expressions=[this]))
++
++        count = self._parse_lambda() if self._match(TokenType.COMMA) else None
++
++        if self._curr and self._curr.token_type == TokenType.ORDER_BY:
++            if count:
++                count = self._parse_order(this=count)
++            else:
++                this = self._parse_order(this=this)
++
++        return func(this=this, count=count)
++
+     NO_PAREN_FUNCTION_PARSERS = {
+         **parser.Parser.NO_PAREN_FUNCTION_PARSERS,
+         "MAP": lambda self: self._parse_map(),
+diff --git a/sqlglot/typing/duckdb.py b/sqlglot/typing/duckdb.py
+index 46fb61b..9a8993c 100644
+--- a/sqlglot/typing/duckdb.py
++++ b/sqlglot/typing/duckdb.py
+@@ -52,6 +52,11 @@ def _annotate_floor_ceil(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
+     return annotate_int_as_double(self, expression)
+ 
+ 
++def _annotate_min_max(self: TypeAnnotator, expression: exp.Min | exp.Max) -> exp.Expr:
++    self._annotate_by_args(expression, "this", array=bool(expression.args.get("count")))
++    return expression
++
++
+ def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp.Expr:
+     self._annotate_binary(expression)
+     left, right = expression.left, expression.right
+@@ -70,6 +75,8 @@ def _annotate_add_sub(self: TypeAnnotator, expression: exp.Add | exp.Sub) -> exp
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    exp.Min: {"annotator": _annotate_min_max},
++    exp.Max: {"annotator": _annotate_min_max},
+     **{
+         expr_type: {"returns": exp.DType.BIGINT}
+         for expr_type in {

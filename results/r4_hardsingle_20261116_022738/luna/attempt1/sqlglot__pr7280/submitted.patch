@@ -1,0 +1,61 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index 535dea0..63beb72 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -731,6 +731,29 @@ class BigQuery(Dialect):
+             "within",
+         }
+ 
++        def window_ordering_nulls_supported(self, expression: exp.Ordered) -> bool:
++            window = expression.find_ancestor(exp.Window, exp.Select)
++            if not isinstance(window, exp.Window) or not isinstance(
++                window.this,
++                (
++                    exp.FirstValue,
++                    exp.LastValue,
++                    exp.NthValue,
++                    exp.Lag,
++                    exp.Lead,
++                    exp.CumeDist,
++                    exp.DenseRank,
++                    exp.Ntile,
++                    exp.PercentRank,
++                    exp.Rank,
++                    exp.RowNumber,
++                ),
++            ):
++                return False
++
++            spec = window.args.get("spec")
++            return not spec or spec.args.get("kind") == "ROWS"
++
+         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
+             unit = expression.unit
+             unit_sql = unit.name if unit.is_string else self.sql(unit)
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index f5dec1e..13e3c54 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -2838,7 +2838,11 @@ class Generator(metaclass=_Generator):
+             nulls_sort_change = " NULLS LAST"
+ 
+         # If the NULLS FIRST/LAST clause is unsupported, we add another sort key to simulate it
+-        if nulls_sort_change and not self.NULL_ORDERING_SUPPORTED:
++        if (
++            nulls_sort_change
++            and not self.NULL_ORDERING_SUPPORTED
++            and not self.window_ordering_nulls_supported(expression)
++        ):
+             window = expression.find_ancestor(exp.Window, exp.Select)
+             if isinstance(window, exp.Window) and window.args.get("spec"):
+                 self.unsupported(
+@@ -2875,6 +2879,9 @@ class Generator(metaclass=_Generator):
+ 
+         return f"{this}{sort_order}{nulls_sort_change}{with_fill}"
+ 
++    def window_ordering_nulls_supported(self, expression: exp.Ordered) -> bool:
++        return False
++
+     def matchrecognizemeasure_sql(self, expression: exp.MatchRecognizeMeasure) -> str:
+         window_frame = self.sql(expression, "window_frame")
+         window_frame = f"{window_frame} " if window_frame else ""

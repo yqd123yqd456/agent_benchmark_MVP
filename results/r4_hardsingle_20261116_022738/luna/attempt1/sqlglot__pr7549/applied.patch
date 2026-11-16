@@ -1,0 +1,99 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 5d6b2b4..94b844d 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -13,6 +13,7 @@ from sqlglot.helper import (
+     is_iso_datetime,
+     seq_get,
+ )
++from sqlglot.optimizer.resolver import get_lateral_view_struct_type
+ from sqlglot.optimizer.scope import Scope, traverse_scope
+ from sqlglot.schema import MappingSchema, Schema, ensure_schema
+ 
+@@ -298,6 +299,20 @@ class TypeAnnotator:
+                     if not values:
+                         continue
+ 
++                    lateral_view_struct_type = get_lateral_view_struct_type(
++                        source, self.schema
++                    )
++                    if lateral_view_struct_type:
++                        selects[name] = {
++                            name: lateral_view_struct_type,
++                            **{
++                                column_def.name: column_def.kind
++                                for column_def in lateral_view_struct_type.expressions
++                                if isinstance(column_def, exp.ColumnDef) and column_def.kind
++                            },
++                        }
++                        continue
++
+                     alias_column_names = expression.alias_column_names
+ 
+                     if (
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index e2b7a65..a7c88d1 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -138,8 +138,19 @@ class Resolver:
+                 raise OptimizeError(f"Unknown table: {name}")
+ 
+             source = self.scope.sources[name]
++            lateral_view_struct_type = (
++                get_lateral_view_struct_type(source, self.schema, self._infer_schema)
++                if isinstance(source, Scope)
++                else None
++            )
+ 
+-            if isinstance(source, exp.Table):
++            if lateral_view_struct_type:
++                columns = [name] + [
++                    column_def.name
++                    for column_def in lateral_view_struct_type.expressions
++                    if isinstance(column_def, exp.ColumnDef)
++                ]
++            elif isinstance(source, exp.Table):
+                 columns = self.schema.column_names(source, only_visible)
+             elif isinstance(source, Scope) and isinstance(
+                 source.expression, (exp.Values, exp.Unnest)
+@@ -190,7 +201,7 @@ class Resolver:
+             else:
+                 column_aliases = []
+ 
+-            if column_aliases:
++            if column_aliases and not lateral_view_struct_type:
+                 # If the source's columns are aliased, their aliases shadow the corresponding column names.
+                 # This can be expensive if there are lots of columns, so only do this if column_aliases exist.
+                 columns = [
+@@ -391,3 +402,31 @@ class Resolver:
+                     return col_type
+ 
+         return None
++
++
++def get_lateral_view_struct_type(
++    source: Scope, schema: Schema, infer_schema: bool = True
++) -> exp.DataType | None:
++    """Get the struct element type of an EXPLODE lateral view whose aliases collide."""
++    lateral = source.expression
++    if not isinstance(lateral, exp.Lateral) or not isinstance(lateral.this, exp.Explode):
++        return None
++
++    alias = lateral.alias
++    if not alias or lateral.alias_column_names != [alias]:
++        return None
++
++    exploded_column = lateral.this.this
++    if not isinstance(exploded_column, exp.Column) or not source.parent:
++        return None
++
++    array_type = Resolver(source, schema, infer_schema)._get_unnest_column_type(
++        exploded_column
++    )
++    if not array_type or not array_type.is_type(exp.DType.ARRAY):
++        return None
++
++    element_type = seq_get(array_type.expressions, 0)
++    if isinstance(element_type, exp.DataType) and element_type.is_type(exp.DType.STRUCT):
++        return element_type
++    return None

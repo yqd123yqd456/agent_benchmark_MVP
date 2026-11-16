@@ -1,0 +1,58 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index 535dea0..4547ab3 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -427,6 +427,19 @@ class BigQuery(Dialect):
+         UNPIVOT_ALIASES_ARE_IDENTIFIERS = False
+         JSON_KEY_VALUE_PAIR_SEP = ","
+         NULL_ORDERING_SUPPORTED = False
++        NULL_ORDERING_WINDOW_FUNCTIONS = (
++            exp.FirstValue,
++            exp.LastValue,
++            exp.NthValue,
++            exp.Lag,
++            exp.Lead,
++            exp.CumeDist,
++            exp.DenseRank,
++            exp.Ntile,
++            exp.PercentRank,
++            exp.Rank,
++            exp.RowNumber,
++        )
+         IGNORE_NULLS_IN_FUNC = True
+         JSON_PATH_SINGLE_QUOTE_ESCAPE = True
+         CAN_IMPLEMENT_ARRAY_ANY = True
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index f5dec1e..a411a6c 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -769,6 +769,10 @@ class Generator(metaclass=_Generator):
+ 
+     RESPECT_IGNORE_NULLS_UNSUPPORTED_EXPRESSIONS: t.Tuple[t.Type[exp.Expr], ...] = ()
+ 
++    # Window functions whose window ORDER BY accepts an explicit NULLS FIRST / NULLS LAST
++    # even when NULL_ORDERING_SUPPORTED is False (only applies without a RANGE frame)
++    NULL_ORDERING_WINDOW_FUNCTIONS: t.Tuple[t.Type[exp.Expr], ...] = ()
++
+     SAFE_JSON_PATH_KEY_RE = exp.SAFE_IDENTIFIER_RE
+ 
+     SENTINEL_LINE_BREAK = "__SQLGLOT__LB__"
+@@ -2840,7 +2844,17 @@ class Generator(metaclass=_Generator):
+         # If the NULLS FIRST/LAST clause is unsupported, we add another sort key to simulate it
+         if nulls_sort_change and not self.NULL_ORDERING_SUPPORTED:
+             window = expression.find_ancestor(exp.Window, exp.Select)
+-            if isinstance(window, exp.Window) and window.args.get("spec"):
++            if (
++                isinstance(window, exp.Window)
++                and isinstance(window.this, self.NULL_ORDERING_WINDOW_FUNCTIONS)
++                and (
++                    not window.args.get("spec")
++                    or window.args["spec"].args.get("kind") == "ROWS"
++                )
++            ):
++                # The null ordering is supported by this window function, keep it as is
++                pass
++            elif isinstance(window, exp.Window) and window.args.get("spec"):
+                 self.unsupported(
+                     f"'{nulls_sort_change.strip()}' translation not supported in window functions"
+                 )

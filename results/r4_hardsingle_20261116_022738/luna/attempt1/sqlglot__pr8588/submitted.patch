@@ -1,0 +1,141 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index 123c060..49e3d1e 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -874,6 +874,7 @@ class Dialect(metaclass=_Dialect):
+ 
+     ALIAS_POST_VERSION = True
+     """Whether the table alias comes after version (timestamp or iceberg snapshot)."""
++    VERSION_AFTER_TABLESAMPLE = False
+ 
+     # --- Autofilled ---
+ 
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index 3da11f7..b346f35 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -14,6 +14,7 @@ from sqlglot.tokens import TokenType
+ 
+ class Oracle(Dialect):
+     ALIAS_POST_TABLESAMPLE = True
++    VERSION_AFTER_TABLESAMPLE = True
+     LOCKING_READS_SUPPORTED = True
+     TABLESAMPLE_SIZE_IS_PERCENT = True
+     NULL_ORDERING = "nulls_are_large"
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 5f2c8d8..b8fa5dd 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -113,6 +113,11 @@ class OracleGenerator(generator.Generator):
+         exp.VolatileProperty: exp.Properties.Location.UNSUPPORTED,
+     }
+ 
++    def version_sql(self, expression: exp.Version) -> str:
++        if expression.text("kind") == "AS OF":
++            return f"AS OF {expression.name} {self.sql(expression, 'expression')}"
++        return super().version_sql(expression)
++
+     def currenttimestamp_sql(self, expression: exp.CurrentTimestamp) -> str:
+         if expression.args.get("sysdate"):
+             return "SYSDATE"
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index b485617..ef6439c 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5118,7 +5118,14 @@ class Parser:
+ 
+                 postfix_tokens = self.TABLE_POSTFIX_TOKENS
+ 
+-                if curr_tt not in postfix_tokens and next_tt not in postfix_tokens:
++                partition_follows = (parse_partition or self.SUPPORTS_PARTITION_SELECTION) and (
++                    self._curr.text.upper() in self.PARTITION_KEYWORDS
++                )
++                if (
++                    not partition_follows
++                    and curr_tt not in postfix_tokens
++                    and next_tt not in postfix_tokens
++                ):
+                     if alias := self._parse_table_alias(
+                         alias_tokens=alias_tokens or self.TABLE_ALIAS_TOKENS
+                     ):
+@@ -5179,18 +5186,21 @@ class Parser:
+         self._match(TokenType.STAR)
+ 
+         parse_partition = parse_partition or self.SUPPORTS_PARTITION_SELECTION
+-        if parse_partition and self._match(TokenType.PARTITION, advance=False):
++        if parse_partition and self._match_texts(self.PARTITION_KEYWORDS, advance=False):
+             this.set("partition", self._parse_partition())
+ 
+         if schema:
+             return self._parse_schema(this=this)
+ 
+-        if self.dialect.ALIAS_POST_VERSION:
++        if self.dialect.ALIAS_POST_VERSION and not self.dialect.VERSION_AFTER_TABLESAMPLE:
+             this.set("version", self._parse_version())
+ 
+         if self.dialect.ALIAS_POST_TABLESAMPLE:
+             this.set("sample", self._parse_table_sample())
+ 
++        if self.dialect.VERSION_AFTER_TABLESAMPLE:
++            this.set("version", self._parse_version())
++
+         alias = self._parse_table_alias(alias_tokens=alias_tokens or self.TABLE_ALIAS_TOKENS)
+         if alias:
+             this.set("alias", alias)
+@@ -5218,7 +5228,7 @@ class Parser:
+         if not self.dialect.ALIAS_POST_TABLESAMPLE:
+             this.set("sample", self._parse_table_sample())
+ 
+-        if not self.dialect.ALIAS_POST_VERSION:
++        if not self.dialect.ALIAS_POST_VERSION and not self.dialect.VERSION_AFTER_TABLESAMPLE:
+             this.set("version", self._parse_version())
+ 
+         if joins:
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 74910a5..f1a8a3c 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -22,6 +22,7 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+ 
+ class OracleParser(parser.Parser):
+     WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}
++    SUPPORTS_PARTITION_SELECTION = True
+     VALUES_FOLLOWED_BY_PAREN = False
+     SUPPORTS_NTH_VALUE_FROM_MODIFIER = True
+ 
+@@ -103,6 +104,19 @@ class OracleParser(parser.Parser):
+         ),
+     }
+ 
++    def _parse_version(self) -> exp.Version | None:
++        if not self._match_text_seq("AS", "OF"):
++            return None
++
++        if not self._match_texts(("SCN", "TIMESTAMP")):
++            self.raise_error("Expected SCN or TIMESTAMP after AS OF")
++            return None
++
++        kind = self._prev.text.upper()
++        return self.expression(
++            exp.Version(this=kind, kind="AS OF", expression=self._parse_disjunction())
++        )
++
+     def _parse_to_number(self) -> exp.ToNumber:
+         # https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/TO_NUMBER.html
+         this = self._parse_bitwise()
+@@ -250,12 +264,13 @@ class OracleParser(parser.Parser):
+         this = self._parse_table_parts(schema=True)
+ 
+         if isinstance(this, exp.Table):
++            if self._match_texts(self.PARTITION_KEYWORDS, advance=False):
++                this.set("partition", self._parse_partition())
++
+             alias_name = self._parse_id_var(any_token=False)
+             if alias_name:
+                 this.set("alias", exp.TableAlias(this=alias_name))
+ 
+-            this.set("partition", self._parse_partition())
+-
+             # Now parse the schema (column list) if present
+             return self._parse_schema(this=this)
+ 

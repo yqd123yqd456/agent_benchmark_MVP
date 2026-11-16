@@ -1,0 +1,68 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 5d6b2b4..ce82976 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -301,6 +301,30 @@ class TypeAnnotator:
+                     alias_column_names = expression.alias_column_names
+ 
+                     if (
++                        isinstance(expression, exp.Lateral)
++                        and isinstance(expression.this, exp.Explode)
++                        and len(alias_column_names) == 1
++                        and values[0].type
++                        and values[0].type.is_type(exp.DType.ARRAY)
++                    ):
++                        selects[name] = {
++                            alias_column_names[0]: values[0].type,
++                        }
++
++                        # e.g. `LATERAL VIEW EXPLODE(items) ci AS ci` with `items` as an
++                        # ARRAY<STRUCT<...>>, so `ci.field` accesses a field of the exploded struct
++                        element = seq_get(values[0].type.expressions, 0)
++                        if isinstance(element, exp.DataType) and element.is_type(exp.DType.STRUCT):
++                            selects[name].update(
++                                {
++                                    col_def.name: t.cast(
++                                        t.Union[exp.DataType, exp.DType], col_def.kind
++                                    )
++                                    for col_def in element.expressions
++                                    if isinstance(col_def, exp.ColumnDef) and col_def.kind
++                                }
++                            )
++                    elif (
+                         isinstance(expression, exp.Unnest)
+                         and expression.type
+                         and expression.type.is_type(exp.DType.STRUCT)
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index ea09866..fe8c98c 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -596,6 +596,19 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         scope.clear_cache()
+ 
+ 
++def _is_lateral_explode_alias(scope: Scope, name: str) -> bool:
++    """
++    Returns whether `name` is a lateral view source whose single output column shares its name,
++    e.g. Spark's `LATERAL VIEW EXPLODE(items) ci AS ci`.
++    """
++    source = scope.sources.get(name)
++    if not isinstance(source, Scope) or not isinstance(source.expression, exp.Lateral):
++        return False
++
++    lateral = source.expression
++    return isinstance(lateral.this, exp.Explode) and lateral.alias_column_names == [name]
++
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+@@ -613,6 +626,8 @@ def _qualify_columns(
+                 and source_columns
+                 and column_name not in source_columns
+                 and "*" not in source_columns
++                # e.g. `LATERAL VIEW EXPLODE(items) ci AS ci`, where `ci.name` is a struct field
++                and not _is_lateral_explode_alias(scope, column_table)
+             ):
+                 raise OptimizeError(f"Unknown column: {column_name}")
+ 

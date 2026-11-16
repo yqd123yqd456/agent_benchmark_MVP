@@ -1,0 +1,109 @@
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 5f2c8d8..2089019 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -120,6 +120,15 @@ class OracleGenerator(generator.Generator):
+         this = expression.this
+         return self.func("CURRENT_TIMESTAMP", this) if this else "CURRENT_TIMESTAMP"
+ 
++    def version_sql(self, expression: exp.Version) -> str:
++        if expression.text("kind") == "AS OF":
++            this = expression.name
++            if this not in ("SCN", "TIMESTAMP"):
++                self.unsupported(f"Flashback query kind {this} is not supported in Oracle")
++            return f"AS OF {this} {self.sql(expression, 'expression')}"
++
++        return super().version_sql(expression)
++
+     def offset_sql(self, expression: exp.Offset) -> str:
+         return f"{super().offset_sql(expression)} ROWS"
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index b485617..ea141c0 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -3993,6 +3993,15 @@ class Parser:
+             )
+         )
+ 
++    def _is_partition_clause(self) -> bool:
++        # A quoted identifier such as "PARTITION" is never a partition clause, and the keyword
++        # must be followed by a parenthesized list of partition names
++        return (
++            self._curr.token_type != TokenType.IDENTIFIER
++            and self._curr.text.upper() in self.PARTITION_KEYWORDS
++            and self._next.token_type == TokenType.L_PAREN
++        )
++
+     def _parse_partition(self) -> exp.Partition | None:
+         if not self._match_texts(self.PARTITION_KEYWORDS):
+             return None
+@@ -5179,7 +5188,7 @@ class Parser:
+         self._match(TokenType.STAR)
+ 
+         parse_partition = parse_partition or self.SUPPORTS_PARTITION_SELECTION
+-        if parse_partition and self._match(TokenType.PARTITION, advance=False):
++        if parse_partition and self._is_partition_clause():
+             this.set("partition", self._parse_partition())
+ 
+         if schema:
+@@ -5191,6 +5200,11 @@ class Parser:
+         if self.dialect.ALIAS_POST_TABLESAMPLE:
+             this.set("sample", self._parse_table_sample())
+ 
++            # Some dialects place the version clause after the sample, e.g. Oracle's
++            # SAMPLE (...) AS OF TIMESTAMP ..., so give it another chance here
++            if self.dialect.ALIAS_POST_VERSION and not this.args.get("version"):
++                this.set("version", self._parse_version())
++
+         alias = self._parse_table_alias(alias_tokens=alias_tokens or self.TABLE_ALIAS_TOKENS)
+         if alias:
+             this.set("alias", alias)
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 74910a5..0570554 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -24,6 +24,7 @@ class OracleParser(parser.Parser):
+     WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}
+     VALUES_FOLLOWED_BY_PAREN = False
+     SUPPORTS_NTH_VALUE_FROM_MODIFIER = True
++    SUPPORTS_PARTITION_SELECTION = True
+ 
+     FUNCTIONS = {
+         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != "TO_BOOLEAN"},
+@@ -243,6 +244,19 @@ class OracleParser(parser.Parser):
+         self._retreat(index)
+         return this
+ 
++    def _parse_version(self) -> exp.Version | None:
++        # Flashback query: AS OF SCN <expr> | AS OF TIMESTAMP <expr>
++        # https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/SELECT.html
++        index = self._index
++        if self._match_text_seq("AS", "OF") and self._match_texts(("SCN", "TIMESTAMP")):
++            this = self._prev.text.upper()
++            return self.expression(
++                exp.Version(this=this, kind="AS OF", expression=self._parse_bitwise())
++            )
++
++        self._retreat(index)
++        return super()._parse_version()
++
+     def _parse_insert_table(self) -> exp.Expr | None:
+         # Oracle does not use AS for INSERT INTO alias
+         # https://docs.oracle.com/en/database/oracle/oracle-database/18/sqlrf/INSERT.html
+@@ -250,12 +264,13 @@ class OracleParser(parser.Parser):
+         this = self._parse_table_parts(schema=True)
+ 
+         if isinstance(this, exp.Table):
++            if self._is_partition_clause():
++                this.set("partition", self._parse_partition())
++
+             alias_name = self._parse_id_var(any_token=False)
+             if alias_name:
+                 this.set("alias", exp.TableAlias(this=alias_name))
+ 
+-            this.set("partition", self._parse_partition())
+-
+             # Now parse the schema (column list) if present
+             return self._parse_schema(this=this)
+ 

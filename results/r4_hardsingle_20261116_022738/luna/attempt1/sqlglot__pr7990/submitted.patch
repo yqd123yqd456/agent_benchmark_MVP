@@ -1,0 +1,207 @@
+diff --git a/sqlglot/expressions/ddl.py b/sqlglot/expressions/ddl.py
+index 6f80faa..5d4adf7 100644
+--- a/sqlglot/expressions/ddl.py
++++ b/sqlglot/expressions/ddl.py
+@@ -46,6 +46,7 @@ class Create(Expression, DDL):
+         "properties": False,
+         "replace": False,
+         "refresh": False,
++        "refreshable": False,
+         "unique": False,
+         "indexes": False,
+         "no_schema_binding": False,
+@@ -61,6 +62,18 @@ class Create(Expression, DDL):
+         return kind and kind.upper()
+ 
+ 
++class ClickHouseRefresh(Expression):
++    arg_types = {
++        "schedule": False,
++        "intervals": False,
++        "randomize": False,
++        "depends": False,
++        "settings": False,
++        "append": False,
++        "target": False,
++    }
++
++
+ class SequenceProperties(Expression):
+     arg_types = {
+         "increment": False,
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 7e7bfa7..af8da02 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -596,7 +596,51 @@ class ClickHouseGenerator(generator.Generator):
+ 
+         return super().createable_sql(expression, locations)
+ 
++    def clickhouserefresh_sql(self, expression: exp.ClickHouseRefresh) -> str:
++        parts = []
++        schedule = expression.args.get("schedule")
++        intervals = expression.args.get("intervals") or []
++
++        def interval_sql(interval: exp.Tuple) -> str:
++            return f"{self.sql(interval.expressions[0])} {self.sql(interval.expressions[1])}"
++
++        if schedule and intervals:
++            parts.append(f"{schedule} {interval_sql(intervals[0])}")
++            if len(intervals) > 1:
++                offsets = " ".join(interval_sql(interval) for interval in intervals[1:])
++                parts.append(f"OFFSET {offsets}")
++            if randomize := expression.args.get("randomize"):
++                parts.append(f"RANDOMIZE FOR {interval_sql(randomize)}")
++
++        if depends := expression.args.get("depends"):
++            parts.append(f"DEPENDS ON {self.expressions(expression, key='depends')}")
++        if settings := expression.args.get("settings"):
++            settings_sql = ", ".join(
++                f"{self.sql(setting, 'this')} = {self.sql(setting, 'value')}"
++                for setting in settings
++            )
++            parts.append(f"SETTINGS {settings_sql}")
++        if expression.args.get("append"):
++            parts.append("APPEND")
++        if target := expression.args.get("target"):
++            parts.append(f"TO {self.sql(target)}")
++
++        return "REFRESH " + " ".join(parts)
++
+     def create_sql(self, expression: exp.Create) -> str:
++        if refresh := expression.args.get("refreshable"):
++            cluster = expression.find(exp.OnCluster)
++            cluster_sql = f" ON CLUSTER {self.sql(cluster, 'this')}" if cluster else ""
++            exists_sql = " IF NOT EXISTS" if expression.args.get("exists") else ""
++            name = self.sql(expression, "this")
++            refresh_sql = self.clickhouserefresh_sql(refresh)
++            query = self.sql(expression, "expression")
++            query_sql = f" AS {query}" if query else ""
++            return (
++                f"CREATE MATERIALIZED VIEW{exists_sql} {name}"
++                f"{cluster_sql} {refresh_sql}{query_sql}"
++            )
++
+         # The comment property comes last in CTAS statements, i.e. after the query
+         query = expression.expression
+         if isinstance(query, exp.Query):
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index c1f592c..c6f6cc1 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -621,6 +621,115 @@ class ClickHouseParser(parser.Parser):
+             in_expr.set("is_global", True)
+         return self.expression(exp.Not(this=in_expr)) if is_negated else t.cast(exp.In, in_expr)
+ 
++    def _parse_create(self) -> exp.Create | exp.Command:
++        start = self._prev
++        index = self._index
++        if not self._match_text_seq("MATERIALIZED", "VIEW"):
++            return super()._parse_create()
++
++        exists = self._parse_exists(not_=True)
++        name = self._parse_table_parts(schema=True)
++        if not name:
++            self._retreat(index)
++            return super()._parse_create()
++
++        cluster = None
++        if self._match_text_seq("ON", "CLUSTER"):
++            cluster = self._parse_var_or_string()
++
++        if not self._match_text_seq("REFRESH"):
++            self._retreat(index)
++            return super()._parse_create()
++
++        schedule = None
++        intervals = []
++        randomize = None
++        depends = []
++        settings = []
++        append = False
++        target = None
++
++        if self._match_text_seq("EVERY") or self._match_text_seq("AFTER"):
++            schedule = self._prev.text
++            interval = self._parse_number()
++            unit = self._parse_var(any_token=True)
++            if not interval or not unit:
++                return self._parse_as_command(start)
++            intervals.append(self.expression(exp.Tuple(expressions=[interval, unit])))
++
++            if self._match_text_seq("OFFSET"):
++                while self._curr and self._curr.token_type == TokenType.NUMBER:
++                    interval = self._parse_number()
++                    unit = self._parse_var(any_token=True)
++                    if not interval or not unit:
++                        return self._parse_as_command(start)
++                    intervals.append(self.expression(exp.Tuple(expressions=[interval, unit])))
++
++            if self._match_text_seq("RANDOMIZE", "FOR"):
++                interval = self._parse_number()
++                unit = self._parse_var(any_token=True)
++                if not interval or not unit:
++                    return self._parse_as_command(start)
++                randomize = self.expression(exp.Tuple(expressions=[interval, unit]))
++
++        if self._match_text_seq("DEPENDS", "ON"):
++            while True:
++                view = self._parse_table_parts(schema=True)
++                if not view:
++                    return self._parse_as_command(start)
++                depends.append(view)
++                if not self._match(TokenType.COMMA):
++                    break
++
++        if self._match(TokenType.SETTINGS):
++            while True:
++                setting = self._parse_key_value_property()
++                if not setting:
++                    return self._parse_as_command(start)
++                settings.append(setting)
++                if not self._match(TokenType.COMMA):
++                    break
++
++        if not schedule and not depends:
++            return self._parse_as_command(start)
++
++        append = self._match_text_seq("APPEND")
++        if self._match_text_seq("TO"):
++            target = self._parse_schema(this=self._parse_table_parts(schema=True))
++
++        if not self._match(TokenType.ALIAS):
++            return self._parse_as_command(start)
++        query = self._parse_ddl_select()
++        if not query:
++            return self._parse_as_command(start)
++
++        refresh = self.expression(
++            exp.ClickHouseRefresh(
++                schedule=schedule,
++                intervals=intervals or None,
++                randomize=randomize,
++                depends=depends or None,
++                settings=settings or None,
++                append=append,
++                target=target,
++            )
++        )
++        properties = [exp.MaterializedProperty()]
++        if cluster:
++            properties.append(exp.OnCluster(this=cluster))
++
++        return self.expression(
++            exp.Create(
++                this=name,
++                kind="VIEW",
++                exists=exists,
++                replace=False,
++                properties=exp.Properties(expressions=properties),
++                refreshable=refresh,
++                expression=query,
++            )
++        )
++
+     def _parse_table(
+         self,
+         schema: bool = False,

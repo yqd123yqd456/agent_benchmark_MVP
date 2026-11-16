@@ -1,0 +1,190 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index 9964801..9337f5e 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -692,6 +692,16 @@ class Dialect(metaclass=_Dialect):
+         SELECT t FROM my_table AS t  -- Returns entire row as a struct
+     """
+ 
++    OUTER_COLUMNS_SHADOW_TABLE_REFERENCES = False
++    """
++    Whether a column of an enclosing query takes precedence over a same-named table alias
++    of a subquery, when the name is used as a whole-row reference.
++
++    Postgres resolves an unqualified name matching both a table alias of the subquery and a
++    column of a visible outer source to the outer column:
++        SELECT (SELECT x FROM (SELECT 1 AS y) AS x) AS v FROM (SELECT 2 AS x) AS t
++    """
++
+     SUPPORTS_STRUCT_STAR_EXPANSION = False
+     """
+     Whether the dialect supports expanding struct fields using star notation (e.g., struct_col.*).
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 58750f6..acd20d6 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -29,6 +29,7 @@ class Postgres(Dialect):
+     TIME_FORMAT = "'YYYY-MM-DD HH24:MI:SS'"
+     TABLESAMPLE_SIZE_IS_PERCENT = True
+     TABLES_REFERENCEABLE_AS_COLUMNS = True
++    OUTER_COLUMNS_SHADOW_TABLE_REFERENCES = True
+ 
+     DEFAULT_FUNCTIONS_COLUMN_NAMES = {
+         exp.ExplodingGenerateSeries: "generate_series",
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 2c91dfa..9b1aec8 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -924,6 +924,139 @@ def _qualify_positional_column(
+     return False
+ 
+ 
++def _source_names(node: exp.Expr) -> set[str]:
++    """The names of all sources contained in a FROM item, including parenthesized joins."""
++    names = {node.alias_or_name} - {""}
++    if isinstance(node, exp.Subquery) and isinstance(node.this, exp.Subquery):
++        names |= _source_names(node.this)
++    for join in node.args.get("joins") or []:
++        names |= _source_names(join.this)
++    return names
++
++
++def _head_names(container: exp.Expr) -> set[str]:
++    """The names of the first FROM item of a FROM container (a query or a parenthesized join)."""
++    if isinstance(container, exp.Select):
++        from_ = container.args.get("from_")
++        return _source_names(from_.this) if from_ else set()
++    if isinstance(container, exp.Subquery):
++        names = {container.alias_or_name} - {""}
++        if isinstance(container.this, exp.Subquery):
++            names |= _source_names(container.this)
++        return names
++    return set()
++
++
++def _is_comma_join(join: exp.Join) -> bool:
++    """A comma-separated FROM item starts a new join group."""
++    return not any(join.args.get(key) for key in ("kind", "side", "method", "on", "using"))
++
++
++def _visible_outer_source_names(parent: Scope, node: exp.Expr) -> set[str]:
++    """
++    The sources of `parent` that are visible from `node`, a (top-level) expression of a child
++    scope located within `parent`'s expression.
++    """
++    prev = node
++    while prev is not parent.expression and prev.parent is not None:
++        anc = prev.parent
++
++        if isinstance(prev, exp.Lateral) and isinstance(anc, exp.Join) and anc.this is prev:
++            # A LATERAL subquery sees only the FROM items written before it
++            return _visible_names_before_join(anc)
++
++        if isinstance(anc, exp.Join) and anc.args.get("on") is prev:
++            # A join condition sees the join group up to and including its joined source
++            return _visible_names_through_join(anc)
++
++        if (
++            isinstance(prev, exp.Subquery)
++            and isinstance(anc, (exp.From, exp.Join))
++            and anc.this is prev
++        ):
++            # A derived table without LATERAL doesn't see its sibling FROM items
++            return set()
++
++        prev = anc
++
++    return set(parent.sources)
++
++
++def _visible_names_before_join(join: exp.Join) -> set[str]:
++    container = join.parent
++    if container is None:
++        return set()
++
++    names = _head_names(container)
++    for other in container.args.get("joins") or []:
++        if other is join:
++            break
++        names |= _source_names(other.this)
++    return names
++
++
++def _visible_names_through_join(join: exp.Join) -> set[str]:
++    container = join.parent
++    if container is None:
++        return set()
++
++    current = _head_names(container)
++    for other in container.args.get("joins") or []:
++        if _is_comma_join(other):
++            current = set()
++        current |= _source_names(other.this)
++        if other is join:
++            return current
++    return set()
++
++
++def _find_outer_column_table(scope: Scope, name: str, schema: Schema) -> exp.Identifier | None:
++    """
++    Finds the alias of the enclosing query's source that provides column `name` to a subquery
++    whose unqualified `name` matches one of its own table aliases (Postgres semantics).
++
++    Returns None if there's no such visible outer column, or if qualifying the name would be
++    shadowed by a same-named source in between.
++    """
++    between: list[Scope] = [scope]
++    child = scope
++    while child.parent is not None and not child.is_cte:
++        parent = child.parent
++        if parent.is_udtf:
++            # A UDTF scope (e.g. a LATERAL subquery) only wraps its child, so its sources are
++            # the enclosing query's; the child's position is resolved within the enclosing query
++            child = parent
++            continue
++
++        visible = _visible_outer_source_names(parent, child.expression)
++
++        candidates = []
++        for source_name in sorted(visible):
++            if source_name not in parent.sources:
++                return None
++
++            columns = Resolver(parent, schema).get_source_columns(source_name)
++            if not columns or "*" in columns:
++                # The column may be provided by this source, so it's unknown whether it shadows
++                return None
++            if name in columns:
++                candidates.append(source_name)
++
++        if len(candidates) > 1:
++            return None
++
++        if candidates:
++            alias = candidates[0]
++            if any(alias in s.sources for s in between):
++                return None
++            return exp.to_identifier(alias)
++
++        between.append(parent)
++        child = parent
++
++    return None
++
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+@@ -998,6 +1131,12 @@ def _qualify_columns(
+                 and column_name in scope.selected_sources
+                 and not resolver.has_unknown_sources
+             ):
++                if resolver.dialect.OUTER_COLUMNS_SHADOW_TABLE_REFERENCES and (
++                    outer_table := _find_outer_column_table(scope, column_name, resolver.schema)
++                ):
++                    column.set("table", outer_table)
++                    continue
++
+                 # BigQuery and Postgres allow tables to be referenced as columns, treating them as structs/records
+                 scope.replace(column, exp.TableColumn(this=column.this))
+ 

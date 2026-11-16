@@ -1,0 +1,70 @@
+diff --git a/sqlglot/executor/env.py b/sqlglot/executor/env.py
+index 469d9fc..98a01c9 100644
+--- a/sqlglot/executor/env.py
++++ b/sqlglot/executor/env.py
+@@ -233,6 +233,18 @@ def jsonextract(this, expression):
+     return this
+ 
+ 
++def distinctagg(*iterables):
++    """
++    Returns the distinct values of the given iterable(s) for use in aggregate functions.
++
++    With multiple iterables, the distinct combinations are returned. Any value (or combination)
++    that contains a NULL is excluded, matching standard SQL semantics for aggregates.
++    """
++    if len(iterables) == 1:
++        return {v for v in iterables[0] if v is not None}
++    return {combo for combo in zip(*iterables) if all(v is not None for v in combo)}
++
++
+ ENV = {
+     "exp": exp,
+     "AND": sql_and,
+@@ -240,6 +252,7 @@ ENV = {
+     "ARRAYAGG": list,
+     "ARRAYUNIQUEAGG": filter_nulls(lambda acc: list(set(acc))),
+     "AVG": filter_nulls(statistics.fmean if PYTHON_VERSION >= (3, 8) else statistics.mean),  # type: ignore
++    "DISTINCTAGG": distinctagg,
+     "COUNT": filter_nulls(lambda acc: sum(1 for _ in acc), False),
+     "FIRST": lambda acc: next(iter(acc), None),
+     "MAX": filter_nulls(max),
+diff --git a/sqlglot/generators/python.py b/sqlglot/generators/python.py
+index dd6ea1c..35f7fd9 100644
+--- a/sqlglot/generators/python.py
++++ b/sqlglot/generators/python.py
+@@ -105,7 +105,7 @@ class PythonGenerator(generator.Generator):
+         exp.Concat: lambda self, e: self.func(
+             "SAFECONCAT" if e.args.get("safe") else "CONCAT", *e.expressions
+         ),
+-        exp.Distinct: lambda self, e: f"set({self.sql(e, 'this')})",
++        exp.Distinct: lambda self, e: self.func("DISTINCTAGG", *e.expressions),
+         exp.Div: _div_sql,
+         exp.DPipe: _dpipe_sql,
+         exp.Extract: lambda self, e: f"EXTRACT('{e.name.lower()}', {self.sql(e, 'expression')})",
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 59919bc..d30584f 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -138,12 +138,15 @@ class Step:
+ 
+             for agg in agg_funcs:
+                 for operand in agg.unnest_operands():
+-                    if isinstance(operand, exp.Column):
+-                        continue
+-                    if operand not in operands:
+-                        operands[operand] = next_operand_name()
+-
+-                    operand.replace(exp.column(operands[operand], quoted=True))
++                    # DISTINCT is applied by the aggregate itself, so its arguments are the operands
++                    targets = operand.expressions if isinstance(operand, exp.Distinct) else [operand]
++                    for target in targets:
++                        if isinstance(target, exp.Column):
++                            continue
++                        if target not in operands:
++                            operands[target] = next_operand_name()
++
++                        target.replace(exp.column(operands[target], quoted=True))
+ 
+             return bool(agg_funcs)
+ 

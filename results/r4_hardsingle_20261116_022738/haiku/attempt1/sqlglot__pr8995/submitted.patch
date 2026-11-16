@@ -1,0 +1,158 @@
+diff --git a/sqlglot/optimizer/merge_subqueries.py b/sqlglot/optimizer/merge_subqueries.py
+index dbcb631..dc6c033 100644
+--- a/sqlglot/optimizer/merge_subqueries.py
++++ b/sqlglot/optimizer/merge_subqueries.py
+@@ -170,7 +170,7 @@ def merge_ctes(
+             continue
+         alias = table.alias_or_name
+         if _mergeable(
+-            outer_scope, inner_scope, leave_tables_isolated, from_or_join
++            outer_scope, inner_scope, leave_tables_isolated, from_or_join, table
+         ) and copy_budget.consume(outer_scope, inner_scope, alias):
+             _rename_inner_sources(outer_scope, inner_scope, alias)
+             _merge_from(outer_scope, inner_scope, table, alias)
+@@ -203,7 +203,7 @@ def merge_derived_tables(
+             if not isinstance(inner_scope, Scope):
+                 continue
+             if _mergeable(
+-                outer_scope, inner_scope, leave_tables_isolated, from_or_join
++                outer_scope, inner_scope, leave_tables_isolated, from_or_join, subquery
+             ) and copy_budget.consume(outer_scope, inner_scope, alias):
+                 _rename_inner_sources(outer_scope, inner_scope, alias)
+                 _merge_from(outer_scope, inner_scope, subquery, alias)
+@@ -222,9 +222,12 @@ def _mergeable(
+     inner_scope: Scope,
+     leave_tables_isolated: bool,
+     from_or_join: FromOrJoin,
++    source: exp.Expr,
+ ) -> bool:
+     """
+     Return True if `inner_select` can be merged into outer query.
++
++    `source` is the table or derived table being merged, i.e. the node `from_or_join` joins.
+     """
+     inner_select = inner_scope.expression.unnest()
+     outer = outer_scope.expression
+@@ -426,6 +429,122 @@ def _mergeable(
+         and not _literal_group_unmergeable(number_literal_aliases)
+         and not _literal_in_order_by(number_literal_aliases)
+         and not (inner_scope.is_cte and _is_recursive())
++        and not _null_supplied_blocks_merge(
++            outer_scope, inner_scope, inner_name, projections, source
++        )
++    )
++
++
++_NULL_SUPPLYING_SIDES = ("LEFT", "FULL")
++_RIGHT_SIDES = ("RIGHT", "FULL")
++
++# Binary operators that return NULL whenever either operand is NULL
++_NULL_PROPAGATING_BINARIES = (
++    exp.Add,
++    exp.Sub,
++    exp.Mul,
++    exp.Div,
++    exp.Mod,
++    exp.IntDiv,
++    exp.BitwiseAnd,
++    exp.BitwiseOr,
++    exp.BitwiseXor,
++    exp.BitwiseLeftShift,
++    exp.BitwiseRightShift,
++    exp.EQ,
++    exp.NEQ,
++    exp.GT,
++    exp.GTE,
++    exp.LT,
++    exp.LTE,
++)
++
++
++def _is_null_supplied(source: exp.Expr) -> bool:
++    """
++    Return True if `source` is filled with NULLs for unmatched rows by an outer join of the
++    query it is used in. This is the case when it is the joined source of a LEFT or FULL join,
++    or when a RIGHT or FULL join comes after it in the same FROM clause or parenthesized join.
++    """
++    if source.args.get("joins") and any(
++        j.side in _RIGHT_SIDES for j in source.args["joins"]
++    ):
++        # `source` is the base of a parenthesized join whose later joins null-supply it
++        return True
++
++    child = source
++    while True:
++        parent = child.parent
++        if isinstance(parent, exp.Join) and parent.this is child:
++            container = parent.parent
++            joins = container.args.get("joins") or []
++            index = next(i for i, j in enumerate(joins) if j is parent)
++            if parent.side in _NULL_SUPPLYING_SIDES or any(
++                j.side in _RIGHT_SIDES for j in joins[index + 1 :]
++            ):
++                return True
++            if not isinstance(container, exp.Table):
++                # The container is the Select itself, so there are no enclosing joins to check
++                return False
++            child = container
++        elif isinstance(parent, exp.From):
++            container = parent.parent
++            return any(j.side in _RIGHT_SIDES for j in container.args.get("joins") or [])
++        elif isinstance(parent, exp.Subquery) and not parent.alias:
++            # Parentheses around a parenthesized join
++            child = parent
++        else:
++            return False
++
++
++def _is_null_propagating(expression: exp.Expr, inner_scope: Scope) -> bool:
++    """
++    Return True if `expression` is provably NULL whenever one of its inputs is NULL.
++    Anything not known to propagate NULLs is treated as possibly non-NULL.
++    """
++    expression = expression.unalias()
++    while isinstance(expression, exp.Paren):
++        expression = expression.this
++
++    if isinstance(expression, exp.Null):
++        return True
++
++    if isinstance(expression, exp.Column):
++        # Only columns of the subquery's own sources, e.g. y.c or t.s.a where t is a source
++        parts = expression.parts
++        return len(parts) > 1 and parts[0].name in inner_scope.sources
++
++    if isinstance(expression, (exp.Cast, exp.Neg, exp.Not, exp.BitwiseNot, exp.Dot)):
++        return _is_null_propagating(expression.this, inner_scope)
++
++    if isinstance(expression, _NULL_PROPAGATING_BINARIES):
++        return _is_null_propagating(expression.left, inner_scope) or _is_null_propagating(
++            expression.right, inner_scope
++        )
++
++    return False
++
++
++def _null_supplied_blocks_merge(
++    outer_scope: Scope,
++    inner_scope: Scope,
++    inner_name: str,
++    projections: dict[str, exp.Expr],
++    source: exp.Expr,
++) -> bool:
++    """
++    Merging a subquery that is null-supplied by an outer join is only safe if every projection
++    the outer query references is NULL whenever its inputs are NULL. Otherwise the merged
++    projection would produce a non-NULL value for rows the outer join fills with NULLs.
++    """
++    if not _is_null_supplied(source):
++        return False
++
++    referenced = {c.name for c in outer_scope.columns if c.table == inner_name}
++    return any(
++        not _is_null_propagating(projections[name], inner_scope)
++        for name in referenced
++        if name in projections
+     )
+ 
+ 

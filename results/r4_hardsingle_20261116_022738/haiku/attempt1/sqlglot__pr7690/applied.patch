@@ -1,0 +1,141 @@
+diff --git a/sqlglot/expressions/ddl.py b/sqlglot/expressions/ddl.py
+index 829c917..83313f7 100644
+--- a/sqlglot/expressions/ddl.py
++++ b/sqlglot/expressions/ddl.py
+@@ -226,6 +226,18 @@ class UserDefinedFunction(Expression):
+     arg_types = {"this": True, "expressions": False, "wrapped": False}
+ 
+ 
++class MacroOverload(Expression):
++    """A single definition of an overloaded macro, e.g. `(a, b) AS a + b` or `(a) AS TABLE (SELECT a)`."""
++
++    arg_types = {"expressions": False, "expression": True, "is_table": False}
++
++
++class MacroOverloads(Expression):
++    """The comma-separated list of definitions of an overloaded macro (DuckDB)."""
++
++    arg_types = {"expressions": True}
++
++
+ class CharacterSet(Expression):
+     arg_types = {"this": True, "default": False}
+ 
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 49a4d48..4b40af7 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1488,6 +1488,25 @@ class DuckDBGenerator(generator.Generator):
+     SUPPORTS_LIKE_QUANTIFIERS = False
+     SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True
+ 
++    def create_sql(self, expression: exp.Create) -> str:
++        overloads = expression.expression
++        if not isinstance(overloads, exp.MacroOverloads):
++            return super().create_sql(expression)
++
++        replace = " OR REPLACE" if expression.args.get("replace") else ""
++        exists = " IF NOT EXISTS" if expression.args.get("exists") else ""
++        this = self.sql(expression, "this")
++        definitions = self.sql(overloads)
++        return f"CREATE{replace} MACRO{exists} {this} {definitions}"
++
++    def macrooverloads_sql(self, expression: exp.MacroOverloads) -> str:
++        return ", ".join(self.sql(overload) for overload in expression.expressions)
++
++    def macrooverload_sql(self, expression: exp.MacroOverload) -> str:
++        params = self.expressions(expression, flat=True)
++        table = " TABLE" if expression.args.get("is_table") else ""
++        return f"({params}) AS{table} {self.sql(expression, 'expression')}"
++
+     TRANSFORMS = {
+         **generator.Generator.TRANSFORMS,
+         exp.AnyValue: _anyvalue_sql,
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 40d144d..3d5f656 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -234,6 +234,71 @@ class DuckDBParser(parser.Parser):
+     SHOW_TRIE = new_trie(key.split(" ") for key in SHOW_PARSERS)
+     SET_TRIE = new_trie(key.split(" ") for key in SET_PARSERS)
+ 
++    def _parse_create(self) -> exp.Create | exp.Command:
++        index = self._index
++        replace = self._match_pair(TokenType.OR, TokenType.REPLACE)
++
++        if not self._match_text_seq("MACRO"):
++            self._retreat(index)
++            return super()._parse_create()
++
++        exists = self._parse_exists(not_=True)
++        this = self._parse_table_parts(schema=True)
++        overloads = self._parse_macro_overloads()
++
++        # Single definitions are handled by the generic CREATE FUNCTION / MACRO logic
++        if not overloads or len(overloads) < 2:
++            self._retreat(index)
++            return super()._parse_create()
++
++        return self.expression(
++            exp.Create(
++                this=exp.UserDefinedFunction(this=this),
++                kind="MACRO",
++                replace=replace,
++                exists=exists,
++                expression=exp.MacroOverloads(expressions=overloads),
++            )
++        )
++
++    def _parse_macro_overloads(self) -> list[exp.MacroOverload] | None:
++        """
++        Parses the comma-separated definitions of a macro, e.g.
++        `(a, b) AS a + b, (a) AS TABLE (SELECT a)`. Returns None if the input doesn't have that shape.
++        """
++        overloads = []
++
++        while True:
++            if not self._match(TokenType.L_PAREN):
++                return None
++
++            params = self._parse_csv(self._parse_function_parameter)
++            if not self._match(TokenType.R_PAREN) or not self._match(TokenType.ALIAS):
++                return None
++
++            # Bodies are parsed with expression-level parsers so that the separating comma
++            # isn't mistaken for an implicit join or a select list item
++            is_table = bool(self._match(TokenType.TABLE))
++            if is_table:
++                if not self._match(TokenType.L_PAREN, advance=False):
++                    return None
++                query = self._parse_wrapped(self._parse_statement)
++                body: exp.Expr | None = exp.Subquery(this=query) if query else None
++            else:
++                body = self._parse_assignment()
++
++            if not body:
++                return None
++
++            overloads.append(
++                self.expression(
++                    exp.MacroOverload(expressions=params, expression=body, is_table=is_table)
++                )
++            )
++
++            if not self._match(TokenType.COMMA):
++                return overloads
++
+     def _parse_function_properties(self) -> exp.Properties | None:
+         if self._match(TokenType.TABLE):
+             return exp.Properties(
+@@ -244,6 +309,11 @@ class DuckDBParser(parser.Parser):
+                     ),
+                 ]
+             )
++
++        # The macro body right after AS must not be consumed as a property, e.g. `AS a = 1`
++        if self._prev.token_type == TokenType.ALIAS:
++            return None
++
+         return super()._parse_function_properties()
+ 
+     def _parse_lambda(self, alias: bool = False) -> exp.Expr | None:

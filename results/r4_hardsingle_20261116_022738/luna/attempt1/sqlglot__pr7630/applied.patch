@@ -1,0 +1,302 @@
+diff --git a/sqlglot/expressions/datatypes.py b/sqlglot/expressions/datatypes.py
+index afe468e..aeb5ec6 100644
+--- a/sqlglot/expressions/datatypes.py
++++ b/sqlglot/expressions/datatypes.py
+@@ -178,6 +178,7 @@ class DataType(Expression):
+         "values": False,
+         "kind": False,
+         "nullable": False,
++        "collate": False,
+     }
+ 
+     Type: t.ClassVar[Type[DType]] = DType
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index bd0ec28..f9b69a2 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1738,7 +1738,9 @@ class Generator:
+         ):
+             type_sql = f"{type_sql} WITH TIME ZONE"
+ 
+-        return type_sql
++        collate = self.sql(expression, "collate")
++        collate = f" COLLATE {collate}" if collate else ""
++        return f"{type_sql}{collate}"
+ 
+     def directory_sql(self, expression: exp.Directory) -> str:
+         local = "LOCAL " if expression.args.get("local") else ""
+diff --git a/sqlglot/generators/hive.py b/sqlglot/generators/hive.py
+index 688f53c..b8453a7 100644
+--- a/sqlglot/generators/hive.py
++++ b/sqlglot/generators/hive.py
+@@ -433,7 +433,9 @@ class HiveGenerator(generator.Generator):
+         if expression.this in self.PARAMETERIZABLE_TEXT_TYPES and (
+             not expression.expressions or expression.expressions[0].name == "MAX"
+         ):
+-            expression = exp.DType.TEXT.into_expr()
++            expression = expression.copy()
++            expression.set("this", exp.DType.TEXT)
++            expression.set("expressions", None)
+         elif expression.is_type(exp.DType.TEXT) and expression.expressions:
+             expression.set("this", exp.DType.VARCHAR)
+         elif expression.this in exp.DataType.TEMPORAL_TYPES:
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 1e96f92..85c05d7 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6134,7 +6134,11 @@ class Parser:
+         return exp.DataType.from_str(type_name, dialect=self.dialect, udt=True)
+ 
+     def _parse_types(
+-        self, check_func: bool = False, schema: bool = False, allow_identifiers: bool = True
++        self,
++        check_func: bool = False,
++        schema: bool = False,
++        allow_identifiers: bool = True,
++        allow_collate: bool = False,
+     ) -> exp.Expr | None:
+         index = self._index
+         this: exp.Expr | None = None
+@@ -6172,14 +6176,20 @@ class Parser:
+         # https://materialize.com/docs/sql/types/map/
+         if type_token == TokenType.MAP and self._match(TokenType.L_BRACKET):
+             key_type = self._parse_types(
+-                check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++                check_func=check_func,
++                schema=schema,
++                allow_identifiers=allow_identifiers,
++                allow_collate=True,
+             )
+             if not self._match(TokenType.FARROW):
+                 self._retreat(index)
+                 return None
+ 
+             value_type = self._parse_types(
+-                check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++                check_func=check_func,
++                schema=schema,
++                allow_identifiers=allow_identifiers,
++                allow_collate=True,
+             )
+             if not self._match(TokenType.R_BRACKET):
+                 self._retreat(index)
+@@ -6199,11 +6209,18 @@ class Parser:
+ 
+         if self._match(TokenType.L_PAREN):
+             if is_struct:
+-                expressions = self._parse_csv(lambda: self._parse_struct_types(type_required=True))
++                expressions = self._parse_csv(
++                    lambda: self._parse_struct_types(
++                        type_required=True, allow_collate=True
++                    )
++                )
+             elif nested:
+                 expressions = self._parse_csv(
+                     lambda: self._parse_types(
+-                        check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++                        check_func=check_func,
++                        schema=schema,
++                        allow_identifiers=allow_identifiers,
++                        allow_collate=True,
+                     )
+                 )
+                 if type_token == TokenType.NULLABLE and len(expressions) == 1:
+@@ -6251,11 +6268,18 @@ class Parser:
+ 
+         if nested and self._match(TokenType.LT):
+             if is_struct:
+-                expressions = self._parse_csv(lambda: self._parse_struct_types(type_required=True))
++                expressions = self._parse_csv(
++                    lambda: self._parse_struct_types(
++                        type_required=True, allow_collate=True
++                    )
++                )
+             else:
+                 expressions = self._parse_csv(
+                     lambda: self._parse_types(
+-                        check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++                        check_func=check_func,
++                        schema=schema,
++                        allow_identifiers=allow_identifiers,
++                        allow_collate=True,
+                     )
+                 )
+ 
+@@ -6376,6 +6400,9 @@ class Parser:
+             if converter:
+                 this = converter(t.cast(exp.DataType, this))
+ 
++        if allow_collate and isinstance(this, exp.DataType) and self._match(TokenType.COLLATE):
++            this.set("collate", self._parse_term())
++
+         return this
+ 
+     def _parse_json_type_arg(self) -> exp.Expr | None:
+@@ -6407,7 +6434,9 @@ class Parser:
+     def _parse_vector_expressions(self, expressions: list[exp.Expr]) -> list[exp.Expr]:
+         return [exp.DataType.from_str(expressions[0].name, dialect=self.dialect), *expressions[1:]]
+ 
+-    def _parse_struct_types(self, type_required: bool = False) -> exp.Expr | None:
++    def _parse_struct_types(
++        self, type_required: bool = False, allow_collate: bool = False
++    ) -> exp.Expr | None:
+         index = self._index
+ 
+         if (
+@@ -6433,9 +6462,9 @@ class Parser:
+             and not self._match_set(self.TYPE_TOKENS, advance=False)
+         ):
+             self._retreat(index)
+-            return self._parse_types()
++            return self._parse_types(allow_collate=allow_collate)
+ 
+-        return self._parse_column_def(this)
++        return self._parse_column_def(this, allow_collate=allow_collate)
+ 
+     def _parse_at_time_zone(self, this: exp.Expr | None) -> exp.Expr | None:
+         if not self._match_text_seq("AT", "TIME", "ZONE"):
+@@ -7079,7 +7108,10 @@ class Parser:
+         return self._parse_column_def(self._parse_field(any_token=True))
+ 
+     def _parse_column_def(
+-        self, this: exp.Expr | None, computed_column: bool = True
++        self,
++        this: exp.Expr | None,
++        computed_column: bool = True,
++        allow_collate: bool = False,
+     ) -> exp.Expr | None:
+         # column defs are not really columns, they're identifiers
+         if isinstance(this, exp.Column):
+@@ -7088,7 +7120,7 @@ class Parser:
+         if not computed_column:
+             self._match(TokenType.ALIAS)
+ 
+-        kind = self._parse_types(schema=True)
++        kind = self._parse_types(schema=True, allow_collate=allow_collate)
+ 
+         if self._match_text_seq("FOR", "ORDINALITY"):
+             return self.expression(exp.ColumnDef(this=this, ordinality=True))
+@@ -7696,7 +7728,7 @@ class Parser:
+             self.raise_error("Expected AS after CAST")
+ 
+         fmt = None
+-        to = self._parse_types()
++        to = self._parse_types(allow_collate=True)
+ 
+         default = None
+         if self._match(TokenType.DEFAULT):
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index a65b16c..ece3e93 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -487,10 +487,17 @@ class ClickHouseParser(parser.Parser):
+         return self._parse_lambda()
+ 
+     def _parse_types(
+-        self, check_func: bool = False, schema: bool = False, allow_identifiers: bool = True
++        self,
++        check_func: bool = False,
++        schema: bool = False,
++        allow_identifiers: bool = True,
++        allow_collate: bool = False,
+     ) -> exp.Expr | None:
+         dtype = super()._parse_types(
+-            check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++            check_func=check_func,
++            schema=schema,
++            allow_identifiers=allow_identifiers,
++            allow_collate=allow_collate,
+         )
+         if isinstance(dtype, exp.DataType) and dtype.args.get("nullable") is not True:
+             # Mark every type as non-nullable which is ClickHouse's default, unless it's
+@@ -758,12 +765,17 @@ class ClickHouseParser(parser.Parser):
+         return super()._parse_wrapped_id_vars(optional=True)
+ 
+     def _parse_column_def(
+-        self, this: exp.Expr | None, computed_column: bool = True
++        self,
++        this: exp.Expr | None,
++        computed_column: bool = True,
++        allow_collate: bool = False,
+     ) -> exp.Expr | None:
+         if self._match(TokenType.DOT):
+             return exp.Dot(this=this, expression=self._parse_id_var())
+ 
+-        return super()._parse_column_def(this, computed_column=computed_column)
++        return super()._parse_column_def(
++            this, computed_column=computed_column, allow_collate=allow_collate
++        )
+ 
+     def _parse_primary_key(
+         self,
+diff --git a/sqlglot/parsers/hive.py b/sqlglot/parsers/hive.py
+index 59a1bb5..4b5104b 100644
+--- a/sqlglot/parsers/hive.py
++++ b/sqlglot/parsers/hive.py
+@@ -49,6 +49,13 @@ def _build_date_add(args: list) -> exp.TsOrDsAdd:
+     )
+ 
+ 
++def _char_varchar_to_text(expression: exp.DataType) -> exp.DataType:
++    replacement = expression.copy()
++    replacement.set("this", exp.DType.TEXT)
++    replacement.set("expressions", None)
++    return replacement
++
++
+ class HiveParser(parser.Parser):
+     LOG_DEFAULTS_TO_LN = True
+     STRICT_CAST = False
+@@ -192,7 +199,11 @@ class HiveParser(parser.Parser):
+         return func.from_arg_list(args)
+ 
+     def _parse_types(
+-        self, check_func: bool = False, schema: bool = False, allow_identifiers: bool = True
++        self,
++        check_func: bool = False,
++        schema: bool = False,
++        allow_identifiers: bool = True,
++        allow_collate: bool = False,
+     ) -> exp.Expr | None:
+         """
+         Spark (and most likely Hive) treats casts to CHAR(length) and VARCHAR(length) as casts to
+@@ -213,13 +224,16 @@ class HiveParser(parser.Parser):
+         Reference: https://spark.apache.org/docs/latest/sql-ref-datatypes.html
+         """
+         this = super()._parse_types(
+-            check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++            check_func=check_func,
++            schema=schema,
++            allow_identifiers=allow_identifiers,
++            allow_collate=allow_collate,
+         )
+ 
+         if this and not schema:
+             return this.transform(
+                 lambda node: (
+-                    node.replace(exp.DType.TEXT.into_expr())
++                    node.replace(_char_varchar_to_text(node))
+                     if isinstance(node, exp.DataType) and node.is_type("char", "varchar")
+                     else node
+                 ),
+diff --git a/sqlglot/parsers/tsql.py b/sqlglot/parsers/tsql.py
+index 1fb6146..78addbc 100644
+--- a/sqlglot/parsers/tsql.py
++++ b/sqlglot/parsers/tsql.py
+@@ -598,9 +598,14 @@ class TSQLParser(parser.Parser):
+         return convert
+ 
+     def _parse_column_def(
+-        self, this: exp.Expr | None, computed_column: bool = True
++        self,
++        this: exp.Expr | None,
++        computed_column: bool = True,
++        allow_collate: bool = False,
+     ) -> exp.Expr | None:
+-        this = super()._parse_column_def(this=this, computed_column=computed_column)
++        this = super()._parse_column_def(
++            this=this, computed_column=computed_column, allow_collate=allow_collate
++        )
+         if not this:
+             return None
+         if self._match(TokenType.EQ):

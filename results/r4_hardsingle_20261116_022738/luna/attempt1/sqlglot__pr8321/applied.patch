@@ -1,0 +1,72 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index f5db5a9..a42cd71 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -493,8 +493,26 @@ class PythonExecutor:
+         projection_columns = [p.alias_or_name for p in step.projections]
+         all_columns = list(context.columns) + projection_columns
+         sink = self.table(all_columns)
++        seen = set()
++        unhashable = []
++        projection_start = len(context.columns)
++        projection_end = projection_start + len(projection_columns)
++
+         for reader, ctx in context:
+-            sink.append(reader.row + ctx.eval_tuple(projections))
++            row = reader.row + ctx.eval_tuple(projections)
++            if step.distinct:
++                projected_row = row[projection_start:projection_end]
++                try:
++                    duplicate = projected_row in seen
++                    if not duplicate:
++                        seen.add(projected_row)
++                except TypeError:
++                    duplicate = projected_row in unhashable
++                    if not duplicate:
++                        unhashable.append(projected_row)
++                if duplicate:
++                    continue
++            sink.append(row)
+ 
+         sort_ctx = self.context(
+             {
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 777986a..5d35d2b 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -226,15 +226,18 @@ class Step:
+         step.projections = projections
+ 
+         if isinstance(expression, exp.Select) and expression.args.get("distinct"):
+-            distinct = Aggregate()
+-            distinct.source = step.name
+-            distinct.name = step.name
+-            distinct.group = {
+-                e.alias_or_name: exp.column(col=e.alias_or_name, table=step.name)
+-                for e in projections or expression.expressions
+-            }
+-            distinct.add_dependency(step)
+-            step = distinct
++            if isinstance(step, Sort):
++                step.distinct = True
++            else:
++                distinct = Aggregate()
++                distinct.source = step.name
++                distinct.name = step.name
++                distinct.group = {
++                    e.alias_or_name: exp.column(col=e.alias_or_name, table=step.name)
++                    for e in projections or expression.expressions
++                }
++                distinct.add_dependency(step)
++                step = distinct
+ 
+         limit: exp.Limit | None = expression.args.get("limit")
+ 
+@@ -408,6 +411,7 @@ class Sort(Step):
+     def __init__(self) -> None:
+         super().__init__()
+         self.key: list[exp.Expr] | None = None
++        self.distinct = False
+ 
+     def _to_s(self, indent: str) -> list[str]:
+         lines = [f"{indent}Key:"]

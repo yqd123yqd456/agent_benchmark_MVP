@@ -1,0 +1,64 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index f5db5a9..cf73086 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -496,10 +496,30 @@ class PythonExecutor:
+         for reader, ctx in context:
+             sink.append(reader.row + ctx.eval_tuple(projections))
+ 
++        if step.distinct:
++            # keep the first input row for each distinct output row, in input order
++            start = len(context.columns) if projection_columns else 0
++            seen = set()
++            rows = []
++            for row in sink.rows:
++                key = row[start : len(all_columns)] if projection_columns else row
++                if key not in seen:
++                    seen.add(key)
++                    rows.append(row)
++            sink.rows = rows
++
++        # Joined tables only see their own input columns, so that e.g. `ORDER BY y.a` is not
++        # resolved to a projection or to a column of another table that shares its name
++        sort_tables = {}
++        for name, table in context.tables.items():
++            sort_table = Table(sink.columns, column_range=table.column_range)
++            sort_table.rows = sink.rows
++            sort_tables[name] = sort_table
++
+         sort_ctx = self.context(
+             {
+                 None: sink,
+-                **{table: sink for table in context.tables},
++                **sort_tables,
+             }
+         )
+         sort_ctx.sort(self.generate_tuple(step.key))
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 777986a..e705c51 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -225,7 +225,14 @@ class Step:
+ 
+         step.projections = projections
+ 
+-        if isinstance(expression, exp.Select) and expression.args.get("distinct"):
++        distinct_expression = isinstance(expression, exp.Select) and expression.args.get(
++            "distinct"
++        )
++
++        if distinct_expression and isinstance(step, Sort):
++            # De-duplication must happen before sorting so that the ORDER BY is preserved
++            step.distinct = True
++        elif distinct_expression:
+             distinct = Aggregate()
+             distinct.source = step.name
+             distinct.name = step.name
+@@ -408,6 +415,7 @@ class Sort(Step):
+     def __init__(self) -> None:
+         super().__init__()
+         self.key: list[exp.Expr] | None = None
++        self.distinct: bool = False
+ 
+     def _to_s(self, indent: str) -> list[str]:
+         lines = [f"{indent}Key:"]

@@ -1,0 +1,136 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index a0d0841..35d2395 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -2002,11 +2002,13 @@ def encode_decode_sql(
+     return self.func(name, expression.this, expression.args.get("replace") if replace else None)
+ 
+ 
++@unsupported_args("count")
+ def min_or_least(self: Generator, expression: exp.Min) -> str:
+     name = "LEAST" if expression.expressions else "MIN"
+     return rename_func(name)(self, expression)
+ 
+ 
++@unsupported_args("count")
+ def max_or_greatest(self: Generator, expression: exp.Max) -> str:
+     name = "GREATEST" if expression.expressions else "MAX"
+     return rename_func(name)(self, expression)
+diff --git a/sqlglot/expressions/aggregate.py b/sqlglot/expressions/aggregate.py
+index 7dad9a4..6bf6369 100644
+--- a/sqlglot/expressions/aggregate.py
++++ b/sqlglot/expressions/aggregate.py
+@@ -180,7 +180,7 @@ class LogicalOr(Expression, AggFunc):
+ 
+ 
+ class Max(Expression, AggFunc):
+-    arg_types = {"this": True, "expressions": False}
++    arg_types = {"this": True, "expressions": False, "count": False}
+     is_var_len_args = True
+ 
+ 
+@@ -189,7 +189,7 @@ class Median(Expression, AggFunc):
+ 
+ 
+ class Min(Expression, AggFunc):
+-    arg_types = {"this": True, "expressions": False}
++    arg_types = {"this": True, "expressions": False, "count": False}
+     is_var_len_args = True
+ 
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 98ddfd3..b71ee6d 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -4920,6 +4920,14 @@ class Generator:
+ 
+         return self.function_fallback_sql(expression)
+ 
++    @unsupported_args("count")
++    def min_sql(self, expression: exp.Min) -> str:
++        return self.function_fallback_sql(expression)
++
++    @unsupported_args("count")
++    def max_sql(self, expression: exp.Max) -> str:
++        return self.function_fallback_sql(expression)
++
+     def function_fallback_sql(self, expression: exp.Func) -> str:
+         args = []
+ 
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 10628e8..fceb25a 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -2756,6 +2756,12 @@ class DuckDBGenerator(generator.Generator):
+ 
+         return self.func("range", rowcount)
+ 
++    def min_sql(self, expression: exp.Min) -> str:
++        return self.function_fallback_sql(expression)
++
++    def max_sql(self, expression: exp.Max) -> str:
++        return self.function_fallback_sql(expression)
++
+     def greatest_sql(self, expression: exp.Greatest) -> str:
+         return self._greatest_least_sql(expression)
+ 
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index f7ea401..14a43a3 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -43,6 +43,16 @@ def _list_sort_order_name(order: exp.Expr | None, default: str) -> str | None:
+     return order.name.upper() if order.is_string else None
+ 
+ 
++def _parse_top_n_min_max(self: DuckDBParser, func: type[exp.Min] | type[exp.Max]) -> exp.Expr:
++    # MIN(x, n) / MAX(x, n) return the n smallest / largest values of x as a list
++    node = self._parse_distinct_arg_function(func)
++    if len(node.expressions) == 1:
++        count = node.expressions[0]
++        node.set("expressions", None)
++        node.set("count", count)
++    return node
++
++
+ def _build_array_prepend(args: list) -> exp.Expr:
+     return exp.ArrayPrepend(this=seq_get(args, 1), expression=seq_get(args, 0))
+ 
+@@ -262,6 +272,8 @@ class DuckDBParser(parser.Parser):
+             ("GROUP_CONCAT", "LISTAGG", "STRINGAGG"), lambda self: self._parse_string_agg()
+         ),
+         "APPROX_QUANTILE": lambda self: self._parse_distinct_arg_function(exp.ApproxQuantile),
++        "MIN": lambda self: _parse_top_n_min_max(self, exp.Min),
++        "MAX": lambda self: _parse_top_n_min_max(self, exp.Max),
+         "QUANTILE": lambda self: self._parse_distinct_arg_function(exp.Quantile),
+         "QUANTILE_CONT": lambda self: self._parse_distinct_arg_function(exp.PercentileCont),
+         "QUANTILE_DISC": lambda self: self._parse_distinct_arg_function(exp.PercentileDisc),
+diff --git a/sqlglot/typing/__init__.py b/sqlglot/typing/__init__.py
+index 9ed6f87..7bc5335 100644
+--- a/sqlglot/typing/__init__.py
++++ b/sqlglot/typing/__init__.py
+@@ -30,6 +30,13 @@ def annotate_by_numeric_arg(self: TypeAnnotator, expression: exp.Expr) -> exp.Ex
+     return expression
+ 
+ 
++def _annotate_min_max(self: TypeAnnotator, expression: exp.Min | exp.Max) -> exp.Expr:
++    if expression.args.get("count"):
++        # Top-n form, e.g. DuckDB's MIN(x, n), returns a list of the n smallest / largest values
++        return self._annotate_by_args(expression, "this", array=True)
++    return self._annotate_by_args(expression, "this", "expressions")
++
++
+ def annotate_int_as_double(self: TypeAnnotator, expression: exp.Expr) -> exp.Expr:
+     """
+     Annotates math functions (e.g. FLOOR) that return DOUBLE for integers and strings, and the input
+@@ -329,6 +336,11 @@ EXPRESSION_METADATA: ExprMetadataType = {
+             exp.Coalesce,
+             exp.Greatest,
+             exp.Least,
++        }
++    },
++    **{
++        expr_type: {"annotator": lambda self, e: _annotate_min_max(self, e)}
++        for expr_type in {
+             exp.Max,
+             exp.Min,
+         }

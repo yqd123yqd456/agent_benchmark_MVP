@@ -1,0 +1,73 @@
+diff --git a/sqlglot/executor/env.py b/sqlglot/executor/env.py
+index 469d9fc..b89f57c 100644
+--- a/sqlglot/executor/env.py
++++ b/sqlglot/executor/env.py
+@@ -68,6 +68,24 @@ class reverse_key:
+         return other.obj < self.obj
+ 
+ 
++def distinct(*values):
++    """Return distinct aggregate inputs, excluding rows containing NULL."""
++    rows = zip(*values) if len(values) > 1 else ((value,) for value in values[0])
++    seen = set()
++    result = []
++
++    for row in rows:
++        if any(value is None for value in row):
++            continue
++
++        value = row[0] if len(row) == 1 else row
++        if value not in seen:
++            seen.add(value)
++            result.append(value)
++
++    return result
++
++
+ def filter_nulls(func, empty_null=True):
+     @wraps(func)
+     def _func(values):
+@@ -241,6 +259,7 @@ ENV = {
+     "ARRAYUNIQUEAGG": filter_nulls(lambda acc: list(set(acc))),
+     "AVG": filter_nulls(statistics.fmean if PYTHON_VERSION >= (3, 8) else statistics.mean),  # type: ignore
+     "COUNT": filter_nulls(lambda acc: sum(1 for _ in acc), False),
++    "DISTINCT": distinct,
+     "FIRST": lambda acc: next(iter(acc), None),
+     "MAX": filter_nulls(max),
+     "MIN": filter_nulls(min),
+diff --git a/sqlglot/generators/python.py b/sqlglot/generators/python.py
+index dd6ea1c..ef15431 100644
+--- a/sqlglot/generators/python.py
++++ b/sqlglot/generators/python.py
+@@ -105,7 +105,9 @@ class PythonGenerator(generator.Generator):
+         exp.Concat: lambda self, e: self.func(
+             "SAFECONCAT" if e.args.get("safe") else "CONCAT", *e.expressions
+         ),
+-        exp.Distinct: lambda self, e: f"set({self.sql(e, 'this')})",
++        exp.Distinct: lambda self, e: (
++            f"DISTINCT({', '.join(self.sql(x) for x in e.expressions)})"
++        ),
+         exp.Div: _div_sql,
+         exp.DPipe: _dpipe_sql,
+         exp.Extract: lambda self, e: f"EXTRACT('{e.name.lower()}', {self.sql(e, 'expression')})",
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 59919bc..1935e3d 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -138,6 +138,16 @@ class Step:
+ 
+             for agg in agg_funcs:
+                 for operand in agg.unnest_operands():
++                    if isinstance(operand, exp.Distinct):
++                        for expression in operand.expressions:
++                            if isinstance(expression, exp.Column):
++                                continue
++                            if expression not in operands:
++                                operands[expression] = next_operand_name()
++
++                            expression.replace(exp.column(operands[expression], quoted=True))
++                        continue
++
+                     if isinstance(operand, exp.Column):
+                         continue
+                     if operand not in operands:

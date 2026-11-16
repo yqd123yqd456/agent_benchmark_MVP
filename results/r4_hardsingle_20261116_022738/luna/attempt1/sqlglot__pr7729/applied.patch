@@ -1,0 +1,90 @@
+diff --git a/sqlglot/lineage.py b/sqlglot/lineage.py
+index 4b84f7b..d9eb9fb 100644
+--- a/sqlglot/lineage.py
++++ b/sqlglot/lineage.py
+@@ -373,6 +373,7 @@ def to_node(
+ 
+     pivots = scope.pivots
+     pivot = pivots[0] if len(pivots) == 1 and not pivots[0].unpivot else None
++    unpivot = pivots[0] if len(pivots) == 1 and pivots[0].unpivot else None
+     if pivot:
+         # For each aggregation function, the pivot creates a new column for each field in category
+         # combined with the aggfunc. So the columns parsed have this order: cat_a_value_sum, cat_a,
+@@ -395,8 +396,76 @@ def to_node(
+     for c in source_columns:
+         table = c.table
+         col_source: exp.Table | Scope | None = scope.sources.get(table)
++        if unpivot and unpivot.alias_or_name == table and isinstance(col_source, exp.Table):
++            unpivot_parent = unpivot.parent
++            if isinstance(unpivot_parent, exp.Table):
++                col_source = scope.cte_sources.get(unpivot_parent.name) or col_source
++
++        if unpivot and unpivot.alias_or_name == table:
++            unpivot_columns = [
++                identifier.name
++                for expression in unpivot.expressions
++                for identifier in (
++                    expression.expressions if isinstance(expression, exp.Tuple) else [expression]
++                )
++                if isinstance(identifier, exp.Identifier)
++            ] + [
++                field.this.name for field in unpivot.fields if isinstance(field.this, exp.Identifier)
++            ]
++            if c.name in unpivot_columns:
++                downstream_columns = [
++                    column
++                    for field in unpivot.fields
++                    for expression in field.expressions
++                    for column in expression.find_all(exp.Column)
++                ]
++            else:
++                unpivot_parent = unpivot.parent
++                downstream_columns = [
++                    exp.column(c.this, table=unpivot_parent.alias_or_name if unpivot_parent else "")
++                ]
+ 
+-        if isinstance(col_source, Scope):
++            for downstream_column in downstream_columns:
++                downstream_table = downstream_column.table
++                downstream_source = scope.sources.get(downstream_table)
++                if isinstance(downstream_source, exp.Table):
++                    unpivot_parent = unpivot.parent
++                    if isinstance(unpivot_parent, exp.Table):
++                        downstream_source = (
++                            scope.cte_sources.get(unpivot_parent.name) or downstream_source
++                        )
++                if isinstance(downstream_source, Scope):
++                    reference_node_name = None
++                    if downstream_source.scope_type == ScopeType.DERIVED_TABLE:
++                        reference_node_name = downstream_table
++                    elif downstream_source.scope_type == ScopeType.CTE:
++                        selected_node, _ = scope.selected_sources.get(downstream_table, (None, None))
++                        reference_node_name = selected_node.name if selected_node else None
++
++                    to_node(
++                        downstream_column.name,
++                        scope=downstream_source,
++                        scope_name=downstream_table,
++                        dialect=dialect,
++                        upstream=node,
++                        source_name=source_names.get(downstream_table) or source_name,
++                        reference_node_name=reference_node_name,
++                        trim_selects=trim_selects,
++                        _cache=_cache,
++                        _scope_meta=_scope_meta,
++                        on_node=on_node,
++                    )
++                else:
++                    col_expr = downstream_source or exp.Placeholder()
++                    unpivot_leaf = Node(
++                        name=downstream_column.sql(comments=False),
++                        source=col_expr,
++                        expression=col_expr,
++                    )
++                    node.downstream.append(unpivot_leaf)
++                    if on_node:
++                        on_node(unpivot_leaf)
++        elif isinstance(col_source, Scope):
+             reference_node_name = None
+             if col_source.scope_type == ScopeType.DERIVED_TABLE and table not in source_names:
+                 reference_node_name = table

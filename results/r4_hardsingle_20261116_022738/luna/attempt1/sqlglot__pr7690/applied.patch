@@ -1,0 +1,174 @@
+diff --git a/sqlglot/expressions/ddl.py b/sqlglot/expressions/ddl.py
+index 829c917..a29f0aa 100644
+--- a/sqlglot/expressions/ddl.py
++++ b/sqlglot/expressions/ddl.py
+@@ -226,6 +226,14 @@ class UserDefinedFunction(Expression):
+     arg_types = {"this": True, "expressions": False, "wrapped": False}
+ 
+ 
++class MacroOverload(Expression):
++    arg_types = {"expressions": False, "expression": True, "is_table": False}
++
++
++class MacroOverloads(Expression):
++    arg_types = {"expressions": True}
++
++
+ class CharacterSet(Expression):
+     arg_types = {"this": True, "default": False}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 54b50c7..58587b5 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1328,7 +1328,9 @@ class Generator:
+         if expression_sql:
+             expression_sql = f"{begin}{self.sep()}{expression_sql}"
+ 
+-            if self.CREATE_FUNCTION_RETURN_AS or not isinstance(expression.expression, exp.Return):
++            if isinstance(expression.expression, exp.MacroOverloads):
++                expression_sql = f" {expression_sql.lstrip()}"
++            elif self.CREATE_FUNCTION_RETURN_AS or not isinstance(expression.expression, exp.Return):
+                 postalias_props_sql = ""
+                 if properties_locs.get(exp.Properties.Location.POST_ALIAS):
+                     postalias_props_sql = self.properties(
+@@ -4582,6 +4584,18 @@ class Generator:
+     def token_sql(self, token_type: TokenType) -> str:
+         return self.TOKEN_MAPPING.get(token_type, token_type.name)
+ 
++    def macrooverloads_sql(self, expression: exp.MacroOverloads) -> str:
++        return ", ".join(self.sql(overload) for overload in expression.expressions)
++
++    def macrooverload_sql(self, expression: exp.MacroOverload) -> str:
++        body = self.sql(expression, "expression")
++        if isinstance(expression.parent, exp.Create):
++            return f"TABLE {body}"
++
++        parameters = self.expressions(expression, key="expressions", flat=True)
++        table = " TABLE" if expression.args.get("is_table") else ""
++        return f"({parameters}) AS{table} {body}"
++
+     def userdefinedfunction_sql(self, expression: exp.UserDefinedFunction) -> str:
+         this = self.sql(expression, "this")
+         expressions = self.no_identify(self.expressions, expression)
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 73e0520..0b94497 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2398,15 +2398,22 @@ class Parser:
+                 properties = temp_props
+ 
+         if create_token_type in (TokenType.FUNCTION, TokenType.PROCEDURE):
+-            this = self._parse_user_defined_function(kind=create_token_type)
++            macro = self._parse_create_function(create_token)
++            if macro:
++                this, expression = macro
++            else:
++                this = self._parse_user_defined_function(kind=create_token_type)
+ 
+             # exp.Properties.Location.POST_SCHEMA ("schema" here is the UDF's type signature)
+-            extend_props(self._parse_properties())
++            if not macro:
++                extend_props(self._parse_properties())
+ 
+-            expression = self._parse_heredoc() if self._match(TokenType.ALIAS) else None
+-            extend_props(self._parse_function_properties())
++            if not macro:
++                expression = self._parse_heredoc() if self._match(TokenType.ALIAS) else None
++            if not macro:
++                extend_props(self._parse_function_properties())
+ 
+-            if not expression:
++            if not macro and not expression:
+                 if self._match(TokenType.COMMAND):
+                     expression = self._parse_as_command(self._prev)
+                 else:
+@@ -7022,6 +7029,11 @@ class Parser:
+     def _parse_function_properties(self) -> exp.Properties | None:
+         return self._parse_properties()
+ 
++    def _parse_create_function(
++        self, create_token: Token
++    ) -> tuple[exp.Expr | None, exp.Expr | None] | None:
++        return None
++
+     def _parse_user_defined_function_expression(self) -> exp.Expr | None:
+         return self._parse_statement()
+ 
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 40d144d..1c70a67 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -390,6 +390,72 @@ class DuckDBParser(parser.Parser):
+             )
+         )
+ 
++    def _parse_create_function(
++        self, create_token: parser.Token
++    ) -> tuple[exp.Expr | None, exp.Expr | None] | None:
++        if create_token.text.upper() != "MACRO":
++            return None
++
++        name = self._parse_table_parts(schema=True)
++        overloads = []
++
++        while True:
++            if not self._match(TokenType.L_PAREN):
++                self.raise_error("Expected macro parameter list")
++            parameters = self._parse_csv(self._parse_function_parameter)
++            self._match_r_paren()
++            self._match(TokenType.ALIAS)  # AS
++
++            is_table = self._match(TokenType.TABLE)
++            if is_table and self._match(TokenType.L_PAREN, advance=False):
++                body = self.expression(
++                    exp.Subquery(this=self._parse_wrapped(self._parse_statement))
++                )
++            else:
++                body = self._parse_statement() if is_table else self._parse_expression()
++            if not body:
++                self.raise_error("Expected macro body")
++
++            overloads.append(
++                self.expression(
++                    exp.MacroOverload(
++                        expressions=parameters,
++                        expression=body,
++                        is_table=is_table,
++                    )
++                )
++            )
++
++            if not (
++                self._match(TokenType.COMMA, advance=False)
++                and self._next
++                and self._next.token_type == TokenType.L_PAREN
++            ):
++                break
++            self._advance()
++
++        if len(overloads) == 1:
++            overload = overloads[0]
++            return (
++                self.expression(
++                    exp.UserDefinedFunction(
++                        this=name,
++                        expressions=overload.expressions,
++                        wrapped=True,
++                    )
++                ),
++                self.expression(
++                    exp.MacroOverload(expression=overload.expression, is_table=True)
++                )
++                if overload.args.get("is_table")
++                else overload.expression,
++            )
++
++        return (
++            self.expression(exp.UserDefinedFunction(this=name)),
++            self.expression(exp.MacroOverloads(expressions=overloads)),
++        )
++
+     def _parse_primary(self) -> exp.Expr | None:
+         if self._match_pair(TokenType.HASH, TokenType.NUMBER):
+             return exp.PositionalColumn(this=exp.Literal.number(self._prev.text))

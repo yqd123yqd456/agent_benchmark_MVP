@@ -1,0 +1,143 @@
+diff --git a/sqlglot/optimizer/merge_subqueries.py b/sqlglot/optimizer/merge_subqueries.py
+index dbcb631..66d6949 100644
+--- a/sqlglot/optimizer/merge_subqueries.py
++++ b/sqlglot/optimizer/merge_subqueries.py
+@@ -217,6 +217,128 @@ def merge_derived_tables(
+     return expression
+ 
+ 
++def _null_supplied_sources(select: exp.Select) -> set[int]:
++    """Return relation nodes whose rows can be extended with NULLs by an outer join."""
++    null_supplied: set[int] = set()
++
++    def mark_relation(relation: exp.Expr | None, nullable: bool) -> None:
++        if relation is None:
++            return
++        if nullable:
++            null_supplied.add(id(relation))
++
++        # A parenthesized join is represented as a Subquery wrapping a Table with joins.
++        # Propagate null extension of the group to all of its constituent sources.
++        if isinstance(relation, exp.Subquery):
++            grouped = relation.this
++            if isinstance(grouped, exp.Table) and grouped.args.get("joins"):
++                mark_join_group(grouped, nullable)
++        elif isinstance(relation, exp.Table) and relation.args.get("joins"):
++            mark_join_group(relation, nullable)
++
++    def mark_join_group(group: exp.Table, nullable: bool) -> None:
++        joins = group.args.get("joins") or []
++        # A later RIGHT/FULL join null-extends the FROM source and every earlier join.
++        if nullable or any(join.side in ("RIGHT", "FULL") for join in joins):
++            null_supplied.add(id(group))
++        for index, join in enumerate(joins):
++            supplied = nullable or join.side in ("LEFT", "FULL") or any(
++                later.side in ("RIGHT", "FULL") for later in joins[index + 1 :]
++            )
++            mark_relation(join.this, supplied)
++
++    from_ = select.args.get("from_")
++    if not from_:
++        return null_supplied
++
++    joins = select.args.get("joins") or []
++    mark_relation(
++        from_.this,
++        any(join.side in ("RIGHT", "FULL") for join in joins),
++    )
++    for index, join in enumerate(joins):
++        supplied = join.side in ("LEFT", "FULL") or any(
++            later.side in ("RIGHT", "FULL") for later in joins[index + 1 :]
++        )
++        mark_relation(join.this, supplied)
++
++    return null_supplied
++
++
++_NULL_PROPAGATING_BINARY = (
++    exp.Add,
++    exp.Sub,
++    exp.Mul,
++    exp.Div,
++    exp.IntDiv,
++    exp.Mod,
++    exp.BitwiseAnd,
++    exp.BitwiseLeftShift,
++    exp.BitwiseOr,
++    exp.BitwiseRightShift,
++    exp.BitwiseXor,
++    exp.EQ,
++    exp.NEQ,
++    exp.GT,
++    exp.GTE,
++    exp.LT,
++    exp.LTE,
++    exp.Like,
++    exp.ILike,
++    exp.SimilarTo,
++    exp.Glob,
++)
++
++
++def _is_null_propagating(
++    expression: exp.Expr, source_names: set[str], external_column_ids: set[int]
++) -> bool:
++    """Conservatively determine whether an expression yields NULL for NULL inputs."""
++    expression = expression.unalias().unnest()
++
++    if isinstance(expression, exp.Null):
++        return True
++    if isinstance(expression, exp.Column):
++        return id(expression) not in external_column_ids and (
++            not expression.table or expression.table in source_names
++        )
++    if isinstance(expression, (exp.Cast, exp.Unary)):
++        return _is_null_propagating(expression.this, source_names, external_column_ids)
++    if isinstance(expression, exp.Dot):
++        return _is_null_propagating(expression.this, source_names, external_column_ids)
++    if isinstance(expression, _NULL_PROPAGATING_BINARY):
++        return _is_null_propagating(
++            expression.this, source_names, external_column_ids
++        ) or _is_null_propagating(expression.expression, source_names, external_column_ids)
++    return False
++
++
++def _null_supplied_projection_blocks_merge(
++    outer_scope: Scope,
++    inner_scope: Scope,
++    from_or_join: FromOrJoin,
++) -> bool:
++    """Keep a null-supplied relation isolated when a referenced output may not propagate NULL."""
++    if id(from_or_join.this) not in _null_supplied_sources(
++        t.cast(exp.Select, outer_scope.expression)
++    ):
++        return False
++
++    alias = from_or_join.alias_or_name
++    references = {column.name for column in outer_scope.columns if column.table == alias}
++    if not references:
++        return False
++
++    source_names = set(inner_scope.sources)
++    external_column_ids = {id(column) for column in inner_scope.external_columns}
++    for projection in inner_scope.expression.unnest().selects:
++        if projection.alias_or_name in references and not _is_null_propagating(
++            projection, source_names, external_column_ids
++        ):
++            return True
++    return False
++
++
+ def _mergeable(
+     outer_scope: Scope,
+     inner_scope: Scope,
+@@ -420,7 +542,8 @@ def _mergeable(
+             column_free_aliases.add(name)
+ 
+     return (
+-        not _constant_projection_empties_group_by_all(column_free_aliases)
++        not _null_supplied_projection_blocks_merge(outer_scope, inner_scope, from_or_join)
++        and not _constant_projection_empties_group_by_all(column_free_aliases)
+         and not _outer_select_joins_on_inner_select_join(projections)
+         and not _window_projection_blocks_merge(window_aliases)
+         and not _literal_group_unmergeable(number_literal_aliases)

@@ -1,0 +1,122 @@
+diff --git a/sqlglot/expressions/datatypes.py b/sqlglot/expressions/datatypes.py
+index afe468e..aeb5ec6 100644
+--- a/sqlglot/expressions/datatypes.py
++++ b/sqlglot/expressions/datatypes.py
+@@ -178,6 +178,7 @@ class DataType(Expression):
+         "values": False,
+         "kind": False,
+         "nullable": False,
++        "collate": False,
+     }
+ 
+     Type: t.ClassVar[Type[DType]] = DType
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index bd0ec28..e47b24b 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1738,6 +1738,10 @@ class Generator:
+         ):
+             type_sql = f"{type_sql} WITH TIME ZONE"
+ 
++        collate = self.sql(expression, "collate")
++        if collate:
++            type_sql = f"{type_sql} COLLATE {collate}"
++
+         return type_sql
+ 
+     def directory_sql(self, expression: exp.Directory) -> str:
+diff --git a/sqlglot/generators/hive.py b/sqlglot/generators/hive.py
+index 688f53c..9d0b9b4 100644
+--- a/sqlglot/generators/hive.py
++++ b/sqlglot/generators/hive.py
+@@ -430,6 +430,8 @@ class HiveGenerator(generator.Generator):
+         return self.sql(exp.cast(expression.this, exp.DType.BIGINT))
+ 
+     def datatype_sql(self, expression: exp.DataType) -> str:
++        collate = expression.args.get("collate")
++        original = expression
+         if expression.this in self.PARAMETERIZABLE_TEXT_TYPES and (
+             not expression.expressions or expression.expressions[0].name == "MAX"
+         ):
+@@ -444,6 +446,10 @@ class HiveGenerator(generator.Generator):
+                 size = int(size_expression.name)
+                 builder = exp.DType.FLOAT if size <= 32 else exp.DType.DOUBLE
+                 expression = builder.into_expr()
++
++        # The replacements above build new types, so keep the collation attached to them
++        if collate and expression is not original:
++            expression.set("collate", collate.copy())
+         return super().datatype_sql(expression)
+ 
+     def version_sql(self, expression: exp.Version) -> str:
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 1e96f92..17ebfdf 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6133,6 +6133,22 @@ class Parser:
+ 
+         return exp.DataType.from_str(type_name, dialect=self.dialect, udt=True)
+ 
++    def _parse_nested_type_element(
++        self, check_func: bool = False, schema: bool = False, allow_identifiers: bool = True
++    ) -> exp.Expr | None:
++        """Parses a type nested inside another type, e.g. the element of ARRAY<...>."""
++        return self._parse_type_collate(
++            self._parse_types(
++                check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++            )
++        )
++
++    def _parse_type_collate(self, dtype: exp.Expr | None) -> exp.Expr | None:
++        """Attaches an optional `COLLATE <name>` that follows a data type to the type itself."""
++        if isinstance(dtype, exp.DataType) and self._match(TokenType.COLLATE):
++            dtype.set("collate", self._parse_identifier() or self._parse_column())
++        return dtype
++
+     def _parse_types(
+         self, check_func: bool = False, schema: bool = False, allow_identifiers: bool = True
+     ) -> exp.Expr | None:
+@@ -6171,14 +6187,14 @@ class Parser:
+ 
+         # https://materialize.com/docs/sql/types/map/
+         if type_token == TokenType.MAP and self._match(TokenType.L_BRACKET):
+-            key_type = self._parse_types(
++            key_type = self._parse_nested_type_element(
+                 check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+             )
+             if not self._match(TokenType.FARROW):
+                 self._retreat(index)
+                 return None
+ 
+-            value_type = self._parse_types(
++            value_type = self._parse_nested_type_element(
+                 check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+             )
+             if not self._match(TokenType.R_BRACKET):
+@@ -6202,7 +6218,7 @@ class Parser:
+                 expressions = self._parse_csv(lambda: self._parse_struct_types(type_required=True))
+             elif nested:
+                 expressions = self._parse_csv(
+-                    lambda: self._parse_types(
++                    lambda: self._parse_nested_type_element(
+                         check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+                     )
+                 )
+@@ -6254,7 +6270,7 @@ class Parser:
+                 expressions = self._parse_csv(lambda: self._parse_struct_types(type_required=True))
+             else:
+                 expressions = self._parse_csv(
+-                    lambda: self._parse_types(
++                    lambda: self._parse_nested_type_element(
+                         check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+                     )
+                 )
+@@ -7696,7 +7712,7 @@ class Parser:
+             self.raise_error("Expected AS after CAST")
+ 
+         fmt = None
+-        to = self._parse_types()
++        to = self._parse_type_collate(self._parse_types())
+ 
+         default = None
+         if self._match(TokenType.DEFAULT):

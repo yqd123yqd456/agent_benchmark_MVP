@@ -1,0 +1,77 @@
+diff --git a/sqlglot/expressions/core.py b/sqlglot/expressions/core.py
+index c2cbee6..aef52d8 100644
+--- a/sqlglot/expressions/core.py
++++ b/sqlglot/expressions/core.py
+@@ -1812,6 +1812,11 @@ class DynamicIdentifier(Expression, Func):
+     pass
+ 
+ 
++class DynamicFunction(Expression, Func):
++    arg_types = {"this": True, "expressions": False}
++    is_var_len_args = True
++
++
+ class Opclass(Expression):
+     arg_types = {"this": True, "expression": True}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 023304e..5483714 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1964,6 +1964,10 @@ class Generator:
+         self.unsupported("IDENTIFIER() with non-literal arguments is not supported")
+         return self.func("IDENTIFIER", this)
+ 
++    def dynamicfunction_sql(self, expression: exp.DynamicFunction) -> str:
++        self.unsupported("Calling a dynamically resolved function is not supported")
++        return f"{self.sql(expression, 'this')}({self.expressions(expression)})"
++
+     def identifier_sql(self, expression: exp.Identifier) -> str:
+         text = expression.name
+         lower = text.lower()
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index 401188f..c664772 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -400,6 +400,9 @@ class SnowflakeGenerator(generator.Generator):
+ 
+     AFTER_HAVING_MODIFIER_TRANSFORMS = generator.AFTER_HAVING_MODIFIER_TRANSFORMS
+ 
++    def dynamicfunction_sql(self, expression: exp.DynamicFunction) -> str:
++        return f"{self.sql(expression, 'this')}({self.expressions(expression)})"
++
+     IS_BOOL_ALLOWED = False
+     DIRECTED_JOINS = True
+     SUPPORTS_UESCAPE = False
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index 99dbb27..4054fee 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -1156,6 +1156,27 @@ class SnowflakeParser(parser.Parser):
+ 
+         return table
+ 
++    def _parse_function(
++        self,
++        functions: dict[str, t.Callable] | None = None,
++        anonymous: bool = False,
++        optional_parens: bool = True,
++        any_token: bool = False,
++    ) -> exp.Expr | None:
++        function = super()._parse_function(
++            functions=functions,
++            anonymous=anonymous,
++            optional_parens=optional_parens,
++            any_token=any_token,
++        )
++
++        if isinstance(function, exp.DynamicIdentifier) and self._match(TokenType.L_PAREN):
++            expressions = self._parse_function_args()
++            self._match_r_paren()
++            return self.expression(exp.DynamicFunction(this=function, expressions=expressions))
++
++        return function
++
+     def _parse_id_var(
+         self,
+         any_token: bool = True,

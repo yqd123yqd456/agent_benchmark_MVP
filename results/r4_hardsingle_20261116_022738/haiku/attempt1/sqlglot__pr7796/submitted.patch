@@ -1,0 +1,89 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 023304e..f7558fb 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -306,6 +306,9 @@ class Generator:
+     # FIRST(x IGNORE NULLS) OVER vs FIRST (x) IGNORE NULLS OVER
+     IGNORE_NULLS_IN_FUNC = False
+ 
++    # Whether a function can be called by a name that is resolved at runtime, e.g. IDENTIFIER('f')(1)
++    DYNAMIC_FUNCTION_NAME_SUPPORTED = False
++
+     # Whether IGNORE NULLS is placed before ORDER BY in the agg.
+     # FIRST(x IGNORE NULLS ORDER BY y) vs FIRST(x ORDER BY y IGNORE NULLS)
+     IGNORE_NULLS_BEFORE_ORDER = True
+@@ -3938,6 +3941,14 @@ class Generator:
+         parent = expression.parent
+         is_qualified = isinstance(parent, exp.Dot) and expression is parent.expression
+ 
++        if isinstance(expression.this, exp.DynamicIdentifier):
++            if not self.DYNAMIC_FUNCTION_NAME_SUPPORTED:
++                self.unsupported(
++                    "Calling a function whose name is resolved at runtime is not supported"
++                )
++            # The name may contain a string literal, which must not be normalized
++            is_qualified = True
++
+         return self.func(
+             self.sql(expression, "this"), *expression.expressions, normalize=not is_qualified
+         )
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index 401188f..8167f0f 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -376,6 +376,7 @@ class SnowflakeGenerator(generator.Generator):
+     SELECT_KINDS: tuple[str, ...] = ()
+     PARAMETER_TOKEN = "$"
+     MATCHED_BY_SOURCE = False
++    DYNAMIC_FUNCTION_NAME_SUPPORTED = True
+     SINGLE_STRING_INTERVAL = True
+     JOIN_HINTS = False
+     TABLE_HINTS = False
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index 99dbb27..d49ecce 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -1156,6 +1156,43 @@ class SnowflakeParser(parser.Parser):
+ 
+         return table
+ 
++    def _parse_function_call(
++        self,
++        functions: dict[str, t.Callable] | None = None,
++        anonymous: bool = False,
++        optional_parens: bool = True,
++        any_token: bool = False,
++    ) -> exp.Expr | None:
++        # Calls whose function name is resolved at runtime, e.g. IDENTIFIER('my_func')(1, 2)
++        if (
++            self._curr
++            and self._curr.text.upper() == "IDENTIFIER"
++            and self._next
++            and self._next.token_type == TokenType.L_PAREN
++        ):
++            index = self._index
++            self._advance(2)
++            this = self._parse_string() or self._parse_id_var(any_token=True)
++            if this and self._match(TokenType.R_PAREN) and self._match(TokenType.L_PAREN):
++                args = self._parse_function_args(alias=False)
++                self._match_r_paren()
++                return self._parse_window(
++                    self.expression(
++                        exp.Anonymous(
++                            this=self.expression(exp.DynamicIdentifier(this=this)),
++                            expressions=args,
++                        )
++                    )
++                )
++            self._retreat(index)
++
++        return super()._parse_function_call(
++            functions=functions,
++            anonymous=anonymous,
++            optional_parens=optional_parens,
++            any_token=any_token,
++        )
++
+     def _parse_id_var(
+         self,
+         any_token: bool = True,

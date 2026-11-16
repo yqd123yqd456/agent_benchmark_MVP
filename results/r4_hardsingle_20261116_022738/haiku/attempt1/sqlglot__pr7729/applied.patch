@@ -1,0 +1,132 @@
+diff --git a/sqlglot/lineage.py b/sqlglot/lineage.py
+index 4b84f7b..dcca286 100644
+--- a/sqlglot/lineage.py
++++ b/sqlglot/lineage.py
+@@ -373,6 +373,33 @@ def to_node(
+ 
+     pivots = scope.pivots
+     pivot = pivots[0] if len(pivots) == 1 and not pivots[0].unpivot else None
++    unpivot = pivots[0] if len(pivots) == 1 and pivots[0].unpivot else None
++    unpivot_alias: str | None = None
++    unpivot_source: exp.Table | Scope | None = None
++    # An UNPIVOT derives both its value column(s) and its name column from every column listed in
++    # its IN clause, e.g. UNPIVOT (score FOR metric_name IN (jan, feb)) -> score, metric_name <- jan, feb
++    unpivot_columns: dict[str, list[exp.Column]] = {}
++    if unpivot:
++        # The columns of the unpivoted source are qualified with the UNPIVOT's own alias
++        unpivot_alias = unpivot.alias_or_name
++        unpivot_parent = unpivot.parent
++        if isinstance(unpivot_parent, exp.Table) and not unpivot_parent.db:
++            # A pivoted reference to a CTE is registered as a plain table source, so the CTE's
++            # own scope has to be looked up separately to continue the lineage into it
++            unpivot_source = scope.cte_sources.get(unpivot_parent.name) or scope.sources.get(
++                unpivot_parent.alias_or_name
++            )
++        else:
++            unpivot_source = scope.sources.get(unpivot_parent.alias_or_name)
++
++        unpivot_source_columns: list[exp.Column] = []
++        unpivot_names: list[str] = [e.name for e in unpivot.expressions]
++        for field in unpivot.args.get("fields") or []:
++            unpivot_source_columns.extend(field.find_all(exp.Column))
++            unpivot_names.append(field.this.name)
++        for name in unpivot_names:
++            unpivot_columns[name] = unpivot_source_columns
++
+     if pivot:
+         # For each aggregation function, the pivot creates a new column for each field in category
+         # combined with the aggfunc. So the columns parsed have this order: cat_a_value_sum, cat_a,
+@@ -392,10 +419,58 @@ def to_node(
+             for col_index in range(i, len(pivot_columns), pivot_aggs_count):
+                 pivot_column_mapping[pivot_columns[col_index].name] = agg_cols
+ 
++    def add_pivot_downstream(downstream_columns: list[exp.Column]) -> None:
++        for downstream_column in downstream_columns:
++            table = downstream_column.table
++            if unpivot and table == unpivot_alias:
++                col_source = unpivot_source
++            else:
++                col_source = scope.sources.get(table)
++            if isinstance(col_source, Scope):
++                reference_node_name = None
++                if col_source.scope_type == ScopeType.DERIVED_TABLE and table not in source_names:
++                    reference_node_name = table
++                elif col_source.scope_type == ScopeType.CTE:
++                    selected_node, _ = scope.selected_sources.get(table, (None, None))
++                    reference_node_name = selected_node.name if selected_node else None
++
++                to_node(
++                    downstream_column.name,
++                    scope=col_source,
++                    scope_name=table,
++                    dialect=dialect,
++                    upstream=node,
++                    source_name=source_names.get(table) or source_name,
++                    reference_node_name=reference_node_name,
++                    trim_selects=trim_selects,
++                    _cache=_cache,
++                    _scope_meta=_scope_meta,
++                    on_node=on_node,
++                )
++            else:
++                col_expr = col_source or exp.Placeholder()
++                pivot_leaf = Node(
++                    name=downstream_column.sql(comments=False),
++                    source=col_expr,
++                    expression=col_expr,
++                )
++                node.downstream.append(pivot_leaf)
++                if on_node:
++                    on_node(pivot_leaf)
++
+     for c in source_columns:
+         table = c.table
+         col_source: exp.Table | Scope | None = scope.sources.get(table)
+ 
++        if unpivot and table == unpivot_alias:
++            # Columns of an unpivoted source: value/name columns come from the IN clause, every
++            # other column passes through unchanged from the unpivoted source
++            if c.name in unpivot_columns:
++                add_pivot_downstream(unpivot_columns[c.name])
++            else:
++                add_pivot_downstream([exp.column(c.this, table=table)])
++            continue
++
+         if isinstance(col_source, Scope):
+             reference_node_name = None
+             if col_source.scope_type == ScopeType.DERIVED_TABLE and table not in source_names:
+@@ -432,33 +507,7 @@ def to_node(
+                     exp.column(c.this, table=pivot_parent.alias_or_name if pivot_parent else "")
+                 )
+ 
+-            for downstream_column in downstream_columns:
+-                table = downstream_column.table
+-                col_source = scope.sources.get(table)
+-                if isinstance(col_source, Scope):
+-                    to_node(
+-                        downstream_column.name,
+-                        scope=col_source,
+-                        scope_name=table,
+-                        dialect=dialect,
+-                        upstream=node,
+-                        source_name=source_names.get(table) or source_name,
+-                        reference_node_name=reference_node_name,
+-                        trim_selects=trim_selects,
+-                        _cache=_cache,
+-                        _scope_meta=_scope_meta,
+-                        on_node=on_node,
+-                    )
+-                else:
+-                    col_expr = col_source or exp.Placeholder()
+-                    pivot_leaf = Node(
+-                        name=downstream_column.sql(comments=False),
+-                        source=col_expr,
+-                        expression=col_expr,
+-                    )
+-                    node.downstream.append(pivot_leaf)
+-                    if on_node:
+-                        on_node(pivot_leaf)
++            add_pivot_downstream(downstream_columns)
+         else:
+             # The source is not a scope and the column is not in any pivot - we've reached the end
+             # of the line. At this point, if a source is not found it means this column's lineage
