@@ -1,0 +1,927 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.00252564,
+      "api_calls": 7
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.285,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP_clean50a_run/runs/c50a_run1_20261116_050152/haiku/attempt1/sqlglot__pr7395/sqlglot__pr7395.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "anthropic/claude-haiku-5-5",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": "default_end",
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr7395",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/parser.py b/sqlglot/parser.py\nindex 3b1fd7e..e3473ea 100644\n--- a/sqlglot/parser.py\n+++ b/sqlglot/parser.py\n@@ -7587,7 +7587,10 @@ class Parser:\n             self._match_text_seq(\"ON\", \"CONVERSION\", \"ERROR\")\n \n         if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n+            wrapped = self._match(TokenType.L_PAREN)\n             fmt_string = self._parse_string()\n+            if wrapped:\n+                self._match_r_paren()\n             fmt = self._parse_at_time_zone(fmt_string)\n \n             if not to:\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 14.040262235001137,
+      "tool_seconds": 8.1260648780044,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nBigQuery: CAST ... FORMAT fails to parse when the format string is wrapped in parentheses\n\nBigQuery accepts the format of a `CAST(... AS <type> FORMAT ...)` either bare or wrapped in parentheses: `FORMAT 'YYYY'` and `FORMAT ('YYYY')` are both valid. sqlglot only parses the bare form; the parenthesized one fails:\n\n```python\nimport sqlglot\nsqlglot.parse_one(\"SELECT CAST(date AS STRING FORMAT ('YYYY'))\", dialect=\"bigquery\")\n# ParseError: Required keyword: 'expressions' missing for <class 'sqlglot.expressions.core.Aliases'>\n```\n\nExpected behaviour\n\nA parenthesized format string must be parsed exactly as if the parentheses were not there, so the generated SQL is identical to what the bare form produces today. In BigQuery output:\n\n- `SELECT CAST(date AS STRING FORMAT ('YYYY'))` -> `SELECT CAST(date AS STRING FORMAT 'YYYY')` (the parentheses are dropped).\n- An `AT TIME ZONE` clause after the closing parenthesis still works: `... FORMAT ('YYYY-MM-DD') AT TIME ZONE 'UTC')` -> `... FORMAT 'YYYY-MM-DD' AT TIME ZONE 'UTC')`.\n- Casts that BigQuery output already rewrites into a parse function keep doing so: `SELECT CAST(date AS TIMESTAMP FORMAT ('YYYY-MM-DD HH24:MI:SS'))` -> `SELECT PARSE_TIMESTAMP('%F %T', date)`, the same as without parentheses.\n\nThis holds wherever the cast appears (literal or column operand, inside queries with subqueries, etc.). The existing behaviour of the non-parenthesized form must not change.\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && grep -n \\\"FORMAT\\\" sqlglot/parser.py | head -50; grep -rn \\\"_parse_cast\\\" sqlglot/parser.py | head\"}",
+            "name": "bash"
+          },
+          "id": "toolu_017ViJe61JuUwqppELWM3opG",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nprint(sqlglot.parse_one(\\\\\\\"SELECT CAST(date AS STRING FORMAT 'YYYY')\\\\\\\", dialect='bigquery').sql('bigquery'))\\n\\\" ; grep -n \\\"FORMAT\\\" sqlglot/dialects/bigquery.py | head -30\"}",
+            "name": "bash"
+          },
+          "id": "toolu_014N2DNUJHAM2ev5cFNR3iFK",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -n \"FORMAT\" sqlglot/parser.py | head -50; grep -rn \"_parse_cast\" sqlglot/parser.py | head",
+            "tool_call_id": "toolu_017ViJe61JuUwqppELWM3opG"
+          },
+          {
+            "command": "cd /testbed && python -c \"\nimport sqlglot\nprint(sqlglot.parse_one(\\\"SELECT CAST(date AS STRING FORMAT 'YYYY')\\\", dialect='bigquery').sql('bigquery'))\n\" ; grep -n \"FORMAT\" sqlglot/dialects/bigquery.py | head -30",
+            "tool_call_id": "toolu_014N2DNUJHAM2ev5cFNR3iFK"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-53eb61d1-cc74-47e6-8f58-f9acddffb2d3",
+          "created": 1794805512,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && grep -n \\\"FORMAT\\\" sqlglot/parser.py | head -50; grep -rn \\\"_parse_cast\\\" sqlglot/parser.py | head\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_017ViJe61JuUwqppELWM3opG",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nprint(sqlglot.parse_one(\\\\\\\"SELECT CAST(date AS STRING FORMAT 'YYYY')\\\\\\\", dialect='bigquery').sql('bigquery'))\\n\\\" ; grep -n \\\"FORMAT\\\" sqlglot/dialects/bigquery.py | head -30\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_014N2DNUJHAM2ev5cFNR3iFK",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 260,
+            "prompt_tokens": 3102,
+            "total_tokens": 3362,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 260
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 3098,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": 4,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 3098,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 3098,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 3098,
+            "cache_read_input_tokens": 0,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00051765,
+        "timestamp": 1794805513.0013123
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n600:        TokenType.FILE_FORMAT,\n681:        TokenType.FORMAT,\n815:        TokenType.FORMAT,\n1246:        \"FORMAT\": lambda self: self._parse_property_assignment(exp.FileFormatProperty),\n1287:        \"ROW_FORMAT\": lambda self: self._parse_property_assignment(exp.RowFormatProperty),\n1351:        \"FORMAT\": lambda self: self.expression(\n1677:        \"FILE_FORMAT\",\n1679:        \"FORMAT_OPTIONS\",\n1692:    DESCRIBE_STYLES: t.ClassVar = {\"ANALYZE\", \"EXTENDED\", \"FORMATTED\", \"HISTORY\"}\n2745:        input_format = self._parse_string() if self._match_text_seq(\"INPUTFORMAT\") else None\n2746:        output_format = self._parse_string() if self._match_text_seq(\"OUTPUTFORMAT\") else None\n3311:        format = self._parse_property() if self._match(TokenType.FORMAT, advance=False) else None\n3490:        if not self._match(TokenType.FORMAT):\n3508:        if match_row and not self._match_pair(TokenType.ROW, TokenType.FORMAT):\n3554:                    input_format=self._match_text_seq(\"INPUTFORMAT\") and self._parse_string(),\n4842:        if not self._match_text_seq(\"CHANGES\", \"(\", \"INFORMATION\", \"=>\"):\n4890:            # ClickHouse's `FORMAT Values` is equivalent to `VALUES`\n4891:            self._match_text_seq(\"VALUES\") or self._match_text_seq(\"FORMAT\", \"VALUES\")\n7589:        if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n7602:                                self.dialect.FORMAT_MAPPING or self.dialect.TIME_MAPPING,\n7603:                                self.dialect.FORMAT_TRIE or self.dialect.TIME_TRIE,\n7777:        if not this or not self._match_text_seq(\"FORMAT\", \"JSON\"):\n8616:        elif self._match_text_seq(\"FILE\", \"FORMAT\") or self._match_text_seq(\"FILEFORMAT\"):\n8618:        elif self._match_text_seq(\"STAGE_FILE_FORMAT\"):\n9251:            if self._match_text_seq(\"FORMAT_NAME\", \"=\"):\n9252:                # The FORMAT_NAME can be set to an identifier for Snowflake and T-SQL\n9282:                # Snowflake FILE_FORMAT case, Databricks COPY & FORMAT options\n9284:            elif prev == \"FILE_FORMAT\":\n9288:                prev == \"FORMAT\"\n9292:                param.set(\"this\", exp.var(f\"FORMAT AS {self._prev.text.upper()}\"))\n9516:        # for FILE_FORMAT = <format_name>\n9519:                this=exp.var(\"FORMAT_NAME\"), value=self._parse_string() or self._parse_table_parts()\n1471:        \"CAST\": lambda self: self._parse_cast(self.STRICT_CAST),\n1489:        \"SAFE_CAST\": lambda self: self._parse_cast(False, safe=True),\n1493:        \"TRY_CAST\": lambda self: self._parse_cast(False, safe=True),\n7572:    def _parse_cast(self, strict: bool, safe: t.Optional[bool] = None) -> exp.Expr:\n</output>",
+      "extra": {
+        "raw_output": "600:        TokenType.FILE_FORMAT,\n681:        TokenType.FORMAT,\n815:        TokenType.FORMAT,\n1246:        \"FORMAT\": lambda self: self._parse_property_assignment(exp.FileFormatProperty),\n1287:        \"ROW_FORMAT\": lambda self: self._parse_property_assignment(exp.RowFormatProperty),\n1351:        \"FORMAT\": lambda self: self.expression(\n1677:        \"FILE_FORMAT\",\n1679:        \"FORMAT_OPTIONS\",\n1692:    DESCRIBE_STYLES: t.ClassVar = {\"ANALYZE\", \"EXTENDED\", \"FORMATTED\", \"HISTORY\"}\n2745:        input_format = self._parse_string() if self._match_text_seq(\"INPUTFORMAT\") else None\n2746:        output_format = self._parse_string() if self._match_text_seq(\"OUTPUTFORMAT\") else None\n3311:        format = self._parse_property() if self._match(TokenType.FORMAT, advance=False) else None\n3490:        if not self._match(TokenType.FORMAT):\n3508:        if match_row and not self._match_pair(TokenType.ROW, TokenType.FORMAT):\n3554:                    input_format=self._match_text_seq(\"INPUTFORMAT\") and self._parse_string(),\n4842:        if not self._match_text_seq(\"CHANGES\", \"(\", \"INFORMATION\", \"=>\"):\n4890:            # ClickHouse's `FORMAT Values` is equivalent to `VALUES`\n4891:            self._match_text_seq(\"VALUES\") or self._match_text_seq(\"FORMAT\", \"VALUES\")\n7589:        if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n7602:                                self.dialect.FORMAT_MAPPING or self.dialect.TIME_MAPPING,\n7603:                                self.dialect.FORMAT_TRIE or self.dialect.TIME_TRIE,\n7777:        if not this or not self._match_text_seq(\"FORMAT\", \"JSON\"):\n8616:        elif self._match_text_seq(\"FILE\", \"FORMAT\") or self._match_text_seq(\"FILEFORMAT\"):\n8618:        elif self._match_text_seq(\"STAGE_FILE_FORMAT\"):\n9251:            if self._match_text_seq(\"FORMAT_NAME\", \"=\"):\n9252:                # The FORMAT_NAME can be set to an identifier for Snowflake and T-SQL\n9282:                # Snowflake FILE_FORMAT case, Databricks COPY & FORMAT options\n9284:            elif prev == \"FILE_FORMAT\":\n9288:                prev == \"FORMAT\"\n9292:                param.set(\"this\", exp.var(f\"FORMAT AS {self._prev.text.upper()}\"))\n9516:        # for FILE_FORMAT = <format_name>\n9519:                this=exp.var(\"FORMAT_NAME\"), value=self._parse_string() or self._parse_table_parts()\n1471:        \"CAST\": lambda self: self._parse_cast(self.STRICT_CAST),\n1489:        \"SAFE_CAST\": lambda self: self._parse_cast(False, safe=True),\n1493:        \"TRY_CAST\": lambda self: self._parse_cast(False, safe=True),\n7572:    def _parse_cast(self, strict: bool, safe: t.Optional[bool] = None) -> exp.Expr:\n",
+        "returncode": 0,
+        "timestamp": 1794805514.38816,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_017ViJe61JuUwqppELWM3opG",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(date AS STRING FORMAT 'YYYY')\n73:    FORMAT_MAPPING = {\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(date AS STRING FORMAT 'YYYY')\n73:    FORMAT_MAPPING = {\n",
+        "returncode": 0,
+        "timestamp": 1794805514.3924923,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_014N2DNUJHAM2ev5cFNR3iFK",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && sed -n 7572,7640p sqlglot/parser.py\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01NGZinLcNFfGNSCQKgonx3m",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n 7572,7640p sqlglot/parser.py",
+            "tool_call_id": "toolu_01NGZinLcNFfGNSCQKgonx3m"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-5bb39620-fd85-4707-b7dc-d00c2811fce3",
+          "created": 1794805515,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && sed -n 7572,7640p sqlglot/parser.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01NGZinLcNFfGNSCQKgonx3m",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 73,
+            "prompt_tokens": 4710,
+            "total_tokens": 4783,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 73
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1610,
+              "cached_tokens": 3098,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1610,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 1610,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 1610,
+            "cache_read_input_tokens": 3098,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00026893,
+        "timestamp": 1794805515.2656868
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n    def _parse_cast(self, strict: bool, safe: t.Optional[bool] = None) -> exp.Expr:\n        this = self._parse_assignment()\n\n        if not self._match(TokenType.ALIAS):\n            if self._match(TokenType.COMMA):\n                return self.expression(exp.CastToStrType(this=this, to=self._parse_string()))\n\n            self.raise_error(\"Expected AS after CAST\")\n\n        fmt = None\n        to = self._parse_types()\n\n        default = None\n        if self._match(TokenType.DEFAULT):\n            default = self._parse_bitwise()\n            self._match_text_seq(\"ON\", \"CONVERSION\", \"ERROR\")\n\n        if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n            fmt_string = self._parse_string()\n            fmt = self._parse_at_time_zone(fmt_string)\n\n            if not to:\n                to = exp.DataType.build(exp.DType.UNKNOWN)\n            if to.this in exp.DataType.TEMPORAL_TYPES:\n                this = self.expression(\n                    (exp.StrToDate if to.this == exp.DType.DATE else exp.StrToTime)(\n                        this=this,\n                        format=exp.Literal.string(\n                            format_time(\n                                fmt_string.this if fmt_string else \"\",\n                                self.dialect.FORMAT_MAPPING or self.dialect.TIME_MAPPING,\n                                self.dialect.FORMAT_TRIE or self.dialect.TIME_TRIE,\n                            )\n                        ),\n                        safe=safe,\n                    )\n                )\n\n                if isinstance(fmt, exp.AtTimeZone) and isinstance(this, exp.StrToTime):\n                    this.set(\"zone\", fmt.args[\"zone\"])\n                return this\n        elif not to:\n            self.raise_error(\"Expected TYPE after CAST\")\n        elif isinstance(to, exp.Identifier):\n            to = exp.DataType.build(to.name, dialect=self.dialect, udt=True)\n        elif to.this == exp.DType.CHAR and self._match(TokenType.CHARACTER_SET):\n            to = exp.DataType.build(exp.DType.CHARACTER_SET, kind=self._parse_var_or_string())\n\n        return self.build_cast(\n            strict=strict,\n            this=this,\n            to=to,\n            format=fmt,\n            safe=safe,\n            action=self._parse_var_from_options(self.CAST_ACTIONS, raise_unmatched=False),\n            default=default,\n        )\n\n    def _parse_string_agg(self) -> exp.GroupConcat:\n        if self._match(TokenType.DISTINCT):\n            args: t.List[t.Optional[exp.Expr]] = [\n                self.expression(exp.Distinct(expressions=[self._parse_disjunction()]))\n            ]\n            if self._match(TokenType.COMMA):\n                args.extend(self._parse_csv(self._parse_disjunction))\n        else:\n            args = self._parse_csv(self._parse_disjunction)  # type: ignore\n\n        if self._match_text_seq(\"ON\", \"OVERFLOW\"):\n</output>",
+      "extra": {
+        "raw_output": "    def _parse_cast(self, strict: bool, safe: t.Optional[bool] = None) -> exp.Expr:\n        this = self._parse_assignment()\n\n        if not self._match(TokenType.ALIAS):\n            if self._match(TokenType.COMMA):\n                return self.expression(exp.CastToStrType(this=this, to=self._parse_string()))\n\n            self.raise_error(\"Expected AS after CAST\")\n\n        fmt = None\n        to = self._parse_types()\n\n        default = None\n        if self._match(TokenType.DEFAULT):\n            default = self._parse_bitwise()\n            self._match_text_seq(\"ON\", \"CONVERSION\", \"ERROR\")\n\n        if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n            fmt_string = self._parse_string()\n            fmt = self._parse_at_time_zone(fmt_string)\n\n            if not to:\n                to = exp.DataType.build(exp.DType.UNKNOWN)\n            if to.this in exp.DataType.TEMPORAL_TYPES:\n                this = self.expression(\n                    (exp.StrToDate if to.this == exp.DType.DATE else exp.StrToTime)(\n                        this=this,\n                        format=exp.Literal.string(\n                            format_time(\n                                fmt_string.this if fmt_string else \"\",\n                                self.dialect.FORMAT_MAPPING or self.dialect.TIME_MAPPING,\n                                self.dialect.FORMAT_TRIE or self.dialect.TIME_TRIE,\n                            )\n                        ),\n                        safe=safe,\n                    )\n                )\n\n                if isinstance(fmt, exp.AtTimeZone) and isinstance(this, exp.StrToTime):\n                    this.set(\"zone\", fmt.args[\"zone\"])\n                return this\n        elif not to:\n            self.raise_error(\"Expected TYPE after CAST\")\n        elif isinstance(to, exp.Identifier):\n            to = exp.DataType.build(to.name, dialect=self.dialect, udt=True)\n        elif to.this == exp.DType.CHAR and self._match(TokenType.CHARACTER_SET):\n            to = exp.DataType.build(exp.DType.CHARACTER_SET, kind=self._parse_var_or_string())\n\n        return self.build_cast(\n            strict=strict,\n            this=this,\n            to=to,\n            format=fmt,\n            safe=safe,\n            action=self._parse_var_from_options(self.CAST_ACTIONS, raise_unmatched=False),\n            default=default,\n        )\n\n    def _parse_string_agg(self) -> exp.GroupConcat:\n        if self._match(TokenType.DISTINCT):\n            args: t.List[t.Optional[exp.Expr]] = [\n                self.expression(exp.Distinct(expressions=[self._parse_disjunction()]))\n            ]\n            if self._match(TokenType.COMMA):\n                args.extend(self._parse_csv(self._parse_disjunction))\n        else:\n            args = self._parse_csv(self._parse_disjunction)  # type: ignore\n\n        if self._match_text_seq(\"ON\", \"OVERFLOW\"):\n",
+        "returncode": 0,
+        "timestamp": 1794805515.4989796,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01NGZinLcNFfGNSCQKgonx3m",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && grep -n \\\"def _match_r_paren\\\\|def _match_l_paren\\\\|def _parse_at_time_zone\\\" sqlglot/parser.py && python - <<'EOF'\\nimport re\\np='sqlglot/parser.py'\\ns=open(p).read()\\nold=\\\"\\\"\\\"            fmt_string = self._parse_string()\\n            fmt = self._parse_at_time_zone(fmt_string)\\n\\\"\\\"\\\"\\nnew=\\\"\\\"\\\"            wrapped = self._match(TokenType.L_PAREN)\\n            fmt_string = self._parse_string()\\n            if wrapped:\\n                self._match_r_paren()\\n            fmt = self._parse_at_time_zone(fmt_string)\\n\\\"\\\"\\\"\\nassert s.count(old)==1\\nopen(p,'w').write(s.replace(old,new))\\nEOF\\npython -c \\\"\\nimport sqlglot\\nfor q in [\\\\\\\"SELECT CAST(date AS STRING FORMAT ('YYYY'))\\\\\\\",\\\\\\\"SELECT CAST(date AS STRING FORMAT ('YYYY-MM-DD') AT TIME ZONE 'UTC')\\\\\\\",\\\\\\\"SELECT CAST(date AS TIMESTAMP FORMAT ('YYYY-MM-DD HH24:MI:SS'))\\\\\\\",\\\\\\\"SELECT CAST(date AS TIMESTAMP FORMAT 'YYYY-MM-DD HH24:MI:SS')\\\\\\\",\\\\\\\"SELECT CAST(x AS STRING FORMAT ('YYYY')) FROM (SELECT 1)\\\\\\\"]:\\n    print(sqlglot.transpile(q, read='bigquery', write='bigquery'))\\n\\\"\\npython -m pytest tests/dialects/test_bigquery.py -q 2>&1 | tail -3\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01StRsEKrh1dsRM6hPLSbSAp",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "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"
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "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"
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -n \"def _match_r_paren\\|def _match_l_paren\\|def _parse_at_time_zone\" sqlglot/parser.py && python - <<'EOF'\nimport re\np='sqlglot/parser.py'\ns=open(p).read()\nold=\"\"\"            fmt_string = self._parse_string()\n            fmt = self._parse_at_time_zone(fmt_string)\n\"\"\"\nnew=\"\"\"            wrapped = self._match(TokenType.L_PAREN)\n            fmt_string = self._parse_string()\n            if wrapped:\n                self._match_r_paren()\n            fmt = self._parse_at_time_zone(fmt_string)\n\"\"\"\nassert s.count(old)==1\nopen(p,'w').write(s.replace(old,new))\nEOF\npython -c \"\nimport sqlglot\nfor q in [\\\"SELECT CAST(date AS STRING FORMAT ('YYYY'))\\\",\\\"SELECT CAST(date AS STRING FORMAT ('YYYY-MM-DD') AT TIME ZONE 'UTC')\\\",\\\"SELECT CAST(date AS TIMESTAMP FORMAT ('YYYY-MM-DD HH24:MI:SS'))\\\",\\\"SELECT CAST(date AS TIMESTAMP FORMAT 'YYYY-MM-DD HH24:MI:SS')\\\",\\\"SELECT CAST(x AS STRING FORMAT ('YYYY')) FROM (SELECT 1)\\\"]:\n    print(sqlglot.transpile(q, read='bigquery', write='bigquery'))\n\"\npython -m pytest tests/dialects/test_bigquery.py -q 2>&1 | tail -3",
+            "tool_call_id": "toolu_01StRsEKrh1dsRM6hPLSbSAp"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-95c71980-8491-4ef9-9ec4-c82a2492ccd0",
+          "created": 1794805519,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && grep -n \\\"def _match_r_paren\\\\|def _match_l_paren\\\\|def _parse_at_time_zone\\\" sqlglot/parser.py && python - <<'EOF'\\nimport re\\np='sqlglot/parser.py'\\ns=open(p).read()\\nold=\\\"\\\"\\\"            fmt_string = self._parse_string()\\n            fmt = self._parse_at_time_zone(fmt_string)\\n\\\"\\\"\\\"\\nnew=\\\"\\\"\\\"            wrapped = self._match(TokenType.L_PAREN)\\n            fmt_string = self._parse_string()\\n            if wrapped:\\n                self._match_r_paren()\\n            fmt = self._parse_at_time_zone(fmt_string)\\n\\\"\\\"\\\"\\nassert s.count(old)==1\\nopen(p,'w').write(s.replace(old,new))\\nEOF\\npython -c \\\"\\nimport sqlglot\\nfor q in [\\\\\\\"SELECT CAST(date AS STRING FORMAT ('YYYY'))\\\\\\\",\\\\\\\"SELECT CAST(date AS STRING FORMAT ('YYYY-MM-DD') AT TIME ZONE 'UTC')\\\\\\\",\\\\\\\"SELECT CAST(date AS TIMESTAMP FORMAT ('YYYY-MM-DD HH24:MI:SS'))\\\\\\\",\\\\\\\"SELECT CAST(date AS TIMESTAMP FORMAT 'YYYY-MM-DD HH24:MI:SS')\\\\\\\",\\\\\\\"SELECT CAST(x AS STRING FORMAT ('YYYY')) FROM (SELECT 1)\\\\\\\"]:\\n    print(sqlglot.transpile(q, read='bigquery', write='bigquery'))\\n\\\"\\npython -m pytest tests/dialects/test_bigquery.py -q 2>&1 | tail -3\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01StRsEKrh1dsRM6hPLSbSAp",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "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"
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQS2AsKEAgTGAI4AUIIdGhpbmtpbmcSDI0y2UjydoOHcene3hoMWsYIrhskkhsE6yUIIjCiQ3wPOthlmWrWlbmauo2uf0n2NbQdLNw7N7AZOdfa3We6mqsemKvo6Z7mzEOcDeIq9QpBT4fYh4WpinFqoWuNHNLzxupI0NmJab3KZ8J9BeOo3eIeB2iKg8SEzj+q6V5mVzB7MGydXaMdTA2Yg6/fW+06XTr7ZkDCO0vc88GCuAVS4123XNSxXbfe6a5In32O39HTNSo5iNu9q2H9Vam8lm5bs5DnbpvAKzvCSiV9VxhCs/cejpk77SRMZtQUZ+8lqukQn80D+Qdh/e7JPBxCTKhu7QmYLpqPi2Plstaa5dAXTKejsub8o9U05Vy4yUtU/tDKf6hAJS2+sGM1zeDaT+AEt1vfbj6Ou1bPRlgSnG3eeKFunhP5dLwkYYfTC/PgIse+hzrHJbURmHiQceUoIe2S2h/32OQaBvT5C+vhevA9vlCvKnbP1kBO2InaW4NdMP0IkBX+lc8JGDNfnRntgWbY7cVdW3Ftp52kuaGx6Ddf+kgdweuiZBmIGm4n7JX6JCq/P/jCWQKcPqzsAhE7K6INQns1l7kbOcb7deqZiQ+0eSN9mVSDCRUVANpjjRGiOVq99zFr8UC0vCLmPvxQ5WXx32CTbroZ7H1xkOFja2bkQ7uyUYoURU/NIYKf1yfHp/2aDPkzF24fe3A4eQ+yw3D5QreLaIy/QMYQ2g/MvH6MX0QlR2smHYuxLLdc5Dos6qTIvYJXJoqMA+qa8O+yj47wTH583m6PJOVBXfTIB764oTLOFp1muPCBxxjS9b3xl0pKj/I0MjE/pJKv0aWZTVjQbRBoqw+EkFZLU8LqsGeX0+fjhlHYM2KOwOKsIYqb/uKR8aoXVkQCkk+VqfgkzOgCYeJRf+YwvvRT9UYupYrFIrNpL16WBvkNX31mAgZFh/0nL1GNeuEBaaK/rNUWdSikYZTJnDlvTwzcd59ovJZntU925eluexEFzCuNnQ9pPFFisJzPzha2wg6jop30Sgwgztwp77GLasIyKmeiMVX3YCz16j71zHIQZTzbv/RBJtEhzLnqcLtJ0T/6cnImkp9sh2vnV0upvegn+fCz16reu6LmaYNjN7xlnjsyTU4v5r6Fe6owXQ688L3XXjp85D11T07ObtD9il0LOUnbnTtjZZFumaDdjsQ+Jr5alD/acwni9FCKrNPgt9vIyO0oqLmu07Bn+WOgnZsjA26c6h6n97np1Lqr+/nwRYqI27xB5NX003yWgUWoFdca92KTfvVXtLmxn1fcIserLm2fjcAGTy6iQzdXNnqpHlBPfqqQkgxC7+K0qdVE4yZt7pQn+1AQu6lhaXYXFxZ/UqDmmrhXVw/SbpGdVbNSsQq9fi11x7FCZRlWeBtakrAiBRY2/BXOghwouGCPFvee7EMqSFo8HJz4Ym3udr0dU7+gUT5OIqiWi6j7Kcn13z+I0PX86xYF5YACd3glyPhJZ4adEBhDxlx+S35YqrByB14VDstOWUuDZByLdO/52FdC3RGAOea7pvaK4+XXY2uwWQoi2iETyJrvkvMQzW9U07Me8/5L2i4cI6q99AE7IZ/asPbB5t9uelU6E6JiFQGvCJGs/NBDtMGkbGt9cXqtNtfPqTZUlFBycpC9PK0FZPajq8VXTu7h1lGlstUR5ptmrZrNFLp3IL43I999HEEMuKJkQKP/7BzAkp7PDQAnDwhQ7yj20eP4C4xrL3sNoFo4qGvZFckGVecnO+85VQVlSHjBE/cMBJ1Ae8PalurgW3NaPOU1/gAJua6SAJJ4kk0LJKtnP86Xo73reHG7C0c6bpHg1WwN3b8jAXK3Aw0TOGVVDjYXClrKPK30urlMazTRx0In75Ifggwfiomp6drKH0cx1KObzLYls5NmJVBglng07wJvFUF6wc7r1GOHfhZsOt3DUjKE4vQYHIxEbByLFHJxmN9if58vyYH7OxgB"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 1011,
+            "prompt_tokens": 5875,
+            "total_tokens": 6886,
+            "completion_tokens_details": {
+              "reasoning_tokens": 397,
+              "text_tokens": 614
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1165,
+              "cached_tokens": 4708,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1165,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 1165,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 1165,
+            "cache_read_input_tokens": 4708,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000698405,
+        "timestamp": 1794805519.3682852
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n6351:    def _parse_at_time_zone(self, this: t.Optional[exp.Expr]) -> t.Optional[exp.Expr]:\n9145:    def _match_l_paren(self, expression: t.Optional[exp.Expr] = None) -> None:\n9149:    def _match_r_paren(self, expression: t.Optional[exp.Expr] = None) -> None:\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n[\"SELECT CAST(date AS STRING FORMAT 'YYYY')\"]\n[\"SELECT CAST(date AS STRING FORMAT 'YYYY-MM-DD' AT TIME ZONE 'UTC')\"]\n[\"SELECT PARSE_TIMESTAMP('%F %T', date)\"]\n[\"SELECT PARSE_TIMESTAMP('%F %T', date)\"]\n[\"SELECT CAST(x AS STRING FORMAT 'YYYY') FROM (SELECT 1)\"]\n.........................................................                                               [100%]\n57 passed, 1049 subtests passed in 1.65s\n</output>",
+      "extra": {
+        "raw_output": "6351:    def _parse_at_time_zone(self, this: t.Optional[exp.Expr]) -> t.Optional[exp.Expr]:\n9145:    def _match_l_paren(self, expression: t.Optional[exp.Expr] = None) -> None:\n9149:    def _match_r_paren(self, expression: t.Optional[exp.Expr] = None) -> None:\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n[\"SELECT CAST(date AS STRING FORMAT 'YYYY')\"]\n[\"SELECT CAST(date AS STRING FORMAT 'YYYY-MM-DD' AT TIME ZONE 'UTC')\"]\n[\"SELECT PARSE_TIMESTAMP('%F %T', date)\"]\n[\"SELECT PARSE_TIMESTAMP('%F %T', date)\"]\n[\"SELECT CAST(x AS STRING FORMAT 'YYYY') FROM (SELECT 1)\"]\n.........................................................                                               [100%]\n57 passed, 1049 subtests passed in 1.65s\n",
+        "returncode": 0,
+        "timestamp": 1794805522.8543673,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01StRsEKrh1dsRM6hPLSbSAp",
+      "role": "tool"
+    },
+    {
+      "content": "All the PR's examples now produce the expected output, and the BigQuery tests pass. I'll run a couple of broader suites, then produce the patch.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -m pytest tests/test_parser.py tests/test_transpile.py -q 2>&1 | tail -2; git diff -- sqlglot/parser.py > patch.txt; cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01D4beovp1T7NbBybAWhfEj7",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQS3gYKEAgTGAI4AUIIdGhpbmtpbmcSDBMfPv6PVHZjb3mn7xoMaEgX8AYwdhuzcjzMIjANZAY5sgwyvFcLu5+2XFG8vB9RFb3kg4aibZhDu7uYhvbg+fyDGdqTlV13pV++rF0q+wXCF9CPAQcFr7MCSM9ta4i7vByRpppHBO5bV7KgSoawXA796rPMsTY37DaSJYIXX/vZDUkwx2PfLsfHgvNku7n6CJW5SS8xnVPIpuV4C8qZenW4akt9hOCVHKoJvr9HEa0XrWAL8YO6wCcJZVqU9iPXVzQ+xI+F0c3kMqKFWya7Hu7umby0oZQcCICgOleXHHnup024fWuUvhJ2LMYqumOeyt44yQBE8bYQewBIeKDOgUMV5w9Oxmp+GxBumY9BgalGZ6sWjMTmSpGX2FhCgET4eu+EJFx/Cix/QysR6Q3WXv3NsRP8LoXI84Hcr7xKeRqzH3ZLgvyJiBzb80Zi4PJE/3qs1PSMBCzH7aBqkRbxSlDY2IdherfThYbElVJQ06Lg5IouzoGTawaZjKqf1xotNUlNWqJVf3pNfYxh7T3jEFzCLFcHQy3MeGoC0jsU1LoJ/wHfLzzsvOEtadB+oD2T9yeZAI8myds0LHb853Ajs462ENqSgHp3dAYf5/QZOK1uv5RUJfTtNzyqzL9lm7GqzgJ4I29HwlSVC5kN0RLQ95vGHRilfddoF0cHRfjpVEZFQj1av2SaVFw2kazdHDP0cQ3k6p0Q/ylQWG84S1OwFRmC03S6UPNfttXKQBfKfyGEEi9IJeGtuGFPZaY2U9JnC8KIyFjii65ZNh0NR+brLkeqKAqHikzDByymTbU3BEa3jjydId6HARfbAZRN0e54a8ToKRDmxD9QQZHbUxcxd1cvQl0UECtcJ5XfLFe5rkhRA9j4aozrYadfC5IHdCxLXkL1mY/NuChjD2tKioDQ+e31H5sBS+ZseQwC0C4ZRVSOzsZOpafYrI4DXIGKxy5b+HSLKAvOiO/FaV/2l+bT0gNdch6ysD75Lyg1z3rhu5/UpK4GGmeUmGK2ekbL39X6Rsd+W4film/OYY1S2GaDlh8Oy6z7uGEenu4EIanVk6UDQmM8Z4jEzY++ASUVxUm+36Sns3JNBflNYBIB5U1qWpH8CbDB60bjWPVxGAE="
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQS3gYKEAgTGAI4AUIIdGhpbmtpbmcSDBMfPv6PVHZjb3mn7xoMaEgX8AYwdhuzcjzMIjANZAY5sgwyvFcLu5+2XFG8vB9RFb3kg4aibZhDu7uYhvbg+fyDGdqTlV13pV++rF0q+wXCF9CPAQcFr7MCSM9ta4i7vByRpppHBO5bV7KgSoawXA796rPMsTY37DaSJYIXX/vZDUkwx2PfLsfHgvNku7n6CJW5SS8xnVPIpuV4C8qZenW4akt9hOCVHKoJvr9HEa0XrWAL8YO6wCcJZVqU9iPXVzQ+xI+F0c3kMqKFWya7Hu7umby0oZQcCICgOleXHHnup024fWuUvhJ2LMYqumOeyt44yQBE8bYQewBIeKDOgUMV5w9Oxmp+GxBumY9BgalGZ6sWjMTmSpGX2FhCgET4eu+EJFx/Cix/QysR6Q3WXv3NsRP8LoXI84Hcr7xKeRqzH3ZLgvyJiBzb80Zi4PJE/3qs1PSMBCzH7aBqkRbxSlDY2IdherfThYbElVJQ06Lg5IouzoGTawaZjKqf1xotNUlNWqJVf3pNfYxh7T3jEFzCLFcHQy3MeGoC0jsU1LoJ/wHfLzzsvOEtadB+oD2T9yeZAI8myds0LHb853Ajs462ENqSgHp3dAYf5/QZOK1uv5RUJfTtNzyqzL9lm7GqzgJ4I29HwlSVC5kN0RLQ95vGHRilfddoF0cHRfjpVEZFQj1av2SaVFw2kazdHDP0cQ3k6p0Q/ylQWG84S1OwFRmC03S6UPNfttXKQBfKfyGEEi9IJeGtuGFPZaY2U9JnC8KIyFjii65ZNh0NR+brLkeqKAqHikzDByymTbU3BEa3jjydId6HARfbAZRN0e54a8ToKRDmxD9QQZHbUxcxd1cvQl0UECtcJ5XfLFe5rkhRA9j4aozrYadfC5IHdCxLXkL1mY/NuChjD2tKioDQ+e31H5sBS+ZseQwC0C4ZRVSOzsZOpafYrI4DXIGKxy5b+HSLKAvOiO/FaV/2l+bT0gNdch6ysD75Lyg1z3rhu5/UpK4GGmeUmGK2ekbL39X6Rsd+W4film/OYY1S2GaDlh8Oy6z7uGEenu4EIanVk6UDQmM8Z4jEzY++ASUVxUm+36Sns3JNBflNYBIB5U1qWpH8CbDB60bjWPVxGAE="
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -m pytest tests/test_parser.py tests/test_transpile.py -q 2>&1 | tail -2; git diff -- sqlglot/parser.py > patch.txt; cat patch.txt",
+            "tool_call_id": "toolu_01D4beovp1T7NbBybAWhfEj7"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-3e166d3d-7f1e-40c2-ac5d-9b512e701656",
+          "created": 1794805524,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "All the PR's examples now produce the expected output, and the BigQuery tests pass. I'll run a couple of broader suites, then produce the patch.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -m pytest tests/test_parser.py tests/test_transpile.py -q 2>&1 | tail -2; git diff -- sqlglot/parser.py > patch.txt; cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01D4beovp1T7NbBybAWhfEj7",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQS3gYKEAgTGAI4AUIIdGhpbmtpbmcSDBMfPv6PVHZjb3mn7xoMaEgX8AYwdhuzcjzMIjANZAY5sgwyvFcLu5+2XFG8vB9RFb3kg4aibZhDu7uYhvbg+fyDGdqTlV13pV++rF0q+wXCF9CPAQcFr7MCSM9ta4i7vByRpppHBO5bV7KgSoawXA796rPMsTY37DaSJYIXX/vZDUkwx2PfLsfHgvNku7n6CJW5SS8xnVPIpuV4C8qZenW4akt9hOCVHKoJvr9HEa0XrWAL8YO6wCcJZVqU9iPXVzQ+xI+F0c3kMqKFWya7Hu7umby0oZQcCICgOleXHHnup024fWuUvhJ2LMYqumOeyt44yQBE8bYQewBIeKDOgUMV5w9Oxmp+GxBumY9BgalGZ6sWjMTmSpGX2FhCgET4eu+EJFx/Cix/QysR6Q3WXv3NsRP8LoXI84Hcr7xKeRqzH3ZLgvyJiBzb80Zi4PJE/3qs1PSMBCzH7aBqkRbxSlDY2IdherfThYbElVJQ06Lg5IouzoGTawaZjKqf1xotNUlNWqJVf3pNfYxh7T3jEFzCLFcHQy3MeGoC0jsU1LoJ/wHfLzzsvOEtadB+oD2T9yeZAI8myds0LHb853Ajs462ENqSgHp3dAYf5/QZOK1uv5RUJfTtNzyqzL9lm7GqzgJ4I29HwlSVC5kN0RLQ95vGHRilfddoF0cHRfjpVEZFQj1av2SaVFw2kazdHDP0cQ3k6p0Q/ylQWG84S1OwFRmC03S6UPNfttXKQBfKfyGEEi9IJeGtuGFPZaY2U9JnC8KIyFjii65ZNh0NR+brLkeqKAqHikzDByymTbU3BEa3jjydId6HARfbAZRN0e54a8ToKRDmxD9QQZHbUxcxd1cvQl0UECtcJ5XfLFe5rkhRA9j4aozrYadfC5IHdCxLXkL1mY/NuChjD2tKioDQ+e31H5sBS+ZseQwC0C4ZRVSOzsZOpafYrI4DXIGKxy5b+HSLKAvOiO/FaV/2l+bT0gNdch6ysD75Lyg1z3rhu5/UpK4GGmeUmGK2ekbL39X6Rsd+W4film/OYY1S2GaDlh8Oy6z7uGEenu4EIanVk6UDQmM8Z4jEzY++ASUVxUm+36Sns3JNBflNYBIB5U1qWpH8CbDB60bjWPVxGAE="
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQS3gYKEAgTGAI4AUIIdGhpbmtpbmcSDBMfPv6PVHZjb3mn7xoMaEgX8AYwdhuzcjzMIjANZAY5sgwyvFcLu5+2XFG8vB9RFb3kg4aibZhDu7uYhvbg+fyDGdqTlV13pV++rF0q+wXCF9CPAQcFr7MCSM9ta4i7vByRpppHBO5bV7KgSoawXA796rPMsTY37DaSJYIXX/vZDUkwx2PfLsfHgvNku7n6CJW5SS8xnVPIpuV4C8qZenW4akt9hOCVHKoJvr9HEa0XrWAL8YO6wCcJZVqU9iPXVzQ+xI+F0c3kMqKFWya7Hu7umby0oZQcCICgOleXHHnup024fWuUvhJ2LMYqumOeyt44yQBE8bYQewBIeKDOgUMV5w9Oxmp+GxBumY9BgalGZ6sWjMTmSpGX2FhCgET4eu+EJFx/Cix/QysR6Q3WXv3NsRP8LoXI84Hcr7xKeRqzH3ZLgvyJiBzb80Zi4PJE/3qs1PSMBCzH7aBqkRbxSlDY2IdherfThYbElVJQ06Lg5IouzoGTawaZjKqf1xotNUlNWqJVf3pNfYxh7T3jEFzCLFcHQy3MeGoC0jsU1LoJ/wHfLzzsvOEtadB+oD2T9yeZAI8myds0LHb853Ajs462ENqSgHp3dAYf5/QZOK1uv5RUJfTtNzyqzL9lm7GqzgJ4I29HwlSVC5kN0RLQ95vGHRilfddoF0cHRfjpVEZFQj1av2SaVFw2kazdHDP0cQ3k6p0Q/ylQWG84S1OwFRmC03S6UPNfttXKQBfKfyGEEi9IJeGtuGFPZaY2U9JnC8KIyFjii65ZNh0NR+brLkeqKAqHikzDByymTbU3BEa3jjydId6HARfbAZRN0e54a8ToKRDmxD9QQZHbUxcxd1cvQl0UECtcJ5XfLFe5rkhRA9j4aozrYadfC5IHdCxLXkL1mY/NuChjD2tKioDQ+e31H5sBS+ZseQwC0C4ZRVSOzsZOpafYrI4DXIGKxy5b+HSLKAvOiO/FaV/2l+bT0gNdch6ysD75Lyg1z3rhu5/UpK4GGmeUmGK2ekbL39X6Rsd+W4film/OYY1S2GaDlh8Oy6z7uGEenu4EIanVk6UDQmM8Z4jEzY++ASUVxUm+36Sns3JNBflNYBIB5U1qWpH8CbDB60bjWPVxGAE="
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 228,
+            "prompt_tokens": 7284,
+            "total_tokens": 7512,
+            "completion_tokens_details": {
+              "reasoning_tokens": 60,
+              "text_tokens": 168
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1409,
+              "cached_tokens": 5873,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1409,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 1409,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 1409,
+            "cache_read_input_tokens": 5873,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00034905499999999997,
+        "timestamp": 1794805524.6282413
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n..........................................................                                         [100%]\n91 passed, 1093 subtests passed in 1.53s\ndiff --git a/sqlglot/parser.py b/sqlglot/parser.py\nindex 3b1fd7e..e3473ea 100644\n--- a/sqlglot/parser.py\n+++ b/sqlglot/parser.py\n@@ -7587,7 +7587,10 @@ class Parser:\n             self._match_text_seq(\"ON\", \"CONVERSION\", \"ERROR\")\n \n         if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n+            wrapped = self._match(TokenType.L_PAREN)\n             fmt_string = self._parse_string()\n+            if wrapped:\n+                self._match_r_paren()\n             fmt = self._parse_at_time_zone(fmt_string)\n \n             if not to:\n</output>",
+      "extra": {
+        "raw_output": "..........................................................                                         [100%]\n91 passed, 1093 subtests passed in 1.53s\ndiff --git a/sqlglot/parser.py b/sqlglot/parser.py\nindex 3b1fd7e..e3473ea 100644\n--- a/sqlglot/parser.py\n+++ b/sqlglot/parser.py\n@@ -7587,7 +7587,10 @@ class Parser:\n             self._match_text_seq(\"ON\", \"CONVERSION\", \"ERROR\")\n \n         if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n+            wrapped = self._match(TokenType.L_PAREN)\n             fmt_string = self._parse_string()\n+            if wrapped:\n+                self._match_r_paren()\n             fmt = self._parse_at_time_zone(fmt_string)\n \n             if not to:\n",
+        "returncode": 0,
+        "timestamp": 1794805527.1997497,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01D4beovp1T7NbBybAWhfEj7",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && cat patch.txt | head -3\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01W3DirwNhhbsts1hF1y8PS4",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat patch.txt | head -3",
+            "tool_call_id": "toolu_01W3DirwNhhbsts1hF1y8PS4"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-b7fd4074-1446-40ac-8e76-547da9387e0d",
+          "created": 1794805528,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && cat patch.txt | head -3\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01W3DirwNhhbsts1hF1y8PS4",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 63,
+            "prompt_tokens": 7826,
+            "total_tokens": 7889,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 63
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 542,
+              "cached_tokens": 7282,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 542,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 542,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 542,
+            "cache_read_input_tokens": 7282,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00017227,
+        "timestamp": 1794805528.0699
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/parser.py b/sqlglot/parser.py\nindex 3b1fd7e..e3473ea 100644\n--- a/sqlglot/parser.py\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/parser.py b/sqlglot/parser.py\nindex 3b1fd7e..e3473ea 100644\n--- a/sqlglot/parser.py\n",
+        "returncode": 0,
+        "timestamp": 1794805528.3081625,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01W3DirwNhhbsts1hF1y8PS4",
+      "role": "tool"
+    },
+    {
+      "role": "user",
+      "content": "Tool call error:\n\n<error>\nNo tool calls found in the response. Every response MUST include at least one tool call.\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).",
+      "extra": {
+        "interrupt_type": "FormatError",
+        "cost": 0.00032769,
+        "response": {
+          "id": "chatcmpl-e92a6415-c258-4e2a-9bab-9196a76de20a",
+          "created": 1794805530,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "The patch is ready. Parenthesized `FORMAT` strings in `CAST` now parse the same as the bare form.\n\n**Change:** in `_parse_cast` in `sqlglot/parser.py`, the parser now accepts an optional `(` before the format string and consumes the matching `)` after it. The `AT TIME ZONE` handling runs after the closing paren, so it still works. The non-parenthesized path is unchanged.\n\n**Verification:**\n- `CAST(date AS STRING FORMAT ('YYYY'))` \u2192 `CAST(date AS STRING FORMAT 'YYYY')`\n- `... FORMAT ('YYYY-MM-DD') AT TIME ZONE 'UTC')` \u2192 `... FORMAT 'YYYY-MM-DD' AT TIME ZONE 'UTC')`\n- `CAST(date AS TIMESTAMP FORMAT ('YYYY-MM-DD HH24:MI:SS'))` \u2192 `PARSE_TIMESTAMP('%F %T', date)`, same as the bare form\n- A subquery case also works.\n- `tests/dialects/test_bigquery.py`, `tests/test_parser.py`, and `tests/test_transpile.py` all pass.\n\nThe patch is written to `/testbed/patch.txt` and touches only `sqlglot/parser.py`. I haven't submitted it yet.",
+                "role": "assistant",
+                "tool_calls": null,
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 461,
+            "prompt_tokens": 7976,
+            "total_tokens": 8437,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 461
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 150,
+              "cached_tokens": 7824,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 150,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 150,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 150,
+            "cache_read_input_tokens": 7824,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        }
+      }
+    },
+    {
+      "content": "The patch is written to `patch.txt` and contains only the `sqlglot/parser.py` change. Submitting it now.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01NVgMBmiEyPfcC9BbjnLy9z",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQShgcKEAgTGAI4AUIIdGhpbmtpbmcSDAAmFDn6/BQRAJmqmhoMC6JcnueTdQnzaEuIIjDBm2uFVlSue1GGCvgYgEU2BDZQMzOcAs+HFi+YdWdF4QCj83mgiXc/sijIFUxl4iYqowannXjIZp1tjy2TGdBplShbdOkZxhbfzgeSMloBRAZjlKGtevMR+dV4T5Uo0FtuRMj2Tu/BBbXrEjebAqyni71aSa06XOWlHdnfMtU3119B7xCHjw8JCNAEMtmPYkC8S7h1tQ+vSqYTPrX/ge6hkpC7upV7bAGr1e5vAFq3BScTE+rXJddlg9E87AQuDnZ+ip6qyPknDvv2k9DPixKAmNoQHI3UJSj6qsg740RnCVY4pkcCuSMxoZ8zK2dQDkNSADH9xPDzH+TPJqDKkqel6gfZhYMb8A6PztMByAY0+66RPHfPzMEv5GTYQMAgJUfL4SmuPNlObAjN6cK7FsplwFei0Xt6KRBfx8P+mDUMnsr3rxIJMJUCB8aCmyBy3sH87pQkpzOoxP9HsPpQModPnCdmpJuyDrYiy91t3FYZ/ifK4VR0tbBqXvwM8+yuUdIOWP33caTAhQOueOlgBUFXQn8tUoE6KKX/anAvgsBD/8FFrJRK1o4R4dmVuRsFcyKsUHORjfMSdpewwXLu3FcxZoEWVL788jPerQyIFKJXQMNE8n9oVkwQGeDmja16RKH4x+T7vc+xb4KjOVYarMawMzqis5VVDXxCUp/f5SdFlqch2Y/J2wBBXqF27cCsK+dX/ZLqOK5kS0yYI57/SLgtwb0/W4bE84+KUrLH+puIbsO2JUI1C3vkNzZxcaHrfjetZy1I4LSh1GuiyMHxN/pxwRONw8533d4ItBa8k0Pz9qHZCTJryMRHAPo+9RuNM9QykLLrnnWK9iW4uT/sRQE12w5IdS91UI7w78O9ens4g9BS4fFmrpPCrJlIuN0sRO/U1fu2BAK2/jo7YUBCyL1tR7XT+iUnIWYIEF5xwiAojNkF7oFwM/0fuNkmoD8Sy7q8+cnNsQ08eLYD+MP9/BcZUMM3O3VGukYN0TRMq88WO2vlNWNRH6heP1+lOHjVJdq6W9xdfhpyF7jnti5jM0dwI4GMxrPQ8+keOzJdenOyhQ4QLk2NxK+83jJyjFLyn+1pqjsh5/UVf79tNfG8YQ9nyVTaOi4GIXCR9BlTHOOFJEwJ4GlmxRgB"
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQShgcKEAgTGAI4AUIIdGhpbmtpbmcSDAAmFDn6/BQRAJmqmhoMC6JcnueTdQnzaEuIIjDBm2uFVlSue1GGCvgYgEU2BDZQMzOcAs+HFi+YdWdF4QCj83mgiXc/sijIFUxl4iYqowannXjIZp1tjy2TGdBplShbdOkZxhbfzgeSMloBRAZjlKGtevMR+dV4T5Uo0FtuRMj2Tu/BBbXrEjebAqyni71aSa06XOWlHdnfMtU3119B7xCHjw8JCNAEMtmPYkC8S7h1tQ+vSqYTPrX/ge6hkpC7upV7bAGr1e5vAFq3BScTE+rXJddlg9E87AQuDnZ+ip6qyPknDvv2k9DPixKAmNoQHI3UJSj6qsg740RnCVY4pkcCuSMxoZ8zK2dQDkNSADH9xPDzH+TPJqDKkqel6gfZhYMb8A6PztMByAY0+66RPHfPzMEv5GTYQMAgJUfL4SmuPNlObAjN6cK7FsplwFei0Xt6KRBfx8P+mDUMnsr3rxIJMJUCB8aCmyBy3sH87pQkpzOoxP9HsPpQModPnCdmpJuyDrYiy91t3FYZ/ifK4VR0tbBqXvwM8+yuUdIOWP33caTAhQOueOlgBUFXQn8tUoE6KKX/anAvgsBD/8FFrJRK1o4R4dmVuRsFcyKsUHORjfMSdpewwXLu3FcxZoEWVL788jPerQyIFKJXQMNE8n9oVkwQGeDmja16RKH4x+T7vc+xb4KjOVYarMawMzqis5VVDXxCUp/f5SdFlqch2Y/J2wBBXqF27cCsK+dX/ZLqOK5kS0yYI57/SLgtwb0/W4bE84+KUrLH+puIbsO2JUI1C3vkNzZxcaHrfjetZy1I4LSh1GuiyMHxN/pxwRONw8533d4ItBa8k0Pz9qHZCTJryMRHAPo+9RuNM9QykLLrnnWK9iW4uT/sRQE12w5IdS91UI7w78O9ens4g9BS4fFmrpPCrJlIuN0sRO/U1fu2BAK2/jo7YUBCyL1tR7XT+iUnIWYIEF5xwiAojNkF7oFwM/0fuNkmoD8Sy7q8+cnNsQ08eLYD+MP9/BcZUMM3O3VGukYN0TRMq88WO2vlNWNRH6heP1+lOHjVJdq6W9xdfhpyF7jnti5jM0dwI4GMxrPQ8+keOzJdenOyhQ4QLk2NxK+83jJyjFLyn+1pqjsh5/UVf79tNfG8YQ9nyVTaOi4GIXCR9BlTHOOFJEwJ4GlmxRgB"
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt",
+            "tool_call_id": "toolu_01NVgMBmiEyPfcC9BbjnLy9z"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-82de28bc-460d-4cf3-9d53-7d05eb232d07",
+          "created": 1794805532,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "The patch is written to `patch.txt` and contains only the `sqlglot/parser.py` change. Submitting it now.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01NVgMBmiEyPfcC9BbjnLy9z",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQShgcKEAgTGAI4AUIIdGhpbmtpbmcSDAAmFDn6/BQRAJmqmhoMC6JcnueTdQnzaEuIIjDBm2uFVlSue1GGCvgYgEU2BDZQMzOcAs+HFi+YdWdF4QCj83mgiXc/sijIFUxl4iYqowannXjIZp1tjy2TGdBplShbdOkZxhbfzgeSMloBRAZjlKGtevMR+dV4T5Uo0FtuRMj2Tu/BBbXrEjebAqyni71aSa06XOWlHdnfMtU3119B7xCHjw8JCNAEMtmPYkC8S7h1tQ+vSqYTPrX/ge6hkpC7upV7bAGr1e5vAFq3BScTE+rXJddlg9E87AQuDnZ+ip6qyPknDvv2k9DPixKAmNoQHI3UJSj6qsg740RnCVY4pkcCuSMxoZ8zK2dQDkNSADH9xPDzH+TPJqDKkqel6gfZhYMb8A6PztMByAY0+66RPHfPzMEv5GTYQMAgJUfL4SmuPNlObAjN6cK7FsplwFei0Xt6KRBfx8P+mDUMnsr3rxIJMJUCB8aCmyBy3sH87pQkpzOoxP9HsPpQModPnCdmpJuyDrYiy91t3FYZ/ifK4VR0tbBqXvwM8+yuUdIOWP33caTAhQOueOlgBUFXQn8tUoE6KKX/anAvgsBD/8FFrJRK1o4R4dmVuRsFcyKsUHORjfMSdpewwXLu3FcxZoEWVL788jPerQyIFKJXQMNE8n9oVkwQGeDmja16RKH4x+T7vc+xb4KjOVYarMawMzqis5VVDXxCUp/f5SdFlqch2Y/J2wBBXqF27cCsK+dX/ZLqOK5kS0yYI57/SLgtwb0/W4bE84+KUrLH+puIbsO2JUI1C3vkNzZxcaHrfjetZy1I4LSh1GuiyMHxN/pxwRONw8533d4ItBa8k0Pz9qHZCTJryMRHAPo+9RuNM9QykLLrnnWK9iW4uT/sRQE12w5IdS91UI7w78O9ens4g9BS4fFmrpPCrJlIuN0sRO/U1fu2BAK2/jo7YUBCyL1tR7XT+iUnIWYIEF5xwiAojNkF7oFwM/0fuNkmoD8Sy7q8+cnNsQ08eLYD+MP9/BcZUMM3O3VGukYN0TRMq88WO2vlNWNRH6heP1+lOHjVJdq6W9xdfhpyF7jnti5jM0dwI4GMxrPQ8+keOzJdenOyhQ4QLk2NxK+83jJyjFLyn+1pqjsh5/UVf79tNfG8YQ9nyVTaOi4GIXCR9BlTHOOFJEwJ4GlmxRgB"
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQShgcKEAgTGAI4AUIIdGhpbmtpbmcSDAAmFDn6/BQRAJmqmhoMC6JcnueTdQnzaEuIIjDBm2uFVlSue1GGCvgYgEU2BDZQMzOcAs+HFi+YdWdF4QCj83mgiXc/sijIFUxl4iYqowannXjIZp1tjy2TGdBplShbdOkZxhbfzgeSMloBRAZjlKGtevMR+dV4T5Uo0FtuRMj2Tu/BBbXrEjebAqyni71aSa06XOWlHdnfMtU3119B7xCHjw8JCNAEMtmPYkC8S7h1tQ+vSqYTPrX/ge6hkpC7upV7bAGr1e5vAFq3BScTE+rXJddlg9E87AQuDnZ+ip6qyPknDvv2k9DPixKAmNoQHI3UJSj6qsg740RnCVY4pkcCuSMxoZ8zK2dQDkNSADH9xPDzH+TPJqDKkqel6gfZhYMb8A6PztMByAY0+66RPHfPzMEv5GTYQMAgJUfL4SmuPNlObAjN6cK7FsplwFei0Xt6KRBfx8P+mDUMnsr3rxIJMJUCB8aCmyBy3sH87pQkpzOoxP9HsPpQModPnCdmpJuyDrYiy91t3FYZ/ifK4VR0tbBqXvwM8+yuUdIOWP33caTAhQOueOlgBUFXQn8tUoE6KKX/anAvgsBD/8FFrJRK1o4R4dmVuRsFcyKsUHORjfMSdpewwXLu3FcxZoEWVL788jPerQyIFKJXQMNE8n9oVkwQGeDmja16RKH4x+T7vc+xb4KjOVYarMawMzqis5VVDXxCUp/f5SdFlqch2Y/J2wBBXqF27cCsK+dX/ZLqOK5kS0yYI57/SLgtwb0/W4bE84+KUrLH+puIbsO2JUI1C3vkNzZxcaHrfjetZy1I4LSh1GuiyMHxN/pxwRONw8533d4ItBa8k0Pz9qHZCTJryMRHAPo+9RuNM9QykLLrnnWK9iW4uT/sRQE12w5IdS91UI7w78O9ens4g9BS4fFmrpPCrJlIuN0sRO/U1fu2BAK2/jo7YUBCyL1tR7XT+iUnIWYIEF5xwiAojNkF7oFwM/0fuNkmoD8Sy7q8+cnNsQ08eLYD+MP9/BcZUMM3O3VGukYN0TRMq88WO2vlNWNRH6heP1+lOHjVJdq6W9xdfhpyF7jnti5jM0dwI4GMxrPQ8+keOzJdenOyhQ4QLk2NxK+83jJyjFLyn+1pqjsh5/UVf79tNfG8YQ9nyVTaOi4GIXCR9BlTHOOFJEwJ4GlmxRgB"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 180,
+            "prompt_tokens": 8150,
+            "total_tokens": 8330,
+            "completion_tokens_details": {
+              "reasoning_tokens": 53,
+              "text_tokens": 127
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 172,
+              "cached_tokens": 7974,
+              "image_tokens": null,
+              "text_tokens": 4,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 172,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 172,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 172,
+            "cache_read_input_tokens": 7974,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00019163999999999997,
+        "timestamp": 1794805532.4685442
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/parser.py b/sqlglot/parser.py\nindex 3b1fd7e..e3473ea 100644\n--- a/sqlglot/parser.py\n+++ b/sqlglot/parser.py\n@@ -7587,7 +7587,10 @@ class Parser:\n             self._match_text_seq(\"ON\", \"CONVERSION\", \"ERROR\")\n \n         if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n+            wrapped = self._match(TokenType.L_PAREN)\n             fmt_string = self._parse_string()\n+            if wrapped:\n+                self._match_r_paren()\n             fmt = self._parse_at_time_zone(fmt_string)\n \n             if not to:\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/parser.py b/sqlglot/parser.py\nindex 3b1fd7e..e3473ea 100644\n--- a/sqlglot/parser.py\n+++ b/sqlglot/parser.py\n@@ -7587,7 +7587,10 @@ class Parser:\n             self._match_text_seq(\"ON\", \"CONVERSION\", \"ERROR\")\n \n         if self._match_set((TokenType.FORMAT, TokenType.COMMA)):\n+            wrapped = self._match(TokenType.L_PAREN)\n             fmt_string = self._parse_string()\n+            if wrapped:\n+                self._match_r_paren()\n             fmt = self._parse_at_time_zone(fmt_string)\n \n             if not to:\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1"
+}
