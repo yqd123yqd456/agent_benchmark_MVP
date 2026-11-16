@@ -1,0 +1,328 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index ab3dca5..e517a7e 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1035,6 +1035,27 @@ def _date_from_parts_sql(self, expression: exp.DateFromParts) -> str:
+     return self.func("MAKE_DATE", year_expr, month_expr, day_expr)
+ 
+ 
++def _time_slice_sql(self, expression: exp.TimeSlice) -> str:
++    interval = exp.Interval(this=expression.expression.copy(), unit=expression.unit.copy())
++    bucket = exp.DateBin(this=interval.copy(), expression=expression.this.copy())
++    kind = expression.args.get("kind")
++    if isinstance(kind, exp.Literal) and kind.name.upper() == "END":
++        result = exp.Add(this=bucket, expression=interval)
++        if isinstance(expression.this, exp.Cast) and expression.this.to.this == exp.DataType.Type.DATE:
++            result = exp.Cast(this=result, to=exp.DataType(this=exp.DataType.Type.DATE))
++        return self.sql(result)
++    return self.sql(bucket)
++
++
++def _array_prepend_sql(self, expression: exp.ArrayPrepend) -> str:
++    array = self.sql(expression, "this")
++    value = self.sql(expression, "expression")
++    prepend = f"LIST_PREPEND({value}, {array})"
++    if expression.meta.get("array_prepend_null_propagation"):
++        return f"CASE WHEN {array} IS NULL THEN NULL ELSE {prepend} END"
++    return prepend
++
++
+ class DuckDB(Dialect):
+     NULL_ORDERING = "nulls_are_last"
+     SUPPORTS_USER_DEFINED_TYPES = True
+@@ -1473,7 +1494,7 @@ class DuckDB(Dialect):
+             exp.ArrayFilter: rename_func("LIST_FILTER"),
+             exp.ArrayRemove: remove_from_array_using_filter,
+             exp.ArraySort: _array_sort_sql,
+-            exp.ArrayPrepend: lambda self, e: self.func("LIST_PREPEND", e.expression, e.this),
++            exp.ArrayPrepend: _array_prepend_sql,
+             exp.ArraySum: rename_func("LIST_SUM"),
+             exp.ArrayUniqueAgg: lambda self, e: self.func(
+                 "LIST", exp.Distinct(expressions=[e.this])
+@@ -1654,6 +1675,7 @@ class DuckDB(Dialect):
+             exp.JSONObjectAgg: rename_func("JSON_GROUP_OBJECT"),
+             exp.JSONBObjectAgg: rename_func("JSON_GROUP_OBJECT"),
+             exp.DateBin: rename_func("TIME_BUCKET"),
++            exp.TimeSlice: _time_slice_sql,
+             exp.LastDay: _last_day_sql,
+         }
+ 
+diff --git a/sqlglot/dialects/hive.py b/sqlglot/dialects/hive.py
+index 8f03d70..a2cff62 100644
+--- a/sqlglot/dialects/hive.py
++++ b/sqlglot/dialects/hive.py
+@@ -319,8 +319,22 @@ class Hive(Dialect):
+         FUNCTION_PARSERS = {
+             **parser.Parser.FUNCTION_PARSERS,
+             "PERCENTILE": lambda self: self._parse_percentile(),
++            "PERCENTILE_APPROX": lambda self: self._parse_approx_quantile(),
+         }
+ 
++        def _parse_approx_quantile(self, allow_distinct: bool = False) -> exp.ApproxQuantile:
++            distinct = allow_distinct and self._match(TokenType.DISTINCT)
++            if not distinct:
++                self._match(TokenType.ALL)
++            args = self._parse_function_args()
++            if not allow_distinct and args and isinstance(args[0], exp.Distinct):
++                self.raise_error("DISTINCT is not supported in PERCENTILE_APPROX")
++            if not args:
++                self.raise_error("Required keyword: 'quantile' missing")
++            if distinct and allow_distinct:
++                args[0] = self.expression(exp.Distinct, expressions=[args[0]])
++            return exp.ApproxQuantile.from_arg_list(args)
++
+         FUNCTIONS = {
+             **parser.Parser.FUNCTIONS,
+             "BASE64": exp.ToBase64.from_arg_list,
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 6ce7731..e214a93 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -293,6 +293,15 @@ def _round_sql(self: Postgres.Generator, expression: exp.Round) -> str:
+     return self.func("ROUND", this, decimals)
+ 
+ 
++def _array_prepend_sql(self, expression: exp.ArrayPrepend) -> str:
++    array = self.sql(expression, "this")
++    value = self.sql(expression, "expression")
++    prepend = f"ARRAY_PREPEND({value}, {array})"
++    if expression.meta.get("array_prepend_null_propagation"):
++        return f"CASE WHEN {array} IS NULL THEN NULL ELSE {prepend} END"
++    return prepend
++
++
+ class Postgres(Dialect):
+     INDEX_OFFSET = 1
+     TYPED_DIVISION = True
+@@ -628,7 +637,7 @@ class Postgres(Dialect):
+             exp.ArrayConcat: lambda self, e: self.arrayconcat_sql(e, name="ARRAY_CAT"),
+             exp.ArrayFilter: filter_array_using_unnest,
+             exp.ArrayAppend: array_append_sql("ARRAY_APPEND"),
+-            exp.ArrayPrepend: lambda self, e: self.func("ARRAY_PREPEND", e.expression, e.this),
++            exp.ArrayPrepend: _array_prepend_sql,
+             exp.BitwiseAndAgg: rename_func("BIT_AND"),
+             exp.BitwiseOrAgg: rename_func("BIT_OR"),
+             exp.BitwiseXor: lambda self, e: self.binary(e, "#"),
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index adcfee3..7d85680 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -649,6 +649,13 @@ def _build_try_to_number(args: t.List[exp.Expression]) -> exp.Expression:
+     )
+ 
+ 
++def _array_prepend_sql(self, expression: exp.ArrayPrepend) -> str:
++    array = expression.this
++    if expression.meta.get("array_prepend_null_propagation") is False:
++        array = exp.Coalesce(this=array, expressions=[exp.Array(expressions=[])])
++    return self.func("ARRAY_PREPEND", array, expression.expression)
++
++
+ class Snowflake(Dialect):
+     # https://docs.snowflake.com/en/sql-reference/identifiers-syntax
+     NORMALIZATION_STRATEGY = NormalizationStrategy.UPPERCASE
+@@ -1515,6 +1522,7 @@ class Snowflake(Dialect):
+             exp.Array: transforms.preprocess([transforms.inherit_struct_field_names]),
+             exp.ArrayConcat: lambda self, e: self.arrayconcat_sql(e, name="ARRAY_CAT"),
+             exp.ArrayAppend: array_append_sql("ARRAY_APPEND"),
++            exp.ArrayPrepend: _array_prepend_sql,
+             exp.ArrayContains: lambda self, e: self.func(
+                 "ARRAY_CONTAINS",
+                 e.expression
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index 9008c12..ee214a6 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -100,6 +100,13 @@ def _dateadd_sql(self: Spark.Generator, expression: exp.TsOrDsAdd | exp.Timestam
+     return this
+ 
+ 
++def _array_prepend_sql(self, expression: exp.ArrayPrepend) -> str:
++    array = expression.this
++    if expression.meta.get("array_prepend_null_propagation") is False:
++        array = exp.Coalesce(this=array, expressions=[exp.Anonymous(this="ARRAY")])
++    return self.func("ARRAY_PREPEND", array, expression.expression)
++
++
+ def _groupconcat_sql(self: Spark.Generator, expression: exp.GroupConcat) -> str:
+     if self.dialect.version < (4,):
+         expr = exp.ArrayToString(
+@@ -169,6 +176,8 @@ class Spark(Spark2):
+ 
+         FUNCTION_PARSERS = {
+             **Spark2.Parser.FUNCTION_PARSERS,
++            "PERCENTILE_APPROX": lambda self: self._parse_approx_quantile(allow_distinct=True),
++            "APPROX_PERCENTILE": lambda self: self._parse_approx_quantile(allow_distinct=True),
+             "SUBSTR": lambda self: self._parse_substring(),
+         }
+ 
+@@ -213,6 +222,7 @@ class Spark(Spark2):
+                 "ARRAY_COMPACT", self.func("ARRAY", *e.expressions)
+             ),
+             exp.ArrayAppend: array_append_sql("ARRAY_APPEND"),
++            exp.ArrayPrepend: _array_prepend_sql,
+             exp.BitwiseAndAgg: rename_func("BIT_AND"),
+             exp.BitwiseOrAgg: rename_func("BIT_OR"),
+             exp.BitwiseXorAgg: rename_func("BIT_XOR"),
+diff --git a/sqlglot/dialects/spark2.py b/sqlglot/dialects/spark2.py
+index 5b0903f..19b7f80 100644
+--- a/sqlglot/dialects/spark2.py
++++ b/sqlglot/dialects/spark2.py
+@@ -189,6 +189,8 @@ class Spark2(Hive):
+ 
+         FUNCTION_PARSERS = {
+             **Hive.Parser.FUNCTION_PARSERS,
++            "PERCENTILE_APPROX": lambda self: self._parse_approx_quantile(),
++            "APPROX_PERCENTILE": lambda self: self._parse_approx_quantile(),
+             "BROADCAST": lambda self: self._parse_join_hint("BROADCAST"),
+             "BROADCASTJOIN": lambda self: self._parse_join_hint("BROADCASTJOIN"),
+             "MAPJOIN": lambda self: self._parse_join_hint("MAPJOIN"),
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..d1fbc9f 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -30,6 +30,23 @@ def st_distance_sphere(self, expression: exp.StDistance) -> str:
+     return self.func("ST_Distance_Sphere", point1_x, point1_y, point2_x, point2_y)
+ 
+ 
++def _rollup_sql(self, expression: exp.RollupProperty) -> str:
++    indexes = []
++    for index in expression.expressions:
++        columns = ", ".join(self.sql(column) for column in index.expressions)
++        text = f"{self.sql(index, 'this')}({columns})"
++        if index.args.get("from"):
++            text += f" FROM {self.sql(index, 'from')}"
++        properties = index.args.get("properties")
++        if properties:
++            pairs = []
++            for prop in properties:
++                pairs.append(f"{self.sql(prop, 'this')}={self.sql(prop, 'value')}")
++            text += f" PROPERTIES ({', '.join(pairs)})"
++        indexes.append(text)
++    return f"ROLLUP ({', '.join(indexes)})"
++
++
+ class StarRocks(MySQL):
+     STRICT_JSON_PATH_SYNTAX = False
+     INDEX_OFFSET = 1
+@@ -59,6 +76,7 @@ class StarRocks(MySQL):
+             "PARTITION BY": lambda self: self._parse_partition_by_opt_range(),
+             "PROPERTIES": lambda self: self._parse_wrapped_properties(),
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
++            "ROLLUP": lambda self: self._parse_rollup_property(),
+         }
+ 
+         def _parse_create(self) -> exp.Create | exp.Command:
+@@ -75,6 +93,24 @@ class StarRocks(MySQL):
+ 
+             return create
+ 
++        def _parse_rollup_property(self) -> exp.RollupProperty:
++            indexes = self._parse_wrapped_csv(self._parse_rollup_index)
++            return self.expression(exp.RollupProperty, expressions=indexes)
++
++        def _parse_rollup_index(self) -> exp.RollupIndex:
++            name = self._parse_id_var(any_token=True)
++            columns = self._parse_wrapped_csv(self._parse_column)
++            base = self._match_text_seq("FROM") and self._parse_id_var(any_token=True)
++            properties = None
++            if self._match_text_seq("PROPERTIES"):
++                properties = self._parse_wrapped_csv(self._parse_property)
++            return self.expression(
++                exp.RollupIndex,
++                this=name,
++                expressions=columns,
++                **{"from": base, "properties": properties},
++            )
++
+         def _parse_unnest(self, with_alias: bool = True) -> t.Optional[exp.Unnest]:
+             unnest = super()._parse_unnest(with_alias=with_alias)
+ 
+@@ -147,6 +183,7 @@ class StarRocks(MySQL):
+             exp.PrimaryKey: exp.Properties.Location.POST_SCHEMA,
+             exp.UniqueKeyProperty: exp.Properties.Location.POST_SCHEMA,
+             exp.PartitionByRangeProperty: exp.Properties.Location.POST_SCHEMA,
++            exp.RollupProperty: exp.Properties.Location.POST_SCHEMA,
+         }
+ 
+         TRANSFORMS = {
+@@ -163,6 +200,7 @@ class StarRocks(MySQL):
+             exp.JSONExtractScalar: arrow_json_extract_sql,
+             exp.JSONExtract: arrow_json_extract_sql,
+             exp.Property: property_sql,
++            exp.RollupProperty: _rollup_sql,
+             exp.RegexpLike: rename_func("REGEXP"),
+             exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),
+             exp.StDistance: st_distance_sphere,
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index bff0c96..e13b631 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -2856,6 +2856,14 @@ class GrantPrincipal(Expression):
+     arg_types = {"this": True, "kind": False}
+ 
+ 
++class RollupIndex(Expression):
++    arg_types = {"this": True, "expressions": True, "from": False, "properties": False}
++
++
++class RollupProperty(Expression):
++    arg_types = {"expressions": True}
++
++
+ class AllowedValuesProperty(Expression):
+     arg_types = {"expressions": True}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 78dd6c0..e7b200f 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -574,6 +574,7 @@ class Generator(metaclass=_Generator):
+     EXPRESSION_PRECEDES_PROPERTIES_CREATABLES: t.Set[str] = set()
+ 
+     PROPERTIES_LOCATION = {
++        exp.RollupProperty: exp.Properties.Location.UNSUPPORTED,
+         exp.AllowedValuesProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.AlgorithmProperty: exp.Properties.Location.POST_CREATE,
+         exp.AutoIncrementProperty: exp.Properties.Location.POST_SCHEMA,
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 0745fdc..e884b29 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6114,6 +6114,12 @@ class Parser(metaclass=_Parser):
+                     func = func_builder(args)
+ 
+                 func = self.validate_expression(func, args)
++                if isinstance(func, exp.ArrayPrepend):
++                    dialect_name = self.dialect.__class__.__name__.lower()
++                    if dialect_name in ("snowflake", "spark", "databricks"):
++                        func.meta["array_prepend_null_propagation"] = True
++                    elif dialect_name in ("duckdb", "postgres"):
++                        func.meta["array_prepend_null_propagation"] = False
+                 if self.dialect.PRESERVE_ORIGINAL_NAMES:
+                     func.meta["name"] = this
+ 
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 01af22c..6b2dd27 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -16,6 +16,7 @@ EXPRESSION_METADATA = {
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+             exp.Acos,
++            exp.Asin,
+             exp.Atan,
+             exp.Cbrt,
+             exp.Corr,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index ad4a6cf..9b9df49 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         exp_type: {"returns": exp.DataType.Type.DOUBLE}
+         for exp_type in {
++            exp.Asinh,
+             exp.Acosh,
+             exp.Atanh,
+             exp.Sec,

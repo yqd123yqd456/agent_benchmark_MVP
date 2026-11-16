@@ -44,7 +44,8 @@ def main() -> None:
     rec = ev.run_tests_in_container(spec["image_name"], "", hidden, out, args.workers,
                                     cpus=args.cpus, memory=args.memory)
     (out / "test_results.json").write_text(json.dumps(rec["tests"], indent=0, sort_keys=True))
-    res = ev.grade(rec, spec["FAIL_TO_PASS"], spec["PASS_TO_PASS"], info)
+    known = list(spec.get("known_failures") or (spec.get("reference_not_passing", []) + spec.get("flaky_excluded", [])))
+    res = ev.grade(rec, spec["FAIL_TO_PASS"], spec["PASS_TO_PASS"], info, known)
     (out / "score.json").write_text(json.dumps(res, indent=2))
     cases["base"] = (res, rec["tests"])
     if res["category"] != ev.FUNCTIONAL_FAIL or res["f2p_passed"] != 0:

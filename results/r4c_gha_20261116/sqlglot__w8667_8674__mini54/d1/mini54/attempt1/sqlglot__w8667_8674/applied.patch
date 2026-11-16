@@ -1,0 +1,126 @@
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index b491504..704c6b6 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -37,6 +37,7 @@ class Oracle(Dialect):
+         "HH12": "%I",  # alias for HH
+         "HH24": "%H",  # Hour of day (0-23)
+         "IW": "%V",  # Calendar week of year (1-52 or 1-53), as defined by the ISO 8601 standard
++        "IYYY": "%G",
+         "MI": "%M",  # Minute (0-59)
+         "MM": "%m",  # Month (01-12; January = 01)
+         "MON": "%b",  # Abbreviated name of month
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 30a7cde..48af152 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -58,6 +58,8 @@ class Postgres(Dialect):
+         "day": "%Aenlower",  # tuesday
+         "dy": "%aenlower",  # tue
+         "TZ": "%Z",  # uppercase timezone name
++        "IYYY": "%G",
++        "IW": "%V",
+         "US": "%f",  # zero padded microsecond
+         "ww": "%U",  # 1-based week of year
+         "WW": "%U",  # 1-based week of year
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index d3da450..78b04fe 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -689,6 +689,10 @@ class BigQueryGenerator(generator.Generator):
+         return self.sql(exp.cast(prefixed, exp.DType.BIGINT, copy=False))
+ 
+     def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
++        if expression.find_ancestor(exp.Window):
++            self.unsupported("APPROX_QUANTILES does not support window functions")
++            return self.function_fallback_sql(expression)
++
+         # The k/n quantile is APPROX_QUANTILES(x, n)[k], e.g. 0.95 -> n = 20, k = 19. n is at most
+         # 100,000, so the quantile has at most 5 decimal places, and Decimal comparisons are exact
+         quantile = expression.args["quantile"]
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index b84086a..8fe4cda 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -344,7 +344,7 @@ def _eliminate_dot_variant_lookup(expression: exp.Expr) -> exp.Expr:
+         # Additionally, at the time of writing this, BigQuery is the only dialect that produces a
+         # `TableAlias` node that only fills `columns` and not `this`, due to `UNNEST_COLUMN_ONLY`.
+         unnest_aliases = set()
+-        for unnest in find_all_in_scope(expression, exp.Unnest):
++        for unnest in find_all_in_scope(expression.this, exp.Unnest):
+             unnest_alias = unnest.args.get("alias")
+             if (
+                 isinstance(unnest_alias, exp.TableAlias)
+@@ -354,7 +354,7 @@ def _eliminate_dot_variant_lookup(expression: exp.Expr) -> exp.Expr:
+                 unnest_aliases.add(unnest_alias.columns[0].name)
+ 
+         if unnest_aliases:
+-            for c in find_all_in_scope(expression, exp.Column):
++            for c in find_all_in_scope(expression.this, exp.Column):
+                 if c.table in unnest_aliases:
+                     bracket_lhs = c.args["table"]
+                     bracket_rhs = exp.Literal.string(c.name)
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index c0e35e9..f144973 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -790,14 +790,16 @@ def _qualify_positional_column(
+     # on the referenced source.
+     scope_pivot = next((pivot for pivot in scope.pivots if pivot.alias == column_table), None)
+     if not scope_pivot:
+-        scope_pivot = next(
+-            (
+-                pivot
+-                for pivot in reversed(scope.pivots)
+-                if pivot.parent and pivot.parent.alias_or_name == column_table
+-            ),
+-            None,
+-        )
++        source = scope.sources.get(column_table)
++        if not isinstance(source, exp.Table) or source.args.get('pivots'):
++            scope_pivot = next(
++                (
++                    pivot
++                    for pivot in reversed(scope.pivots)
++                    if pivot.parent and pivot.parent.alias_or_name == column_table
++                ),
++                None,
++            )
+ 
+     if pivots or scope_pivot or not source_columns or "*" in source_columns:
+         if scope_pivot:
+@@ -935,12 +937,14 @@ def _qualify_columns(
+     available: t.Collection[str] = (
+         resolver.get_source_columns(pivoted_source) if pivoted_source in scope.sources else []
+     )
++    source = scope.sources.get(pivoted_source) if pivoted_source else None
++    has_pivot_alias = bool(source and isinstance(source, exp.Table) and source.args.get('pivots'))
+ 
+     for pivot in pivots:
+         for column in pivot.find_all(exp.Column):
+             if column.table:
+                 continue
+-            if column.name in resolver.all_columns:
++            if column.name in resolver.all_columns and not has_pivot_alias:
+                 table = resolver.get_table(column.name)
+                 if table:
+                     column.set("table", table)
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 96ce78e..637e7e5 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5423,10 +5423,12 @@ class Parser:
+             bucket_field = self._parse_field()
+         elif self._match_set((TokenType.PERCENT, TokenType.MOD)):
+             percent = num
+-        elif self._match(TokenType.ROWS) or not self.dialect.TABLESAMPLE_SIZE_IS_PERCENT:
++        elif self._match(TokenType.ROWS):
+             size = num
+-        else:
++        elif self.dialect.TABLESAMPLE_SIZE_IS_PERCENT:
+             percent = num
++        else:
++            size = num
+ 
+         if matched_l_paren:
+             self._match_r_paren()

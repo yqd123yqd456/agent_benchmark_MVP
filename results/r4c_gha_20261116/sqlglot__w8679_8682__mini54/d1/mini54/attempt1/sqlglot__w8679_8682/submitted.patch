@@ -1,0 +1,84 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 5352a29..4a3533f 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -5,7 +5,7 @@ from sqlglot.dialects.dialect import UsingColumnOrder
+ from sqlglot.dialects.mysql import MySQL
+ from sqlglot.generators.starrocks import StarRocksGenerator
+ from sqlglot.parsers.starrocks import StarRocksParser
+-from sqlglot.tokens import TokenType
++from sqlglot.tokens import TokenType, Tokenizer
+ 
+ 
+ class StarRocks(MySQL):
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 96ce78e..0524b74 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -1209,7 +1209,7 @@ class Parser:
+ 
+     UNARY_PARSERS: t.ClassVar = {
+         TokenType.PLUS: lambda self: self._parse_unary(),  # Unary + is handled as a no-op
+-        TokenType.NOT: lambda self: self.expression(exp.Not(this=self._parse_equality())),
++        TokenType.NOT: lambda self: self.expression(exp.Not(this=self._parse_unary())),
+         TokenType.TILDE: lambda self: self.expression(exp.BitwiseNot(this=self._parse_unary())),
+         TokenType.DASH: lambda self: self.expression(exp.Neg(this=self._parse_unary())),
+         TokenType.PIPE_SLASH: lambda self: self.expression(exp.Sqrt(this=self._parse_unary())),
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index ef52652..4ffe636 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -69,17 +69,16 @@ class MySQLParser(parser.Parser):
+         TokenType.CHARACTER_SET,
+     }
+ 
+-    CONJUNCTION = {
+-        **parser.Parser.CONJUNCTION,
+-        TokenType.DAMP: exp.And,
+-        TokenType.XOR: exp.Xor,
+-    }
+-
+     DISJUNCTION = {
+         **parser.Parser.DISJUNCTION,
+         TokenType.DPIPE: exp.Or,
+     }
+ 
++    CONJUNCTION = {
++        **parser.Parser.CONJUNCTION,
++        TokenType.DAMP: exp.And,
++    }
++
+     TABLE_ALIAS_TOKENS = (
+         (parser.Parser.TABLE_ALIAS_TOKENS | {TokenType.ANTI, TokenType.SEMI})
+         - parser.Parser.TABLE_INDEX_HINT_TOKENS
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..de74501 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -9,7 +9,7 @@ from sqlglot.dialects.dialect import (
+ )
+ from sqlglot.helper import is_int, seq_get
+ from sqlglot.parsers.mysql import MySQLParser
+-from sqlglot.tokens import TokenType
++from sqlglot.tokens import TokenType, Tokenizer
+ 
+ # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/
+ AGGREGATE_COLUMN_CONSTRAINTS = ("SUM", "MAX", "MIN", "REPLACE", "REPLACE_IF_NOT_NULL", "HLL_UNION")
+@@ -48,6 +48,7 @@ class StarRocksParser(MySQLParser):
+     # StarRocks supports LEFT SEMI JOIN and LEFT ANTI JOIN natively
+     # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_JOIN/
+     TABLE_ALIAS_TOKENS = MySQLParser.TABLE_ALIAS_TOKENS - {TokenType.ANTI, TokenType.SEMI}
++    COMMANDS = {*Tokenizer.COMMANDS, TokenType.EXPORT, TokenType.INSTALL, TokenType.PIVOT, TokenType.UNPIVOT} - {TokenType.SHOW}
+ 
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
+@@ -108,6 +109,9 @@ class StarRocksParser(MySQLParser):
+             exp.RollupProperty(expressions=self._parse_wrapped_csv(parse_rollup_index))
+         )
+ 
++    def _parse_command(self) -> exp.Command:
++        return super()._parse_command()
++
+     def _parse_create(self) -> exp.Create | exp.Command:
+         create = super()._parse_create()
+ 

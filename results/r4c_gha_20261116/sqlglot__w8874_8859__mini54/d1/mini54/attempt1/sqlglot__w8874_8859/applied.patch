@@ -1,0 +1,49 @@
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 87bfac3..a845f65 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -89,8 +89,8 @@ class OracleGenerator(generator.Generator):
+         exp.StrPosition: lambda self, e: strposition_sql(
+             self, e, func_name="INSTR", supports_position=True, supports_occurrence=True
+         ),
+-        exp.StrToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this, self.format_time(e)),
+-        exp.StrToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e)),
++        exp.StrToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this, self.format_time(e), e.args.get("nlsparam")),
++        exp.StrToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e), e.args.get("nlsparam")),
+         exp.Subquery: lambda self, e: self.subquery_sql(e, sep=" "),
+         exp.Substring: rename_func("SUBSTR"),
+         exp.Table: lambda self, e: self.table_sql(e, sep=" "),
+diff --git a/sqlglot/optimizer/eliminate_joins.py b/sqlglot/optimizer/eliminate_joins.py
+index cd648d9..30b6bb0 100644
+--- a/sqlglot/optimizer/eliminate_joins.py
++++ b/sqlglot/optimizer/eliminate_joins.py
+@@ -84,6 +84,8 @@ def _is_joined_on_all_unique_outputs(scope: Scope, join: exp.Join) -> bool:
+         return False
+ 
+     _, join_keys, _ = join_condition(join)
++    if any(not isinstance(key, exp.Column) for key in join_keys):
++        return False
+     remaining_unique_outputs = unique_outputs - {c.name for c in join_keys}
+     return not remaining_unique_outputs
+ 
+diff --git a/sqlglot/parsers/sqlite.py b/sqlglot/parsers/sqlite.py
+index 019749d..a92cb43 100644
+--- a/sqlglot/parsers/sqlite.py
++++ b/sqlglot/parsers/sqlite.py
+@@ -148,9 +148,13 @@ class SQLiteParser(parser.Parser):
+             is_node = this.this
+             wrapped_in_not = True
+ 
+-        if isinstance(is_node, exp.Is) and not isinstance(
+-            is_node.expression, (exp.Null, exp.Boolean)
+-        ):
++        expression = is_node.expression if isinstance(is_node, exp.Is) else None
++        while isinstance(expression, exp.Paren):
++            expression = expression.this
++
++        if isinstance(is_node, exp.Is) and isinstance(expression, (exp.Null, exp.Boolean)):
++            this = exp.Not(this=exp.Is(this=is_node.this, expression=expression)) if wrapped_in_not else exp.Is(this=is_node.this, expression=expression)
++        elif isinstance(is_node, exp.Is):
+             cls = exp.NullSafeNEQ if wrapped_in_not else exp.NullSafeEQ
+             this = cls(this=is_node.this, expression=is_node.expression)
+ 

@@ -1,0 +1,105 @@
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 4550f7e..def0f16 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -52,7 +52,6 @@ class DatabricksGenerator(SparkGenerator):
+             exp.Select: transforms.preprocess(
+                 [
+                     transforms.eliminate_distinct_on,
+-                    transforms.unnest_to_explode,
+                     transforms.any_to_exists,
+                 ]
+             ),
+@@ -118,6 +117,50 @@ class DatabricksGenerator(SparkGenerator):
+     def timeserieskey_sql(self, expression: exp.TimeseriesKey) -> str:
+         return f"{self.sql(expression, 'this')} TIMESERIES"
+ 
++    def unnest_sql(self, expression: exp.Unnest) -> str:
++        args = self.expressions(expression, flat=True)
++        alias = expression.args.get("alias")
++        offset = expression.args.get("offset")
++        lateral = isinstance(expression.parent, exp.Join)
++
++        if offset:
++            ordinality = self.sql(offset) if isinstance(offset, exp.Expr) else "ordinality"
++            base = f"POSEXPLODE({args})" if len(expression.expressions) == 1 else f"POSEXPLODE(ARRAYS_ZIP({args}))"
++            inner = f"SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS {ordinality} FROM {base}"
++            alias_sql = f" AS {self.sql(alias)}" if alias else ""
++            return ("LATERAL " if lateral else "") + f"({inner}){alias_sql}"
++
++        func = "EXPLODE" if len(expression.expressions) == 1 else "INLINE"
++        if len(expression.expressions) > 1:
++            args = f"ARRAYS_ZIP({args})"
++        alias_sql = f" AS {self.sql(alias)}" if alias else ""
++        return ("LATERAL " if lateral else "") + f"{func}({args}){alias_sql}"
++
++    def lateral_sql(self, expression: exp.Lateral) -> str:
++        this = expression.this
++        if isinstance(this, exp.Unnest):
++            args = self.expressions(this, flat=True)
++            alias = expression.args.get("alias")
++            offset = this.args.get("offset")
++            lateral = expression.args.get("cross_apply") is not None or isinstance(expression.parent, exp.Join)
++
++            if offset:
++                ordinality = self.sql(offset) if isinstance(offset, exp.Expr) else "ordinality"
++                base = f"POSEXPLODE({args})" if len(this.expressions) == 1 else f"POSEXPLODE(ARRAYS_ZIP({args}))"
++                inner = f"SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS {ordinality} FROM {base}"
++                alias_sql = f" AS {self.sql(alias)}" if alias else ""
++                sql = f"({inner}){alias_sql}"
++                return f"LATERAL {sql}" if lateral else sql
++
++            func = "EXPLODE" if len(this.expressions) == 1 else "INLINE"
++            if len(this.expressions) > 1:
++                args = f"ARRAYS_ZIP({args})"
++            alias_sql = f" AS {self.sql(alias)}" if alias else ""
++            sql = f"{func}({args}){alias_sql}"
++            return f"LATERAL {sql}" if lateral else sql
++
++        return super().lateral_sql(expression)
++
+     def jsonpath_sql(self, expression: exp.JSONPath) -> str:
+         path = super().jsonpath_sql(expression)
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 474051b..74dc804 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -8643,6 +8643,11 @@ class Parser:
+         if self._match(TokenType.USING):
+             to: exp.Expr | None = exp.DType.CHARACTER_SET.into_expr(kind=self._parse_charset_name())
+         elif self._match(TokenType.COMMA):
++            if self.dialect == "postgres":
++                source = self._parse_var_or_string()
++                self._match(TokenType.COMMA)
++                dest = self._parse_var_or_string()
++                return self.expression(exp.ConvertToCharset(this=this, source=source, dest=dest))
+             to = self._parse_char_charset(self._parse_types())
+         else:
+             to = None
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index dc5362b..4647a4e 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -143,6 +143,9 @@ class PostgresParser(parser.Parser):
+         "BIT_XOR": exp.BitwiseXorAgg.from_arg_list,
+         "BTRIM": exp.Trim.from_arg_list,
+         "VERSION": exp.CurrentVersion.from_arg_list,
++        "CONVERT": lambda args: exp.ConvertToCharset(
++            this=seq_get(args, 0), source=seq_get(args, 1), dest=seq_get(args, 2)
++        ) if len(args) == 3 else exp.Convert.from_arg_list(args),
+         "DATE_TRUNC": build_timestamp_trunc,
+         "DIV": lambda args: exp.cast(binary_from_function(exp.IntDiv)(args), exp.DType.DECIMAL),
+         "GENERATE_SERIES": _build_generate_series,
+@@ -345,9 +348,8 @@ class PostgresParser(parser.Parser):
+         # Attach mode as constraint
+         if param_mode and column_def:
+             constraint = self._create_mode_constraint(param_mode)
+-            if not column_def.args.get("constraints"):
+-                column_def.set("constraints", [])
+-            column_def.args["constraints"].insert(0, constraint)
++            constraints = list(column_def.constraints)
++            column_def.set("constraints", [constraint, *constraints])
+ 
+         return column_def
+ 

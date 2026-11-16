@@ -1,0 +1,216 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index 34ab2bb..9fb7ee5 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -2717,9 +2717,10 @@ def no_make_interval_sql(self: Generator, expression: exp.MakeInterval, sep: str
+         if isinstance(value, exp.Kwarg):
+             value = value.expression
+ 
+-        args.append(f"{value} {unit}")
++        text = value.name if value.is_string else self.sql(value)
++        args.append(f"{text} {unit}")
+ 
+-    return f"INTERVAL '{self.format_args(*args, sep=sep)}'"
++    return f"INTERVAL {self.sql(exp.Literal.string(self.format_args(*args, sep=sep)))}"
+ 
+ 
+ def length_or_char_length_sql(self: Generator, expression: exp.Length) -> str:
+diff --git a/sqlglot/dialects/sqlite.py b/sqlglot/dialects/sqlite.py
+index f0c9fea..905b0a7 100644
+--- a/sqlglot/dialects/sqlite.py
++++ b/sqlglot/dialects/sqlite.py
+@@ -35,6 +35,9 @@ class SQLite(Dialect):
+             "DETACH": TokenType.DETACH,
+             "INDEXED BY": TokenType.INDEXED_BY,
+             "MATCH": TokenType.MATCH,
++            # SQLite's REAL, FLOAT and DOUBLE are all 8-byte IEEE floats
++            "FLOAT": TokenType.DOUBLE,
++            "REAL": TokenType.DOUBLE,
+         }
+ 
+         KEYWORDS.pop("/*+")
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 2cfd1a7..b3ec291 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -2174,7 +2174,7 @@ class Generator:
+     def property_name(self, expression: exp.Property, string_key: bool = False) -> str:
+         if isinstance(expression.this, exp.Dot):
+             return self.sql(expression, "this")
+-        return f"'{expression.name}'" if string_key else expression.name
++        return self.sql(exp.Literal.string(expression.name)) if string_key else expression.name
+ 
+     def property_sql(self, expression: exp.Property) -> str:
+         property_cls = expression.__class__
+@@ -4112,8 +4112,8 @@ class Generator:
+             if this:
+                 interval_keyword = f"{interval_keyword} " if interval_keyword else ""
+                 if unit_expression and isinstance(unit_expression, exp.IntervalSpan):
+-                    return f"{interval_keyword}'{this}'{unit}"
+-                return f"{interval_keyword}'{this}{unit}'"
++                    return f"{interval_keyword}{self.sql(exp.Literal.string(this))}{unit}"
++                return f"{interval_keyword}{self.sql(exp.Literal.string(f'{this}{unit}'))}"
+             return f"{interval_keyword}{unit}"
+ 
+         this = self.sql(expression, "this")
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index cf74d65..c10f245 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -429,6 +429,7 @@ class BigQueryGenerator(generator.Generator):
+         exp.DateFromUnixDate: rename_func("DATE_FROM_UNIX_DATE"),
+         exp.Day: _extract_part("DAY"),
+         exp.DayOfMonth: _extract_part("DAY"),
++        exp.DayOfWeek: _extract_part("DAYOFWEEK"),
+         exp.DayOfWeekIso: _day_of_week_iso_sql,
+         exp.DayOfYear: _extract_part("DAYOFYEAR"),
+         exp.Filter: no_filter_sql,
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 5af8cd9..f3e4259 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -435,9 +435,14 @@ class ClickHouseGenerator(generator.Generator):
+     def contains_sql(self, expression: exp.Contains) -> str:
+         # ClickHouse has no CONTAINS; the comparison needs parentheses inside another operator
+         result = exp.StrPosition(this=expression.this, substr=expression.expression) > 0
+-        if isinstance(expression.parent, exp.Binary) and not isinstance(
+-            expression.parent, exp.Connector
+-        ):
++        parent = expression.parent
++        needs_parens = (
++            isinstance(parent, exp.Binary) and not isinstance(parent, exp.Connector)
++        ) or (isinstance(parent, exp.Unary) and not isinstance(parent, exp.Not))
++        needs_parens = needs_parens or (
++            isinstance(parent, exp.In) and expression.arg_key == "this"
++        )
++        if needs_parens:
+             return self.sql(exp.paren(result, copy=False))
+         return self.sql(result)
+ 
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 79c109c..08cb3f0 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1795,7 +1795,7 @@ class DuckDBGenerator(generator.Generator):
+         exp.TsOrDsAdd: _date_delta_to_binary_interval_op(),
+         exp.TsOrDsDiff: lambda self, e: self.func(
+             "DATE_DIFF",
+-            f"'{e.args.get('unit') or 'DAY'}'",
++            self.sql(exp.Literal.string(e.args.get("unit") or "DAY")),
+             exp.cast(e.expression, exp.DType.TIMESTAMP),
+             exp.cast(e.this, exp.DType.TIMESTAMP),
+         ),
+diff --git a/sqlglot/generators/exasol.py b/sqlglot/generators/exasol.py
+index da510bc..a598ec7 100644
+--- a/sqlglot/generators/exasol.py
++++ b/sqlglot/generators/exasol.py
+@@ -101,11 +101,11 @@ def _trunc_sql(
+     expr_sql = self.sql(node)
+     if isinstance(node, exp.Literal) and node.is_string:
+         expr_sql = (
+-            f"{kind} '{node.this.replace('T', ' ')}'"
++            f"{kind} {self.sql(exp.Literal.string(node.this.replace('T', ' ')))}"
+             if kind == "TIMESTAMP"
+-            else f"DATE '{node.this}'"
++            else f"DATE {self.sql(exp.Literal.string(node.this))}"
+         )
+-    return f"DATE_TRUNC('{unit}', {expr_sql})"
++    return f"DATE_TRUNC({self.sql(exp.Literal.string(unit))}, {expr_sql})"
+ 
+ 
+ def _date_trunc_sql(self: ExasolGenerator, expression: exp.DateTrunc) -> str:
+diff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py
+index 827de5a..08b2479 100644
+--- a/sqlglot/generators/presto.py
++++ b/sqlglot/generators/presto.py
+@@ -1,5 +1,6 @@
+ from __future__ import annotations
+ 
++import re
+ import typing as t
+ 
+ from sqlglot import exp, generator, transforms
+@@ -636,8 +637,13 @@ class PrestoGenerator(generator.Generator):
+         return f"CAST(ROW({', '.join(values)}) AS ROW({', '.join(schema)}))"
+ 
+     def interval_sql(self, expression: exp.Interval) -> str:
+-        if expression.this and expression.text("unit").upper().startswith("WEEK"):
+-            return f"({expression.this.name} * INTERVAL '7' DAY)"
++        this = expression.this
++        if (
++            this
++            and expression.text("unit").upper().startswith("WEEK")
++            and not (this.is_string and not re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*", this.name))
++        ):
++            return f"({this.name} * INTERVAL '7' DAY)"
+         return super().interval_sql(expression)
+ 
+     def transaction_sql(self, expression: exp.Transaction) -> str:
+diff --git a/sqlglot/generators/spark2.py b/sqlglot/generators/spark2.py
+index ceec421..faa929b 100644
+--- a/sqlglot/generators/spark2.py
++++ b/sqlglot/generators/spark2.py
+@@ -258,7 +258,7 @@ class Spark2Generator(HiveGenerator):
+ 
+         # We can't use a non-nested type (eg. STRING) as a schema
+         if expression.to.args.get("nested") and (is_parse_json(arg) or is_json_extract):
+-            schema = f"'{self.sql(expression, 'to')}'"
++            schema = self.sql(exp.Literal.string(self.sql(expression, "to")))
+             return self.func("FROM_JSON", arg if is_json_extract else arg.this, schema)
+ 
+         if is_parse_json(expression):
+diff --git a/sqlglot/generators/sqlite.py b/sqlglot/generators/sqlite.py
+index 3e027c1..994f083 100644
+--- a/sqlglot/generators/sqlite.py
++++ b/sqlglot/generators/sqlite.py
+@@ -269,7 +269,7 @@ class SQLiteGenerator(generator.Generator):
+                 ),
+             )
+         modifier = modifier.name if modifier.is_string else self.sql(modifier)
+-        modifier = f"'{modifier} {unit.name}'" if unit else f"'{modifier}'"
++        modifier = self.sql(exp.Literal.string(f"{modifier} {unit.name}" if unit else modifier))
+         return self.func("DATE", expression.this, modifier)
+ 
+     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
+diff --git a/sqlglot/generators/tsql.py b/sqlglot/generators/tsql.py
+index 79ea261..22dac3a 100644
+--- a/sqlglot/generators/tsql.py
++++ b/sqlglot/generators/tsql.py
+@@ -667,7 +667,9 @@ class TSQLGenerator(generator.Generator):
+     def alter_sql(self, expression: exp.Alter) -> str:
+         actions = expression.args.get("actions") or []
+         if len(actions) == 1 and isinstance(actions[0], exp.AlterRename):
+-            return f"EXEC sp_rename '{self.sql(expression.this)}', '{actions[0].this.name}'"
++            old_name = self.sql(exp.Literal.string(self.sql(expression.this)))
++            new_name = self.sql(exp.Literal.string(actions[0].this.name))
++            return f"EXEC sp_rename {old_name}, {new_name}"
+         return super().alter_sql(expression)
+ 
+     def drop_sql(self, expression: exp.Drop) -> str:
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 6903984..a7adc3e 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6492,7 +6492,11 @@ class Parser:
+             except ValueError:
+                 self.raise_error(f"Invalid numeric interval literal: {this.name!r}")
+         elif this and this.is_string:
+-            parts = exp.INTERVAL_STRING_RE.findall(this.name)
++            parts = (
++                exp.INTERVAL_STRING_RE.findall(this.name)
++                if exp.INTERVAL_STRING_RE.fullmatch(this.name)
++                else []
++            )
+             if parts and unit:
+                 # Unconsume the eagerly-parsed unit, since the real unit was part of the string
+                 unit = None
+@@ -10252,6 +10256,9 @@ class Parser:
+         options = []
+         while self._curr and not self._match(TokenType.R_PAREN, advance=False):
+             option = self._parse_var(any_token=True)
++            if not option:
++                # Not an option, e.g. a psql variable or "-"; leave it for the caller to handle
++                break
+             prev = self._prev.text.upper()
+ 
+             # Different dialects might separate options and values by white space, "=" and "AS"

@@ -1,0 +1,187 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 17e3a2e..ccee6de 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -1168,6 +1168,7 @@ class Values(Expression, UDTF):
+         "order": False,
+         "limit": False,
+         "offset": False,
++        "pivots": False,
+     }
+ 
+ 
+diff --git a/sqlglot/expressions/temporal.py b/sqlglot/expressions/temporal.py
+index 62b5bc0..1aa35f5 100644
+--- a/sqlglot/expressions/temporal.py
++++ b/sqlglot/expressions/temporal.py
+@@ -454,13 +454,20 @@ class ParseTime(Expression, Func):
+ 
+ 
+ class StrToDate(Expression, Func):
+-    arg_types = {"this": True, "format": False, "safe": False, "default_year": False}
++    arg_types = {
++        "this": True,
++        "format": False,
++        "nlsparam": False,
++        "safe": False,
++        "default_year": False,
++    }
+ 
+ 
+ class StrToTime(Expression, Func):
+     arg_types = {
+         "this": True,
+         "format": True,
++        "nlsparam": False,
+         "zone": False,
+         "safe": False,
+         "target_type": False,
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 54877b4..4c39b9b 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -2862,7 +2862,8 @@ class Generator:
+                 else values
+             )
+             values = self.query_modifiers(expression, values)
+-            return f"{values} AS {alias}" if alias else values
++            pivots = self.expressions(expression, key="pivots", sep="", flat=True)
++            return f"{values} AS {alias}{pivots}" if alias else f"{values}{pivots}"
+ 
+         # Converts `VALUES...` expression into a series of select unions.
+         alias_node = expression.args.get("alias")
+@@ -2885,11 +2886,21 @@ class Generator:
+             # the deep nesting of the resulting exp.Unions. If this is a problem, either increase
+             # `sys.setrecursionlimit` to avoid RecursionErrors, or don't set `pretty`.
+             query = reduce(lambda x, y: exp.union(x, y, distinct=False, copy=False), selects)
+-            return self.subquery_sql(query.subquery(alias_node and alias_node.this, copy=False))
++
++            # The modifiers of the VALUES apply to the resulting union
++            for arg in ("order", "limit", "offset"):
++                if value := expression.args.get(arg):
++                    query.set(arg, value.copy())
++
++            subquery = query.subquery(alias_node and alias_node.this, copy=False)
++            subquery.set("pivots", expression.args.get("pivots"))
++            return self.subquery_sql(subquery)
+ 
+         alias = f" AS {self.sql(alias_node, 'this')}" if alias_node else ""
+         unions = " UNION ALL ".join(self.sql(select) for select in selects)
+-        return f"({unions}){alias}"
++        unions = self.query_modifiers(expression, unions)
++        pivots = self.expressions(expression, key="pivots", sep="", flat=True)
++        return f"({unions}){alias}{pivots}"
+ 
+     def var_sql(self, expression: exp.Var) -> str:
+         return self.sql(expression, "this")
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 87bfac3..a792bdb 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -89,8 +89,12 @@ class OracleGenerator(generator.Generator):
+         exp.StrPosition: lambda self, e: strposition_sql(
+             self, e, func_name="INSTR", supports_position=True, supports_occurrence=True
+         ),
+-        exp.StrToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this, self.format_time(e)),
+-        exp.StrToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e)),
++        exp.StrToTime: lambda self, e: self.func(
++            "TO_TIMESTAMP", e.this, self.format_time(e), e.args.get("nlsparam")
++        ),
++        exp.StrToDate: lambda self, e: self.func(
++            "TO_DATE", e.this, self.format_time(e), e.args.get("nlsparam")
++        ),
+         exp.Subquery: lambda self, e: self.subquery_sql(e, sep=" "),
+         exp.Substring: rename_func("SUBSTR"),
+         exp.Table: lambda self, e: self.table_sql(e, sep=" "),
+diff --git a/sqlglot/optimizer/eliminate_joins.py b/sqlglot/optimizer/eliminate_joins.py
+index cd648d9..b9f2734 100644
+--- a/sqlglot/optimizer/eliminate_joins.py
++++ b/sqlglot/optimizer/eliminate_joins.py
+@@ -84,6 +84,12 @@ def _is_joined_on_all_unique_outputs(scope: Scope, join: exp.Join) -> bool:
+         return False
+ 
+     _, join_keys, _ = join_condition(join)
++
++    # A transformed key (e.g. CAST(col AS DATE)) can map distinct values of a unique column
++    # onto the same value, so it can't be matched against the unique output by name
++    if not all(isinstance(key, exp.Column) for key in join_keys):
++        return False
++
+     remaining_unique_outputs = unique_outputs - {c.name for c in join_keys}
+     return not remaining_unique_outputs
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2237d3d..f5aae4a 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5433,9 +5433,11 @@ class Parser:
+         if is_derived:
+             self._match_r_paren()
+ 
+-        return self.expression(
++        values = self.expression(
+             exp.Values(expressions=expressions, alias=alias or self._parse_table_alias())
+         )
++        values.set("pivots", self._parse_pivots())
++        return values
+ 
+     def _parse_table_sample(self, as_modifier: bool = False) -> exp.TableSample | None:
+         if not self._match(TokenType.TABLE_SAMPLE) and not (
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 9965ee6..03d6f35 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -17,7 +17,15 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+     if len(args) == 1:
+         return exp.Anonymous(this="TO_TIMESTAMP", expressions=args)
+ 
+-    return build_formatted_time(exp.StrToTime)(args, dialect)
++    this = build_formatted_time(exp.StrToTime)(args[:2], dialect)
++    this.set("nlsparam", seq_get(args, 2))
++    return this
++
++
++def _build_to_date(args: list, dialect: Dialect) -> exp.StrToDate:
++    this = build_formatted_time(exp.StrToDate)(args[:2], dialect)
++    this.set("nlsparam", seq_get(args, 2))
++    return this
+ 
+ 
+ class OracleParser(parser.Parser):
+@@ -59,7 +67,7 @@ class OracleParser(parser.Parser):
+         "SQUARE": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),
+         "TO_CHAR": build_timetostr_or_tochar,
+         "TO_TIMESTAMP": _build_to_timestamp,
+-        "TO_DATE": build_formatted_time(exp.StrToDate),
++        "TO_DATE": _build_to_date,
+         "TRUNC": lambda args, dialect: build_trunc(
+             args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit="DD"
+         ),
+diff --git a/sqlglot/parsers/sqlite.py b/sqlglot/parsers/sqlite.py
+index 019749d..9353afc 100644
+--- a/sqlglot/parsers/sqlite.py
++++ b/sqlglot/parsers/sqlite.py
+@@ -148,11 +148,18 @@ class SQLiteParser(parser.Parser):
+             is_node = this.this
+             wrapped_in_not = True
+ 
+-        if isinstance(is_node, exp.Is) and not isinstance(
+-            is_node.expression, (exp.Null, exp.Boolean)
+-        ):
+-            cls = exp.NullSafeNEQ if wrapped_in_not else exp.NullSafeEQ
+-            this = cls(this=is_node.this, expression=is_node.expression)
++        if isinstance(is_node, exp.Is):
++            # e.g. `x IS (TRUE)` is the same predicate as `x IS TRUE`
++            rhs = is_node.expression
++            unwrapped = rhs
++            while isinstance(unwrapped, exp.Paren):
++                unwrapped = unwrapped.this
++
++            if isinstance(unwrapped, (exp.Null, exp.Boolean)):
++                is_node.set("expression", unwrapped)
++            else:
++                cls = exp.NullSafeNEQ if wrapped_in_not else exp.NullSafeEQ
++                this = cls(this=is_node.this, expression=rhs)
+ 
+         return this
+ 

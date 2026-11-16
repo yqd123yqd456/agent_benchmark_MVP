@@ -1,0 +1,193 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index a1dfbc6..3d7b6ba 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -1081,6 +1081,14 @@ class BigQuery(Dialect):
+                     if func_name == "TIMESTAMP":
+                         this = _build_timestamp(this.expression.expressions)
+                         this.set("safe", True)
++                    elif func_name in {
++                        "PARSE_DATE",
++                        "PARSE_DATETIME",
++                        "PARSE_TIME",
++                        "PARSE_TIMESTAMP",
++                    }:
++                        this = self.FUNCTIONS[func_name](this.expression.expressions)
++                        this.set("safe", True)
+ 
+             return this
+ 
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..fb73846 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -583,7 +583,9 @@ def _json_extract_value_array_sql(
+ 
+ 
+ def _cast_to_varchar(arg: t.Optional[exp.Expression]) -> t.Optional[exp.Expression]:
+-    if arg and arg.type and not arg.is_type(exp.DataType.Type.VARCHAR, exp.DataType.Type.UNKNOWN):
++    if arg and arg.type and not arg.is_type(
++        exp.DataType.Type.TEXT, exp.DataType.Type.VARCHAR, exp.DataType.Type.UNKNOWN
++    ):
+         return exp.cast(arg, exp.DataType.Type.VARCHAR)
+     return arg
+ 
+@@ -1477,6 +1479,9 @@ class DuckDB(Dialect):
+             exp.ArrayUniqueAgg: lambda self, e: self.func(
+                 "LIST", exp.Distinct(expressions=[e.this])
+             ),
++            exp.EqualNull: lambda self, e: self.sql(
++                exp.NullSafeEQ(this=e.this, expression=e.expression)
++            ),
+             exp.BitwiseAnd: lambda self, e: self._bitwise_op(e, "&"),
+             exp.BitwiseAndAgg: _bitwise_agg_sql,
+             exp.BitwiseLeftShift: _bitshift_sql,
+@@ -1538,6 +1543,12 @@ class DuckDB(Dialect):
+             exp.JSONBExists: rename_func("JSON_EXISTS"),
+             exp.JSONExtract: _arrow_json_extract_sql,
+             exp.JSONExtractArray: _json_extract_value_array_sql,
++            exp.IsNullValue: lambda self, e: self.sql(
++                exp.EQ(
++                    this=exp.JSONType(this=e.this),
++                    expression=exp.Literal.string("NULL"),
++                )
++            ),
+             exp.JSONFormat: _json_format_sql,
+             exp.JSONValueArray: _json_extract_value_array_sql,
+             exp.Lateral: explode_to_unnest_sql,
+@@ -2262,13 +2273,52 @@ class DuckDB(Dialect):
+             return self.sql(result)
+ 
+         def timefromparts_sql(self, expression: exp.TimeFromParts) -> str:
++            hour = expression.args["hour"]
++            minute = expression.args["min"]
++            second = expression.args["sec"]
+             nano = expression.args.get("nano")
++
++            if (
++                nano is None
++                and all(
++                    isinstance(part, exp.Literal) and part.is_int
++                    for part in (hour, minute, second)
++                )
++                and 0 <= int(hour.this) <= 23
++                and 0 <= int(minute.this) <= 59
++                and 0 <= int(second.this) <= 59
++            ):
++                return rename_func("MAKE_TIME")(self, expression)
++
++            seconds = exp.Add(
++                this=exp.Add(
++                    this=exp.Paren(this=exp.Mul(this=hour, expression=exp.Literal.number(3600))),
++                    expression=exp.Paren(
++                        this=exp.Mul(this=minute, expression=exp.Literal.number(60))
++                    ),
++                ),
++                expression=second,
++            )
+             if nano is not None:
+-                expression.set(
+-                    "sec", expression.args["sec"] + nano.pop() / exp.Literal.number(1000000000.0)
++                seconds = exp.Add(
++                    this=seconds,
++                    expression=exp.Paren(
++                        this=exp.Div(
++                            this=nano,
++                            expression=exp.Literal.number(1000000000.0),
++                        )
++                    ),
+                 )
+ 
+-            return rename_func("MAKE_TIME")(self, expression)
++            return self.sql(
++                exp.Add(
++                    this=exp.Cast(
++                        this=exp.Literal.string("00:00:00"),
++                        to=exp.DataType(this=exp.DataType.Type.TIME),
++                    ),
++                    expression=exp.Interval(this=seconds, unit=exp.var("SECOND")),
++                )
++            )
+ 
+         def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
+             sec = expression.args["sec"]
+@@ -2713,6 +2763,9 @@ class DuckDB(Dialect):
+ 
+                     date = annotate_types(date, dialect=self.dialect)
+ 
++                if date.type and date.is_type(exp.DataType.Type.DATE) and is_date_unit(unit):
++                    return result
++
+                 if date.type and date.is_type(*exp.DataType.TEMPORAL_TYPES):
+                     return self.sql(exp.Cast(this=result, to=date.type))
+             return result
+@@ -2749,6 +2802,13 @@ class DuckDB(Dialect):
+                     result = self.func("DATE_TRUNC", unit, date_time)
+                     return self.sql(exp.Cast(this=result, to=timestamp.type))
+ 
++                if (
++                    timestamp.type
++                    and timestamp.is_type(exp.DataType.Type.DATE)
++                    and is_date_unit(unit)
++                ):
++                    return result
++
+                 if timestamp.type and timestamp.is_type(*exp.DataType.TEMPORAL_TYPES):
+                     return self.sql(exp.Cast(this=result, to=timestamp.type))
+             return result
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index 3600dde..009fffe 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -1523,6 +1523,7 @@ class Snowflake(Dialect):
+             else "CURRENT_TIMESTAMP",
+             exp.DateAdd: date_delta_sql("DATEADD"),
+             exp.DateDiff: date_delta_sql("DATEDIFF"),
++            exp.EqualNull: lambda self, e: self.func("EQUAL_NULL", e.this, e.expression),
+             exp.DatetimeAdd: date_delta_sql("TIMESTAMPADD"),
+             exp.DatetimeDiff: timestampdiff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index d2daf8f..77bfe51 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -6224,6 +6224,16 @@ class Case(Func):
+ 
+ 
+ class Cast(Func):
++    @property
++    def type(self) -> t.Optional[DataType]:
++        return self.to
++
++    @type.setter
++    def type(self, dtype: t.Optional[DataType | DataType.Type | str]) -> None:
++        if dtype and not isinstance(dtype, DataType):
++            dtype = DataType.build(dtype)
++        self._type = dtype  # type: ignore
++
+     arg_types = {
+         "this": True,
+         "to": True,
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 706dc00..f7c3783 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -9,6 +9,7 @@ EXPRESSION_METADATA = {
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+             exp.Acos,
++            exp.Atan,
+             exp.Corr,
+             exp.Cos,
+             exp.Cosh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 47b88fb..48b8614 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -9,4 +9,6 @@ EXPRESSION_METADATA = {
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atanh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Sec: {"returns": exp.DataType.Type.DOUBLE},
+ }

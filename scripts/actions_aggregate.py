@@ -53,6 +53,7 @@ def agent_fields(root: Path, run_id: str, slot: dict, d: dict) -> dict:
     if summ:
         out["cost_usd"] = summ["spent_usd"].get(cond)
         out["access_check_usd"] = (summ.get("access_check_usd") or {}).get(cond)
+        out["api_retry_log_lines"] = (summ.get("api_retry_log_lines") or {}).get(cond)
         row = next((r for r in summ.get("final_rows", []) if r["instance_id"] == iid), None)
         if row:
             out.update({k: row.get(k) for k in ("api_calls", "agent_seconds", "model_query_seconds", "tool_seconds",
@@ -95,6 +96,7 @@ def main() -> None:
     conds = [c["name"] for c in m["conditions"]]
     expected_n = len({t["id"] for t in m["instances"]}) * len(conds) - len(m.get("skip", []))
 
+    n_prs = {t["id"]: t.get("n_prs") for t in m["instances"]}
     final, all_rows, duplicates = [], [], []
     for slot in slots:
         ds = sh.combo_dispatches(args.root, args.run_id, slot)
@@ -109,12 +111,14 @@ def main() -> None:
             meta = d["meta"]
             rows.append({
                 "key": slot["key"], "instance_id": slot["instance_id"], "tier": slot.get("tier"), "shard": slot["shard"],
+                "n_prs": n_prs.get(slot["instance_id"]),
                 "condition": slot["condition"], "model": slot["model"], "tag": d["tag"], "kind": d["kind"],
                 "outcome": sh.outcome_of(d["score"], bool(meta) or d["attempts"] > 0),
                 "category": score.get("category"), "resolved": bool(score.get("resolved")) if score else None,
                 "score": score.get("score") if score else None,
                 "f2p": f"{score.get('f2p_passed')}/{score.get('f2p_total')}" if "f2p_total" in score else None,
-                "p2p_not_passed": score.get("p2p_not_passed"), "eval_seconds": score.get("duration_s"),
+                "p2p_not_passed": score.get("p2p_not_passed"), "unexpected_failures": score.get("unexpected_failures"),
+                "task_version": score.get("task_version"), "eval_seconds": score.get("duration_s"),
                 "patch_bytes": score.get("patch_bytes"), "patch_files_kept": score.get("patch_files_kept"),
                 "patch_files_dropped": score.get("patch_files_dropped"), "patch_files_reverted": score.get("patch_files_reverted"),
                 "grader_version": score.get("eval_version"), "infra_error": score.get("infra_error"),
@@ -156,6 +160,9 @@ def main() -> None:
         return {"expected": len(rows), "valid_scores": len(valid), "resolved": sum(r["outcome"] == "resolved" for r in rows),
                 "model_failure": sum(r["outcome"] == "model_failure" for r in rows),
                 "mean_score_over_valid": round(sum(r.get("score") or 0 for r in valid) / len(valid), 4) if valid else None,
+                "exit_statuses": {s: sum(str(r.get("exit_status")) == s for r in rows) for s in sorted({str(r.get("exit_status")) for r in rows})},
+                "ended_by_step_or_time_limit": sum(r.get("exit_status") in ("LimitsExceeded", "TimeExceeded") for r in rows),
+                "api_retry_log_lines": sum(r.get("api_retry_log_lines") or 0 for r in every),
                 "budget_exceeded": sum(r["outcome"] == "budget_exceeded" for r in rows),
                 "infra_error": sum(r["outcome"] == "infra_error" for r in rows),
                 "missing": sum(r["outcome"] == "missing" for r in rows),
@@ -252,13 +259,14 @@ def main() -> None:
           f"- Complete: **{'yes' if i['complete'] else 'no'}**" + (f"; expectation failures: {expect_fail}" if expect_fail else ""), "",
           "## Per model", ""]
     md += table(["condition", "model", "expected", "valid_scores", "resolved", "model_failure", "mean_score_over_valid",
-                 "budget_exceeded", "infra_error", "missing", "api_cost_usd_estimate", "prompt_tokens", "completion_tokens",
+                 "budget_exceeded", "infra_error", "missing", "ended_by_step_or_time_limit", "exit_statuses", "api_retry_log_lines",
+                 "api_cost_usd_estimate", "prompt_tokens", "completion_tokens",
                  "agent_seconds", "eval_seconds"], [{"condition": c, **v} for c, v in per_model.items()])
     md += ["", "Infrastructure errors, budget stops and missing runs are not model failures. " + summary["api_cost_note"], "",
            "## Per tier (resolved / valid scores)", "", m.get("tier_note") or "", ""]
     md += table(["tier"] + conds, [{"tier": t, **{c: f"{v[c]['resolved']}/{v[c]['valid_scores']}" for c in conds}} for t, v in per_tier.items()])
     md += ["", "## Per task and model", ""]
-    md += table(["instance_id", "tier", "shard", "condition", "outcome", "category", "score", "f2p", "p2p_not_passed", "exit_status",
+    md += table(["instance_id", "n_prs", "tier", "shard", "condition", "outcome", "category", "score", "f2p", "p2p_not_passed", "unexpected_failures", "exit_status",
                  "attempts", "api_calls", "cost_usd", "prompt_tokens", "completion_tokens", "agent_seconds", "model_query_seconds",
                  "tool_seconds", "eval_seconds", "tag", "exit_reason"], sorted(final, key=lambda r: (r["instance_id"], conds.index(r["condition"]))))
     md += ["", "## Tasks on which the models differ", ""] + ([f"- {k}: {v}" for k, v in differ.items()] or ["none"])

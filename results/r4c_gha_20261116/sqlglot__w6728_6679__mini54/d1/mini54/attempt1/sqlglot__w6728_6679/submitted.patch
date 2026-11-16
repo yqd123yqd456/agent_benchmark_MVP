@@ -1,0 +1,130 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..01820a9 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -2331,6 +2331,67 @@ class DuckDB(Dialect):
+ 
+             return self.func("STRUCT_INSERT", this, kv_sql)
+ 
++        def _weekday_num(self, day_name: exp.Expression) -> exp.Expression:
++            day_map = {
++                "MO": 1,
++                "TU": 2,
++                "WE": 3,
++                "TH": 4,
++                "FR": 5,
++                "SA": 6,
++                "SU": 7,
++            }
++
++            if isinstance(day_name, exp.Literal) and day_name.is_string:
++                return exp.Literal.number(day_map[day_name.name[:2].upper()])
++
++            upper_name = exp.func("UPPER", day_name)
++            cases = []
++            for prefix, value in day_map.items():
++                cases.append(exp.When(this=self.func("STARTS_WITH", upper_name, exp.Literal.string(prefix)), true=exp.Literal.number(value)))
++            return exp.Case(ifs=cases)
++
++        def _next_prev_day_sql(self, expression: exp.Expression, add: bool) -> str:
++            date_expr = expression.this
++            day_name = expression.expression
++            n = self._weekday_num(day_name)
++            dow = exp.func("ISODOW", date_expr)
++            if add:
++                offset = exp.Paren(
++                    this=exp.Mod(
++                        this=exp.Paren(
++                            this=exp.Add(
++                                this=exp.Paren(this=exp.Sub(this=n, expression=dow)),
++                                expression=exp.Literal.number(6),
++                            )
++                        ),
++                        expression=exp.Literal.number(7),
++                    )
++                )
++                offset = exp.Add(this=offset, expression=exp.Literal.number(1))
++                date_op = exp.Add(this=date_expr, expression=exp.Interval(this=offset, unit=exp.var("DAY")))
++            else:
++                offset = exp.Paren(
++                    this=exp.Mod(
++                        this=exp.Paren(
++                            this=exp.Add(
++                                this=exp.Paren(this=exp.Sub(this=dow, expression=n)),
++                                expression=exp.Literal.number(6),
++                            )
++                        ),
++                        expression=exp.Literal.number(7),
++                    )
++                )
++                offset = exp.Add(this=offset, expression=exp.Literal.number(1))
++                date_op = exp.Sub(this=date_expr, expression=exp.Interval(this=offset, unit=exp.var("DAY")))
++            return self.sql(exp.cast(date_op, exp.DataType.Type.DATE))
++
++        def nextday_sql(self, expression: exp.NextDay) -> str:
++            return self._next_prev_day_sql(expression, True)
++
++        def previousday_sql(self, expression: exp.PreviousDay) -> str:
++            return self._next_prev_day_sql(expression, False)
++
+         def startswith_sql(self, expression: exp.StartsWith) -> str:
+             return self.func(
+                 "STARTS_WITH",
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..881ad29 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -30,12 +30,16 @@ def unnest_subqueries(expression):
+             continue
+         if scope.external_columns:
+             decorrelate(select, parent, scope.external_columns, next_alias_name)
+-        elif scope.scope_type == ScopeType.SUBQUERY:
++        elif scope.scope_type == ScopeType.SUBQUERY and not _is_generate_series_arg_subquery(select.parent):
+             unnest(select, parent, next_alias_name)
+ 
+     return expression
+ 
+ 
++def _is_generate_series_arg_subquery(expression):
++    return isinstance(expression, exp.Subquery) and isinstance(expression.parent, exp.GenerateSeries)
++
++
+ def unnest(select, parent_select, next_alias_name):
+     if len(select.selects) > 1:
+         return
+diff --git a/sqlglot/typing/__init__.py b/sqlglot/typing/__init__.py
+index 0ac1065..9cee67a 100644
+--- a/sqlglot/typing/__init__.py
++++ b/sqlglot/typing/__init__.py
+@@ -87,6 +87,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acosh,
+             exp.ApproxQuantile,
+             exp.Avg,
+             exp.Exp,
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 4db07af..21ae5bb 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -47,6 +47,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Atan2,
+             exp.Cot,
+         }

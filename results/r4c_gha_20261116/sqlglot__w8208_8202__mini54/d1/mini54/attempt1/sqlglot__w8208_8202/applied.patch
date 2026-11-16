@@ -1,0 +1,63 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..b581b86 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -641,6 +641,31 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         scope.clear_cache()
+ 
+ 
++def _source_column_names(scope: Scope, resolver: Resolver, source_name: str) -> list[str] | None:
++    source = scope.sources.get(source_name)
++    if source is None:
++        return None
++
++    if isinstance(source, Scope):
++        if isinstance(source.expression, exp.Select):
++            columns = [c.alias_or_name for c in source.expression.selects]
++            if columns:
++                return columns
++        return None
++
++    if isinstance(source, exp.Table):
++        columns = resolver.get_source_columns(source_name)
++        if source.args.get("alias") and source.args["alias"].args.get("columns"):
++            alias_columns = [c.name for c in source.args["alias"].args["columns"]]
++            if columns:
++                columns = alias_columns + columns[len(alias_columns):]
++            else:
++                columns = alias_columns
++        return columns or None
++
++    return resolver.get_source_columns(source_name) or None
++
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index 98c2298..a0dc6a8 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -3,6 +3,8 @@ from __future__ import annotations
+ from sqlglot import exp
+ from sqlglot.typing import EXPRESSION_METADATA
+ 
++
++
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
+     **{
+@@ -24,6 +26,13 @@ EXPRESSION_METADATA = {
+             exp.Format,
+             exp.Hex,
+             exp.SplitPart,
++            exp.Normalize,
++        }
++    },
++    **{
++        expr_type: {"returns": exp.DType.DECIMAL}
++        for expr_type in {
++            exp.ToNumber,
+         }
+     },
+     **{

@@ -1,0 +1,245 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 5352a29..fd5810a 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -28,6 +28,24 @@ class StarRocks(MySQL):
+             "HLL": TokenType.HLLSKETCH,
+             "LARGEINT": TokenType.INT128,
+             "REFRESH": TokenType.REFRESH,
++            **dict.fromkeys(
++                (
++                    "ADMIN",
++                    "BACKUP",
++                    "RESTORE",
++                    "RECOVER",
++                    "CANCEL",
++                    "EXPORT",
++                    "SUBMIT",
++                    "PAUSE",
++                    "RESUME",
++                    "STOP",
++                    "DEALLOCATE",
++                    "INSTALL",
++                    "UNINSTALL",
++                ),
++                TokenType.COMMAND,
++            ),
+         }
+         KEYWORDS.pop("IGNORE")
+         KEYWORDS.pop("#>")
+diff --git a/sqlglot/generators/starrocks.py b/sqlglot/generators/starrocks.py
+index 84f1963..9b83ad1 100644
+--- a/sqlglot/generators/starrocks.py
++++ b/sqlglot/generators/starrocks.py
+@@ -9,6 +9,7 @@ from sqlglot.dialects.dialect import (
+     rename_func,
+     weekstart_unit_to_str,
+     inline_array_sql,
++    no_pivot_sql,
+     property_sql,
+     var_map_sql,
+ )
+@@ -103,7 +104,7 @@ class StarRocksGenerator(MySQLGenerator):
+         **{
+             k: v
+             for k, v in MySQLGenerator.TRANSFORMS.items()
+-            if k not in (exp.DateDiff, exp.DateTrunc, exp.Trim)
++            if k not in (exp.DateDiff, exp.DateTrunc, exp.Trim, exp.Pivot)
+         },
+         exp.ArgMax: rename_func("MAX_BY"),
+         exp.ArgMin: rename_func("MIN_BY"),
+@@ -123,6 +124,7 @@ class StarRocksGenerator(MySQLGenerator):
+         # Both MAP forms (two-array MAP([keys], [values]) and variadic MAP(k1, v1, ...))
+         # generate StarRocks' variadic MAP(k1, v1, k2, v2, ...) constructor
+         exp.Map: lambda self, e: var_map_sql(self, e, "MAP"),
++        exp.ToMap: lambda self, e: self.tomap_sql(e),
+         exp.Property: property_sql,
+         exp.RegexpLike: rename_func("REGEXP"),
+         # Inherited from MySQL, minus operations StarRocks supports natively
+@@ -394,6 +396,29 @@ class StarRocksGenerator(MySQLGenerator):
+ 
+         return f"REFRESH {kind}{this}{partition}{force}{mode}"
+ 
++    def pivot_sql(self, expression: exp.Pivot) -> str:
++        if expression.unpivot:
++            return no_pivot_sql(self, expression)
++        return super().pivot_sql(expression).replace("PIVOT (", "PIVOT(")
++
++    def tomap_sql(self, expression: exp.ToMap) -> str:
++        struct = expression.this
++        brackets = []
++        while isinstance(struct, exp.Bracket):
++            brackets.append(struct)
++            struct = struct.this
++
++        entries = []
++        if isinstance(struct, exp.Struct):
++            for entry in struct.expressions:
++                entries.append(f"{self.sql(entry, 'this')}:{self.sql(entry, 'expression')}")
++
++        sql = f"MAP{{{', '.join(entries)}}}"
++        for bracket in reversed(brackets):
++            for index in bracket.expressions:
++                sql += f"[{self.sql(index)}]"
++        return sql
++
+     def datediff_sql(self, expression: exp.DateDiff) -> str:
+         # DATEDIFF compares only the date parts, whereas DATE_DIFF counts elapsed units
+         # https://docs.starrocks.io/docs/sql-reference/sql-functions/date-time-functions/datediff/
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 96ce78e..c8afb56 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -7508,7 +7508,7 @@ class Parser:
+                         )
+                     )
+ 
+-                if isinstance(e.this, exp.Column):
++                if isinstance(e.this, exp.Column) and not parse_map:
+                     e.this.replace(e.this.this)
+             else:
+                 e = self._to_prop_eq(e, index)
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index ef52652..229a25d 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -72,7 +72,6 @@ class MySQLParser(parser.Parser):
+     CONJUNCTION = {
+         **parser.Parser.CONJUNCTION,
+         TokenType.DAMP: exp.And,
+-        TokenType.XOR: exp.Xor,
+     }
+ 
+     DISJUNCTION = {
+@@ -80,6 +79,92 @@ class MySQLParser(parser.Parser):
+         TokenType.DPIPE: exp.Or,
+     }
+ 
++    UNARY_PARSERS = {
++        **parser.Parser.UNARY_PARSERS,
++        TokenType.NOT: lambda self: self._parse_mysql_not(),
++    }
++
++    def _parse_disjunction(self) -> exp.Expr | None:
++        this = self._parse_mysql_xor()
++        while self._match_set(self.DISJUNCTION):
++            comments = self._prev_comments
++            this = self.expression(
++                self.DISJUNCTION[self._prev.token_type](
++                    this=this, expression=self._parse_mysql_xor()
++                ),
++                comments=comments,
++            )
++        return this
++
++    def _parse_mysql_xor(self) -> exp.Expr | None:
++        this = self._parse_conjunction()
++        while self._match(TokenType.XOR):
++            comments = self._prev_comments
++            this = self.expression(
++                exp.Xor(this=this, expression=self._parse_conjunction()), comments=comments
++            )
++        return this
++
++    def _parse_mysql_not(self) -> exp.Expr | None:
++        if self._prev.text == "!":
++            return self.expression(exp.Paren(this=exp.Not(this=self._parse_unary())))
++        return self.expression(exp.Not(this=self._parse_equality()))
++
++    def _parse_bitwise(self) -> exp.Expr | None:
++        this = self._parse_mysql_bitwise_and()
++        while self._match(TokenType.PIPE):
++            this = self.expression(
++                exp.BitwiseOr(this=this, expression=self._parse_mysql_bitwise_and())
++            )
++        return this
++
++    def _parse_mysql_bitwise_and(self) -> exp.Expr | None:
++        this = self._parse_mysql_bitwise_shift()
++        while self._match(TokenType.AMP):
++            this = self.expression(
++                exp.BitwiseAnd(this=this, expression=self._parse_mysql_bitwise_shift())
++            )
++        return this
++
++    def _parse_mysql_bitwise_shift(self) -> exp.Expr | None:
++        this = self._parse_term()
++        while True:
++            if self._match_pair(TokenType.LT, TokenType.LT):
++                this = self.expression(
++                    exp.BitwiseLeftShift(this=this, expression=self._parse_term())
++                )
++            elif self._match_pair(TokenType.GT, TokenType.GT):
++                this = self.expression(
++                    exp.BitwiseRightShift(this=this, expression=self._parse_term())
++                )
++            else:
++                break
++        return this
++
++    def _parse_factor(self, parse_mod: bool = True) -> exp.Expr | None:
++        def parse_operand() -> exp.Expr | None:
++            this = self._parse_unary()
++            while self._match(TokenType.CARET):
++                this = self.expression(exp.BitwiseXor(this=this, expression=self._parse_unary()))
++            return this
++
++        this = self._parse_at_time_zone(parse_operand())
++        while self._match_set(self.FACTOR, advance=False):
++            if not parse_mod and self._curr.token_type == TokenType.MOD:
++                break
++            self._advance()
++            klass = self.FACTOR[self._prev.token_type]
++            comments = self._prev_comments
++            expression = self._parse_at_time_zone(parse_operand())
++            if not expression and klass is exp.IntDiv and self._prev.text.isalpha():
++                self._retreat(self._index - 1)
++                return this
++            this = self.expression(klass(this=this, expression=expression), comments=comments)
++            if isinstance(this, exp.Div):
++                this.set("typed", self.dialect.TYPED_DIVISION)
++                this.set("safe", self.dialect.SAFE_DIVISION)
++        return this
++
+     TABLE_ALIAS_TOKENS = (
+         (parser.Parser.TABLE_ALIAS_TOKENS | {TokenType.ANTI, TokenType.SEMI})
+         - parser.Parser.TABLE_INDEX_HINT_TOKENS
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..8175eaf 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -42,6 +42,34 @@ def _build_time_slice(args: list[exp.Expr]) -> exp.TimeSlice | None:
+ 
+ 
+ class StarRocksParser(MySQLParser):
++    MAP_KEYS_ARE_ARBITRARY_EXPRESSIONS = True
++    ID_VAR_TOKENS = MySQLParser.ID_VAR_TOKENS | {TokenType.MAP}
++
++    NO_PAREN_FUNCTION_PARSERS = {
++        **MySQLParser.NO_PAREN_FUNCTION_PARSERS,
++        "MAP": lambda self: self._parse_map_literal(),
++    }
++
++    def _parse_map_literal(self) -> exp.Expr:
++        if self._match(TokenType.L_PAREN):
++            result = self.expression(parser.build_var_map(self._parse_function_args()))
++            self._match_r_paren(result)
++            return result
++
++        if not self._match(TokenType.L_BRACE, advance=False):
++            return self.expression(exp.column(self._prev.text))
++
++        parsed = self._parse_bracket()
++        if isinstance(parsed, exp.Bracket):
++            # `_parse_bracket` also consumes postfix subscripts. The map constructor
++            # itself must be the bracket's base so MAP{...}[key] stays a map lookup.
++            parent = parsed
++            while isinstance(parent.this, exp.Bracket):
++                parent = parent.this
++            parent.set("this", exp.ToMap(this=parent.this))
++            return parsed
++        return self.expression(exp.ToMap(this=parsed))
++
+     # Unlike MySQL, dropping a column requires the COLUMN keyword
+     ALTER_DROP_REQUIRES_COLUMN = True
+ 

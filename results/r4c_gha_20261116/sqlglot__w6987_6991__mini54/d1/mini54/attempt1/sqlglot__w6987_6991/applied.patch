@@ -1,0 +1,77 @@
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 04d3bba..b1a618c 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -427,6 +427,7 @@ class Postgres(Dialect):
+         }
+ 
+         FUNCTIONS = {
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             **parser.Parser.FUNCTIONS,
+             "ARRAY_PREPEND": lambda args: exp.ArrayPrepend(
+                 this=seq_get(args, 1), expression=seq_get(args, 0)
+diff --git a/sqlglot/dialects/redshift.py b/sqlglot/dialects/redshift.py
+index b988957..1004ca3 100644
+--- a/sqlglot/dialects/redshift.py
++++ b/sqlglot/dialects/redshift.py
+@@ -58,6 +58,7 @@ class Redshift(Postgres):
+ 
+     class Parser(Postgres.Parser):
+         FUNCTIONS = {
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             **Postgres.Parser.FUNCTIONS,
+             "ADD_MONTHS": lambda args: exp.TsOrDsAdd(
+                 this=seq_get(args, 0),
+diff --git a/sqlglot/dialects/trino.py b/sqlglot/dialects/trino.py
+index e12ca99..3d3d9db 100644
+--- a/sqlglot/dialects/trino.py
++++ b/sqlglot/dialects/trino.py
+@@ -24,8 +24,9 @@ class Trino(Presto):
+         }
+ 
+     class Parser(Presto.Parser):
+-        FUNCTION_PARSERS = {
+-            **Presto.Parser.FUNCTION_PARSERS,
++        FUNCTIONS = {
++            "VERSION": exp.CurrentVersion.from_arg_list,
++            **Presto.Parser.FUNCTIONS,
+             "TRIM": lambda self: self._parse_trim(),
+             "JSON_QUERY": lambda self: self._parse_json_query(),
+             "JSON_VALUE": lambda self: self._parse_json_value(),
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 9ba8fd5..ab58906 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6687,7 +6687,8 @@ class Parser(metaclass=_Parser):
+ 
+         this = None
+         if (
+-            self._curr.text.upper() not in self.CONSTRAINT_PARSERS
++            self.dialect.__class__.__name__ == "MySQL"
++            and self._curr.text.upper() not in self.CONSTRAINT_PARSERS
+             and self._next
+             and self._next.token_type == TokenType.L_PAREN
+         ):
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 72880a9..1e45144 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -31,6 +31,7 @@ EXPRESSION_METADATA = {
+             exp.Soundex,
+         }
+     },
++    exp.Split: {"returns": exp.DataType.Type.ARRAY},
+     **{
+         expr_type: {"returns": exp.DataType.Type.BIGINT}
+         for expr_type in {
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 16c73d4..50d0976 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -68,5 +68,6 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+             self, e, "this", "fill_pattern", target_type=exp.DataType.Type.TEXT
+         )
+     },
++    exp.Split: {"returns": exp.DataType.Type.ARRAY},
+     exp.Substring: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
+ }
