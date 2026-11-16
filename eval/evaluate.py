@@ -24,7 +24,8 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-EVAL_VERSION = "1.3"  # 1.1 path guards; 1.2 configurable, recorded CPU/memory limits; 1.3 three stress tests excluded
+EVAL_VERSION = "1.4"  # 1.1 path guards; 1.2 configurable, recorded CPU/memory limits; 1.3 three stress tests excluded;
+# 1.4 any failing/erroring test outside the task's recorded lists and known-failure allowlist blocks "resolved"
 # Stress/performance tests that take ~45% of the suite's CPU time (measured on PR 9088: 36 s, 33 s, 8 s
 # of 173 s). They are never run and never counted as FAIL_TO_PASS or PASS_TO_PASS.
 EXCLUDED_TESTS = {
@@ -132,7 +133,8 @@ def parse_junit(path: Path) -> dict[str, str]:
 def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_dir: Path,
                            workers: int = DEFAULT_WORKERS, timeout: int = DEFAULT_TIMEOUT,
                            allowed_prefixes: tuple[str, ...] = ALLOWED_PREFIXES, *,
-                           cpus: str | None = None, memory: str | None = None) -> dict:
+                           cpus: str | None = None, memory: str | None = None,
+                           test_paths: list[str] | None = None) -> dict:
     """Run the container part. Returns a raw record; per-test statuses are in record["tests"].
 
     `allowed_prefixes` is enforced inside the container; pass () to disable the path guard.
@@ -155,6 +157,8 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
             (stage_dir / "model.patch").write_text(patch_text, encoding="utf-8", newline="\n")
             (stage_dir / "allowed_prefixes.txt").write_text("".join(p + "\n" for p in allowed_prefixes))
             (stage_dir / "excluded_tests.txt").write_text("".join(n + "\n" for n in EXCLUDED_TESTS.values()))
+            # Optional restriction of the test run (coverage audits only; never used for scoring).
+            (stage_dir / "test_paths.txt").write_text("".join(t + "\n" for t in (test_paths or [])))
             shutil.copy(hidden_dir / "tests.tar", stage_dir / "hidden" / "tests.tar")
             shutil.copy(hidden_dir / "deleted.txt", stage_dir / "hidden" / "deleted.txt")
             (stage_dir / "container_eval.sh").write_bytes(CONTAINER_SCRIPT.read_bytes().replace(b"\r\n", b"\n"))
@@ -200,14 +204,22 @@ def run_tests_in_container(image: str, patch_text: str, hidden_dir: Path, out_di
     return rec
 
 
-def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
-    """Turn a raw record into a category and a score in [0, 1]."""
+def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict, known_failures: tuple[str, ...] | list[str] = ()) -> dict:
+    """Turn a raw record into a category and a score in [0, 1].
+
+    `known_failures` is the task's explicit allowlist of tests that were not passing (or were
+    unstable) when the task was validated. Any other test that fails or errors, including a
+    collection error of a whole file, counts as a regression even if it is in neither list
+    (e.g. a test that was skipped during validation).
+    """
     tests = rec.get("tests", {})
     f2p = [t for t in f2p if t not in EXCLUDED_TESTS]
     p2p = [t for t in p2p if t not in EXCLUDED_TESTS]
     f2p_status = {t: tests.get(t, "missing") for t in f2p}
     p2p_bad = {t: tests.get(t, "missing") for t in p2p if tests.get(t) != "passed"}
     f2p_passed = sum(s == "passed" for s in f2p_status.values())
+    listed = set(f2p) | set(p2p) | set(known_failures) | set(EXCLUDED_TESTS)
+    unexpected = {t: st for t, st in tests.items() if st in ("failed", "error") and t not in listed}
     result = {
         "eval_version": EVAL_VERSION,
         "category": None, "resolved": False, "score": 0.0,
@@ -215,6 +227,9 @@ def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
         "p2p_total": len(p2p), "p2p_not_passed": len(p2p_bad),
         "p2p_not_passed_sample": dict(sorted(p2p_bad.items())[:50]),
         "tests_reported": len(tests),
+        "unexpected_failures": len(unexpected), "unexpected_failures_sample": dict(sorted(unexpected.items())[:50]),
+        "score_definition": "fraction of FAIL_TO_PASS tests passing, 0 on any regression; "
+                            "this is a share of target tests, not a share of sub-requirements",
         **patch_info,
         **{k: rec.get(k) for k in ("image", "stage", "apply_mode", "changed_files", "pytest_exit_code",
                                    "timed_out", "duration_s", "infra_error", "resources")},
@@ -237,7 +252,7 @@ def grade(rec: dict, f2p: list[str], p2p: list[str], patch_info: dict) -> dict:
         result["infra_error"] = f"unexpected pytest outcome (exit={rec.get('pytest_exit_code')}, tests={len(tests)})"
     else:
         f2p_ok = len(f2p) > 0 and f2p_passed == len(f2p)
-        p2p_ok = not p2p_bad
+        p2p_ok = not p2p_bad and not unexpected
         if f2p_ok and p2p_ok:
             result["category"] = RESOLVED
         elif f2p_ok:
@@ -261,9 +276,10 @@ def evaluate(instance_id: str, patch_text: str, out_dir: Path, hidden_root: Path
              workers: int = DEFAULT_WORKERS, timeout: int = DEFAULT_TIMEOUT,
              cpus: str | None = None, memory: str | None = None,
              spec_override: dict | None = None, hidden_dir_override: Path | None = None,
-             filter_paths: bool = True) -> dict:
+             filter_paths: bool = True, test_paths: list[str] | None = None) -> dict:
     hidden_dir = hidden_dir_override or hidden_root / instance_id
     spec = spec_override or json.loads((hidden_root / instance_id / "spec.json").read_text())
+    known = list(spec.get("known_failures") or (spec.get("reference_not_passing", []) + spec.get("flaky_excluded", [])))
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "submitted.patch").write_text(patch_text, encoding="utf-8", newline="\n")
 
@@ -284,9 +300,12 @@ def evaluate(instance_id: str, patch_text: str, out_dir: Path, hidden_root: Path
     else:
         rec = run_tests_in_container(spec["image_name"], filtered, hidden_dir, out_dir, workers, timeout,
                                      ALLOWED_PREFIXES if filter_paths else (),
-                                     cpus=cpus, memory=memory)
+                                     cpus=cpus, memory=memory, test_paths=test_paths)
         (out_dir / "test_results.json").write_text(json.dumps(rec["tests"], indent=0, sort_keys=True))
-        result = grade(rec, spec["FAIL_TO_PASS"], spec["PASS_TO_PASS"], patch_info)
+        result = grade(rec, spec["FAIL_TO_PASS"], spec["PASS_TO_PASS"], patch_info, known)
+        if test_paths:  # partial run: only FAIL_TO_PASS statuses are meaningful, never a benchmark score
+            result.update(partial_test_run=True, resolved=False, category="partial_run_not_a_score")
+    result["task_version"] = spec.get("task_version", 1)
     (out_dir / "score.json").write_text(json.dumps(result, indent=2))
     return result
 

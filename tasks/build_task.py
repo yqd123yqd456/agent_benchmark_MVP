@@ -68,6 +68,8 @@ def main() -> None:
     ap.add_argument("--base-runs", type=int, help="validation repetitions of the base state (default: --runs)")
     ap.add_argument("--workers", type=int, default=ev.DEFAULT_WORKERS)
     ap.add_argument("--timeout", type=int, default=ev.DEFAULT_TIMEOUT)
+    ap.add_argument("--task-version", type=int, default=1,
+                    help="bump when the prompt, start state or hidden tests of a task change")
     ap.add_argument("--image-only", action="store_true",
                     help="only (re)build the task image and check that the committed hidden material matches; "
                          "do not re-validate or rewrite hidden/ and tasks/instances/")
@@ -114,6 +116,24 @@ def main() -> None:
     if not test_changed:
         raise SystemExit("PR only deletes tests; unsupported")
     tests_tar = git(repo, "archive", "--format=tar", fix, "--", *test_changed, binary=True)
+    # Supplementary acceptance tests (tasks/acceptance/<id>/...): extra hidden test files for
+    # requirements stated in the prompt that the upstream tests do not check. They never enter
+    # the agent image. Their rationale is recorded in tasks/acceptance/<id>/README.md.
+    acc_dir = ROOT / "tasks" / "acceptance" / iid
+    supplementary = sorted(str(p.relative_to(acc_dir)) for p in acc_dir.rglob("*.py")) if acc_dir.is_dir() else []
+    if supplementary:
+        import io
+        import tarfile
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=io.BytesIO(tests_tar)) as src_tar, tarfile.open(fileobj=buf, mode="w") as out_tar:
+            for member in src_tar.getmembers():
+                out_tar.addfile(member, src_tar.extractfile(member) if member.isfile() else None)
+            for rel in supplementary:
+                data = (acc_dir / rel).read_bytes()
+                info = tarfile.TarInfo(rel)
+                info.size, info.mode = len(data), 0o644
+                out_tar.addfile(info, io.BytesIO(data))
+        tests_tar = buf.getvalue()
     deleted_txt = "".join(p + "\n" for p in test_deleted)
     reference = git(repo, "diff", "--binary", "--no-renames", base, fix, "--", "sqlglot/")
     if args.image_only:
@@ -203,7 +223,25 @@ def main() -> None:
             f2p.append(tid)
         elif r != {"passed"} and r != {"skipped"}:
             ref_not_passing.append(tid)
-    valid = bool(f2p)
+    # Admission: a functional FAIL_TO_PASS test, a clean reference (no failing test, no collection
+    # error), no collection error in any run, and every supplementary test among the targets.
+    collection_errors = sorted({tid for rs in runs.values() for r in rs for tid, st in r.items()
+                                if st == "error" and tid.startswith("::")})
+    sup_modules = {rel[:-3].replace("/", ".") for rel in supplementary}
+    sup_ids = [t for t in all_ids if t.split("::")[0].rsplit(".", 1)[0] in sup_modules]
+    reasons = []
+    if not f2p:
+        reasons.append("no FAIL_TO_PASS test")
+    if ref_not_passing:
+        reasons.append(f"reference state has {len(ref_not_passing)} non-passing test(s)")
+    if collection_errors:
+        reasons.append(f"collection errors: {collection_errors}")
+    if flaky:
+        reasons.append(f"{len(flaky)} unstable test(s) (excluded from both lists; allowed but recorded)")
+    if supplementary and (not sup_ids or any(t not in f2p and t not in p2p for t in sup_ids)):
+        reasons.append("a supplementary acceptance test is not passing with the reference")
+    valid = bool(f2p) and not ref_not_passing and not collection_errors and \
+        not (supplementary and (not sup_ids or any(t not in f2p and t not in p2p for t in sup_ids)))
 
     prompt_file = args.prompts_dir / f"{iid}.md"
     prompt = prompt_file.read_text(encoding="utf-8").strip() if prompt_file.exists() else ""
@@ -213,6 +251,10 @@ def main() -> None:
         "instance_id": iid, "image_name": image, "image_id": image_id,
         "FAIL_TO_PASS": f2p, "PASS_TO_PASS": p2p,
         "flaky_excluded": flaky, "reference_not_passing": ref_not_passing,
+        "known_failures": sorted(set(flaky) | set(ref_not_passing)),
+        "task_version": args.task_version, "supplementary_test_files": supplementary,
+        "supplementary_fail_to_pass": [t for t in sup_ids if t in f2p],
+        "admission_notes": reasons,
         "hidden_test_files": test_changed, "deleted_test_files": test_deleted,
         "validation": {"runs_per_state": args.runs, "base_runs": args.base_runs or args.runs,
                        "eval_version": ev.EVAL_VERSION, "summary": summary, "valid": valid,
@@ -225,7 +267,8 @@ def main() -> None:
         "instance_id": iid, "repo": "tobymao/sqlglot", "repo_url": REPO_URL, "pr_number": args.pr, "member_prs": member_prs or [args.pr], "kind": "composite" if args.window else "single",
         "pr_subject": subject, "fix_commit": fix, "base_commit": base, "fix_commit_date": date,
         "image_name": image, "base_image": args.base_image,
-        "problem_statement": prompt, "prompt_status": "handwritten" if prompt else "missing",
+        "problem_statement": prompt, "prompt_status": "present" if prompt else "missing",
+        "task_version": args.task_version,
         "allowed_patch_paths": list(ev.ALLOWED_PREFIXES),
         "strata": {"src_files": [n[2] for n in numstat],
                    "src_lines_changed": sum(int(n[0]) + int(n[1]) for n in numstat if n[0] != "-"),

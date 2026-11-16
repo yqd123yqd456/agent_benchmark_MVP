@@ -18,6 +18,7 @@
  "base_image": "sqlglot-bench-base:py312-legacy",
  "problem_statement": "Implement the following 4 changes. All parts must be completed, and existing behaviour must otherwise be preserved.\n\n## Part 1: ClickHouse `arrayConcat` is a recognised array-concatenation function\n\nIn the ClickHouse dialect, `arrayConcat(...)` is currently not parsed into the library's array-concatenation expression. It must be parsed as `exp.ArrayConcat` (required interface: the parsed node is an instance of `exp.ArrayConcat`), and it must still be generated with ClickHouse's own spelling.\n\nExample (read and write ClickHouse): `arrayConcat([1, 2], [3, 4])` -> `arrayConcat([1, 2], [3, 4])`, and the parsed expression is an `exp.ArrayConcat`.\n\n## Part 2: `DECLARE` variable statements in Spark and Databricks; T-SQL `DECLARE` no longer emits `AS`\n\nSpark and Databricks variable declarations are not parsed into a structured statement today. Support the syntax `DECLARE [VAR | VARIABLE] name [, name ...] type [DEFAULT expr | = expr]` in both dialects. On output, the optional `VAR` / `VARIABLE` keyword is dropped and a default value is always written with `=`:\n\n- `DECLARE VAR x INT` -> `DECLARE x INT`\n- `DECLARE VARIABLE myvar INT DEFAULT 1` -> `DECLARE myvar INT = 1`\n- `DECLARE x, y, z INT DEFAULT 1` -> `DECLARE x, y, z INT = 1` (several names sharing one type and default)\n- `DECLARE x INT` and `DECLARE x INT = 1` are unchanged.\n\nThis changes existing T-SQL output: T-SQL `DECLARE` used to be generated with an `AS` keyword between the variable name and its type; it must now be generated without `AS`, in every form (scalar types, `TABLE (...)` definitions, user-defined table types, multiple variables, inside procedure bodies). Input with or without `AS` is accepted.\n\n- Old: `DECLARE @X INT = 1` -> `DECLARE @X AS INTEGER = 1`. New: `DECLARE @X INTEGER = 1`.\n- Old: `DECLARE @v1 AS INTEGER = 1, @v2 AS CHAR(1) = 'c'` was kept as is. New: `DECLARE @v1 INTEGER = 1, @v2 CHAR(1) = 'c'`.\n- Old: `DECLARE @X AS TABLE (Id INTEGER NOT NULL, Name VARCHAR(100) NOT NULL)`. New: `DECLARE @X TABLE (Id INTEGER NOT NULL, Name VARCHAR(100) NOT NULL)`.\n- Old: `DECLARE @X AS UserDefinedTableType`. New: `DECLARE @X UserDefinedTableType`.\n\n## Part 3: ClickHouse `arrayDistinct` is a recognised array-distinct function\n\nIn the ClickHouse dialect, `arrayDistinct(expr)` must be parsed as `exp.ArrayDistinct` (required interface: the parsed node is an instance of `exp.ArrayDistinct`) and generated with ClickHouse's spelling.\n\nExample (read and write ClickHouse): `arrayDistinct([1, 2, 2, 3, 1])` -> `arrayDistinct([1, 2, 2, 3, 1])`, and the parsed expression is an `exp.ArrayDistinct`.\n\n## Part 4: Exasol `DENSE_RANK` must not receive arguments\n\nSpark and Databricks allow an argument to `DENSE_RANK`, e.g. `dense_rank(b) OVER (ORDER BY b)`, but Exasol's `DENSE_RANK` takes none, so the generated Exasol SQL fails. `RANK` already drops its argument when generating Exasol; `DENSE_RANK` must behave the same way: when writing Exasol the argument is ignored, while Spark and Databricks output keeps it.\n\nExample, parsing `SELECT a, b, DENSE_RANK(b) OVER (ORDER BY b) FROM (VALUES ('A1', 2), ('A1', 1), ('A2', 3), ('A1', 1)) AS tab(a, b)` in the Exasol dialect:\n\n- Exasol: `SELECT a, b, DENSE_RANK() OVER (ORDER BY b) FROM (VALUES ('A1', 2), ('A1', 1), ('A2', 3), ('A1', 1)) AS tab(a, b)`\n- Spark and Databricks: `SELECT a, b, DENSE_RANK(b) OVER (ORDER BY b NULLS LAST) FROM VALUES ('A1', 2), ('A1', 1), ('A2', 3), ('A1', 1) AS tab(a, b)`\n\nThe existing `RANK` behaviour (same outputs with `RANK` in place of `DENSE_RANK`) must keep working.",
  "prompt_status": "ai_drafted_from_issue_and_pr",
+ "task_version": 1,
  "allowed_patch_paths": [
   "sqlglot/"
  ],
@@ -35,18 +36,6 @@
   "n_fail_to_pass": 8,
   "n_pass_to_pass": 1026
  },
- "prompt_version": 2,
- "task_version": 1,
  "tier": "composite4",
- "sources": {
-  "pr_urls": [
-   "https://github.com/tobymao/sqlglot/pull/7108",
-   "https://github.com/tobymao/sqlglot/pull/7113",
-   "https://github.com/tobymao/sqlglot/pull/7114",
-   "https://github.com/tobymao/sqlglot/pull/7115"
-  ],
-  "issue_urls": [
-   "https://github.com/tobymao/sqlglot/issues/7112"
-  ]
- }
+ "prompt_version": 2
 }
