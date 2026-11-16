@@ -1,0 +1,76 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index bbb4515..9e3788d 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -1598,7 +1598,15 @@ def build_date_delta(
+ 
+ def build_date_delta_with_interval(
+     expression_class: Type[E],
++    allow_plain_number: bool = False,
+ ) -> t.Callable[[BuilderArgs], E | None]:
++    """
++    Builds a date delta function that takes an INTERVAL as its second argument.
++
++    If `allow_plain_number` is set, a non-INTERVAL second argument is treated as a number of days,
++    e.g. `DATE_SUB(x, 3)` is equivalent to `DATE_SUB(x, INTERVAL 3 DAY)`.
++    """
++
+     def _builder(args: BuilderArgs) -> E | None:
+         if len(args) < 2:
+             return None
+@@ -1606,6 +1614,8 @@ def build_date_delta_with_interval(
+         interval = args[1]
+ 
+         if not isinstance(interval, exp.Interval):
++            if allow_plain_number:
++                return expression_class(this=args[0], expression=interval, unit=exp.var("DAY"))
+             raise ParseError(f"INTERVAL expression expected but got '{interval}'")
+ 
+         return expression_class(this=args[0], expression=interval.this, unit=unit_to_str(interval))
+diff --git a/sqlglot/parsers/doris.py b/sqlglot/parsers/doris.py
+index 215731e..d0ade1b 100644
+--- a/sqlglot/parsers/doris.py
++++ b/sqlglot/parsers/doris.py
+@@ -2,6 +2,7 @@ from __future__ import annotations
+ 
+ 
+ from sqlglot import exp
++from sqlglot.dialects.dialect import build_date_delta_with_interval
+ from sqlglot.helper import seq_get
+ from sqlglot.parsers.mysql import MySQLParser
+ from sqlglot.tokens import TokenType
+@@ -27,6 +28,10 @@ class DorisParser(MySQLParser):
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
+         "COLLECT_SET": exp.ArrayUniqueAgg.from_arg_list,
++        "ADDDATE": build_date_delta_with_interval(exp.DateAdd, allow_plain_number=True),
++        "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, allow_plain_number=True),
++        "DATE_SUB": build_date_delta_with_interval(exp.DateSub, allow_plain_number=True),
++        "SUBDATE": build_date_delta_with_interval(exp.DateSub, allow_plain_number=True),
+         "DATE_TRUNC": _build_date_trunc,
+         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
+         "MONTHS_ADD": exp.AddMonths.from_arg_list,
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 0042642..130e484 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -2,7 +2,7 @@ from __future__ import annotations
+ 
+ 
+ from sqlglot import exp
+-from sqlglot.dialects.dialect import build_timestamp_trunc
++from sqlglot.dialects.dialect import build_date_delta_with_interval, build_timestamp_trunc
+ from sqlglot.helper import seq_get
+ from sqlglot.parsers.mysql import MySQLParser
+ 
+@@ -11,6 +11,10 @@ class StarRocksParser(MySQLParser):
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
+         "DATE_TRUNC": build_timestamp_trunc,
++        "ADDDATE": build_date_delta_with_interval(exp.DateAdd, allow_plain_number=True),
++        "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, allow_plain_number=True),
++        "DATE_SUB": build_date_delta_with_interval(exp.DateSub, allow_plain_number=True),
++        "SUBDATE": build_date_delta_with_interval(exp.DateSub, allow_plain_number=True),
+         "DATEDIFF": lambda args: exp.DateDiff(
+             this=seq_get(args, 0), expression=seq_get(args, 1), unit=exp.Literal.string("DAY")
+         ),
