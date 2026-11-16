@@ -112,8 +112,10 @@ def main() -> None:
             for r in recs:
                 if r["run_id"] not in last or int(r["attempt"]) > int(last[r["run_id"]]["attempt"]):
                     last[r["run_id"]] = r
+            # Pick rule (final_protocol.json): a GitHub Actions record first, then the earliest run.
+            prefer_actions = proto["record_selection"].get("prefer_layout") == "actions_shard"
             elig = sorted((r for r in last.values() if why_ineligible(r, task, proto) is None),
-                          key=lambda r: (r["run_started_utc"], r["run_id"]))
+                          key=lambda r: (prefer_actions and r["layout"] != "actions_shard", r["run_started_utc"], r["run_id"]))
             row["ineligible_records"] = "; ".join(sorted(f"{r['run_id']}: {why_ineligible(r, task, proto)}"
                                                          for r in last.values() if why_ineligible(r, task, proto)))
             if not elig:

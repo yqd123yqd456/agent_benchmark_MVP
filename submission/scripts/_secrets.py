@@ -10,7 +10,7 @@ PATTERNS: dict[str, re.Pattern] = {
     # Keys are delimited tokens: the look-arounds keep "sk-" inside a long base64 blob from matching.
     "anthropic_key": re.compile(r"(?<![A-Za-z0-9_\-/+])sk-ant-[A-Za-z0-9_\-]{20,200}(?![A-Za-z0-9_\-/+=])"),
     "openai_key": re.compile(r"(?<![A-Za-z0-9_\-/+])sk-(?:proj-|svcacct-)?[A-Za-z0-9_\-]{32,200}(?![A-Za-z0-9_\-/+=])"),
-    "github_token": re.compile(r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}"),
+    "github_token": re.compile(r"(?<![A-Za-z0-9_\-/+])(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,80}|github_pat_[A-Za-z0-9_]{40,120})(?![A-Za-z0-9_\-/+=])"),
     "aws_access_key": re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     "google_api_key": re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
     "slack_token": re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}"),
