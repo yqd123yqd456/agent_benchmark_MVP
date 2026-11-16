@@ -1,0 +1,24 @@
+[
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nschema = {\"o\": {\"id\": \"INT\", \"k\": \"INT\", \"note\": \"TEXT\"}, \"p\": {\"k\": \"INT\", \"note\": \"TEXT\", \"price\": \"INT\"}}\nqualify(parse_one(\"WITH source_a AS (SELECT 1 AS left_id, 'keep' AS visit_id), source_b AS (SELECT 1 AS right_id, 'drop' AS visit_id), joined AS (SELECT * EXCEPT (source_b.visit_id) FROM source_a JOIN source_b ON source_a.left_id = source_b.right_id) SELECT joined.visit_id FROM joined\", read=\"databricks\"), schema=schema, dialect=\"databricks\", quote_identifiers=False).sql(\"databricks\")",
+  "expected": "WITH source_a AS (SELECT 1 AS left_id, 'keep' AS visit_id), source_b AS (SELECT 1 AS right_id, 'drop' AS visit_id), joined AS (SELECT source_a.left_id AS left_id, source_a.visit_id AS visit_id, source_b.right_id AS right_id FROM source_a AS source_a JOIN source_b AS source_b ON source_a.left_id = source_b.right_id) SELECT joined.visit_id AS visit_id FROM joined AS joined"
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nschema = {\"o\": {\"id\": \"INT\", \"k\": \"INT\", \"note\": \"TEXT\"}, \"p\": {\"k\": \"INT\", \"note\": \"TEXT\", \"price\": \"INT\"}}\nqualify(parse_one(\"SELECT * EXCEPT (p.note) FROM o JOIN p ON o.k = p.k\"), schema=schema, quote_identifiers=False).sql()",
+  "expected": "SELECT o.id AS id, o.k AS k, o.note AS note, p.k AS k, p.price AS price FROM o AS o JOIN p AS p ON o.k = p.k"
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nschema = {\"o\": {\"id\": \"INT\", \"k\": \"INT\", \"note\": \"TEXT\"}, \"p\": {\"k\": \"INT\", \"note\": \"TEXT\", \"price\": \"INT\"}}\nqualify(parse_one(\"SELECT * EXCEPT (id, p.k, o.note) FROM o JOIN p ON o.k = p.k\"), schema=schema, quote_identifiers=False).sql()",
+  "expected": "SELECT o.k AS k, p.note AS note, p.price AS price FROM o AS o JOIN p AS p ON o.k = p.k"
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nschema = {\"o\": {\"id\": \"INT\", \"k\": \"INT\", \"note\": \"TEXT\"}, \"p\": {\"k\": \"INT\", \"note\": \"TEXT\", \"price\": \"INT\"}}\nqualify(parse_one(\"SELECT * EXCEPT (note) FROM o JOIN p ON o.k = p.k\"), schema=schema, quote_identifiers=False).sql()",
+  "expected": "SELECT o.id AS id, o.k AS k, p.k AS k, p.price AS price FROM o AS o JOIN p AS p ON o.k = p.k",
+  "holds_on_base": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nschema = {\"o\": {\"id\": \"INT\", \"k\": \"INT\", \"note\": \"TEXT\"}, \"p\": {\"k\": \"INT\", \"note\": \"TEXT\", \"price\": \"INT\"}}\nqualify(parse_one(\"SELECT p.* EXCEPT (note), o.* EXCEPT (o.k) FROM o JOIN p ON o.k = p.k\"), schema=schema, quote_identifiers=False).sql()",
+  "expected": "SELECT p.k AS k, p.price AS price, o.id AS id, o.note AS note FROM o AS o JOIN p AS p ON o.k = p.k",
+  "holds_on_base": true
+ }
+]

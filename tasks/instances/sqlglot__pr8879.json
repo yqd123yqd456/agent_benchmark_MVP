@@ -3,14 +3,19 @@
  "repo": "tobymao/sqlglot",
  "repo_url": "https://github.com/tobymao/sqlglot",
  "pr_number": 8879,
+ "member_prs": [
+  8879
+ ],
+ "kind": "single",
  "pr_subject": "fix(expression): prevent unhandled ValueError in is_int on large exponents [GEMINI] (#8879)",
  "fix_commit": "9619dd185b2f7bbaa77d4ecb3abe44b83ac0905b",
  "base_commit": "7696edf997155cf872d93e1ab3787dc72301bf47",
  "fix_commit_date": "2026-11-02T18:03:50+02:00",
  "image_name": "sqlglot-bench:pr8879",
  "base_image": "sqlglot-bench-base:py312",
- "problem_statement": "",
- "prompt_status": "missing",
+ "problem_statement": "`is_int` raises `ValueError` for number literals that cannot be converted to a Python number\n\n`Expression.is_int` is a boolean property, but for some number literals it raises instead of answering. The typical case is an exponent larger than Python's `decimal.MAX_EMAX`:\n\n```python\nimport decimal\nfrom sqlglot import exp\n\nexp.Literal.number(f\"1E{decimal.MAX_EMAX + 1}\").is_int\n# ValueError; expected: False\n```\n\nBecause `is_int` is used internally, the same `ValueError` escapes from type annotation and from parsing array subscripts in dialects that adjust array indexes (PostgreSQL, DuckDB).\n\nExpected behaviour\n\n- `is_int` never raises for a number literal. It returns `False` whenever the literal is not an integer, including when its text cannot be converted to a Python number at all (an exponent above `decimal.MAX_EMAX`, or malformed number text such as `0.1.2`).\n- `sqlglot.optimizer.annotate_types.annotate_types` types a number literal with such an oversized exponent as `DOUBLE`, without error.\n- A query that uses such a literal as an array subscript parses and is generated back unchanged in the same dialect; for example with `dialect=\"duckdb\"` (and likewise `\"postgres\"`) `SELECT arr[1E<MAX_EMAX + 1>]` round-trips to the identical string.\n- Unchanged: `is_int` is still `True` for integer literals such as `12` and `False` for `1.5` and for strings.",
+ "prompt_status": "present",
+ "task_version": 1,
  "allowed_patch_paths": [
   "sqlglot/"
  ],

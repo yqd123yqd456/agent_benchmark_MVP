@@ -1,0 +1,28 @@
+{
+ "instance_id": "sqlglot__pr9043",
+ "incomplete": {
+  "description": "In _convert_columns_to_dots, any path whose first part is the alias of the SEMI/ANTI join whose ON clause contains it is always bound to the join source (2-part kept, longer paths rewritten to Dot(alias.col, fields...)); plus a resolver change so column alias lists of SEMI/ANTI sources are applied. Handles own-ON-only visibility, all source kinds, nested paths and alias lists; misses the stated rule that the struct fallback is kept when the source's columns are known and none has the referenced name (`... AS s(v) ON t.k = s.k` now raises OptimizeError 'Unknown column' instead of giving t.s.k).",
+  "prompt_bug_examples_passing": "4/4",
+  "category": "functional_fail",
+  "resolved": false,
+  "f2p_passed": "2/3",
+  "p2p_not_passed": 0,
+  "failing_hidden_tests": ["tests.test_optimizer.TestOptimizer::test_qualify_columns"],
+  "rejected_as_expected": true
+ },
+ "alternative": {
+  "description": "New pre-pass _bind_semi_anti_join_columns that iterates the scope's SEMI/ANTI joins and the columns of each ON clause (the reference handles it per column inside _convert_columns_to_dots through root_resolver), rewrites longer paths to Dots itself and returns the ids of bound columns, which _convert_columns_to_dots then skips. Resolver.get_source_columns gets the alias list of a SEMI/ANTI source from the scope expression's joins instead of a cached scope.references map. Before grading, a first local draft that applied alias lists only inside qualify_columns.py failed the prompt's alias-list example and was changed; the grader was run once.",
+  "category": "resolved",
+  "resolved": true,
+  "f2p_passed": "3/3",
+  "p2p_not_passed": 0,
+  "accepted_as_expected": true,
+  "attempts": 1
+ },
+ "findings": [
+  "The struct-fallback rule and the 'alias visible only in its own ON clause' rule are checked only by fixture pairs inside the single test test_qualify_columns (exact SQL text comparison); the two duckdb execution tests passed with the incomplete patch.",
+  "The incomplete patch passes 4/4 bug examples but fails the prompt's 5th example (marked holds_on_base) with OptimizeError.",
+  "A fix confined to qualify_columns.py is not enough for the alias-list rule: _qualify_columns raises 'Unknown column: v' for `t2 AS s(v) ... ON t1.k = s.v` unless Resolver.get_source_columns applies the alias list. The prompt does not mention the resolver, but its alias-list example exposes this, so it is discoverable.",
+  "The alternative's resolver change is close in purpose to the reference's resolver hunk (same function, different lookup); the qualify_columns part is the structurally different one."
+ ]
+}
