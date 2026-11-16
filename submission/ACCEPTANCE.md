@@ -70,8 +70,8 @@ Source: `results/summary.json`. Total 216 of 300. Other recorded conditions, nev
 | Secret scan | No credential pattern in code, documents, trajectories or logs |
 | Offline re-grade of 121 records with grader 1.4 | 0 category changes |
 | Rebuild both base images from the pinned files; compare `pip freeze` with the expected files | Same package set and versions, Python 3.12.16 (`SMOKE.md`) |
-| Rebuild and re-validate one task (`scripts/reproduce_one.sh 9088`) | **Failed on this Windows host** at the task-image step (path handling under native Windows Python); needs Linux/WSL; not verified by this audit |
-| Rebuild of all task images, rerun of all validations, any model run | **not done** |
+| Rebuild and re-validate one task (`scripts/reproduce_one.sh 9088`) | **Failed on this Windows host** at the task-image step (path handling under native Windows Python); needs Linux/WSL; not verified by this audit. **Later, on Linux (Codespace, empty Docker daemon), for a sample of 7 scored tasks** (`pr8762`, `pr8284`, `pr7649`, `pr7990`, `pr8972`, `pr8026`, composite `w9020_9024`): task image rebuilt, base fails and reference passes in 2 runs each, test lists and checksums identical to the committed files, leak checks pass, for all 7. `pr8026` is rejected by the current builder (`valid: false`, exit 2: one collection error at base) although its lists match. See [VERIFY.md](VERIFY.md) |
+| Rebuild of all task images, rerun of all validations, any model run | **not done** for the whole set. Sample only: 7 tasks rebuilt and re-validated on Linux, and the grader self-check run on those 7 (147/147 cases with an expectation match, grader 1.4); the other scored tasks have no rebuild and no self-check from this audit. No model run. See [VERIFY.md](VERIFY.md) |
 
 ## Open items
 

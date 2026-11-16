@@ -10,6 +10,7 @@ Logs: `logs/submission_smoke/`. No model API was called.
 | Base image, current dependencies | `scripts/build_base.sh` | Built from the digest-pinned Python image; Python 3.12.16; `pip freeze` has the same packages and versions as `environment/expected-freeze.txt` (line order differs) |
 | Base image, legacy dependencies | `scripts/build_base.sh legacy` | Built; same packages and versions as `environment/expected-freeze-legacy.txt` |
 | Task image, validation and grader self-check for one task | `scripts/reproduce_one.sh 9088 submission_smoke` | **Failed** at `tasks/build_task.py`: extracting the source snapshot with `tar -C <Windows path>` does not work under native Windows Python. Not a defect of the task; the project requires Linux or WSL2 for this step |
+| Same step on Linux (added later; GitHub Codespace, isolated empty Docker daemon, logs in `logs/submission_verify/`) | `scripts/reproduce_one.sh <PR> submission_verify` for PRs 8762, 8284, 7649, 7990, 8972, 8026; `tasks/build_task.py --window 9020 9024` plus `eval/selfcheck.py` for one composite | **Passed for 6 of 7 tasks** (`REPRODUCED`; self-check 21/21 or 22/22 cases OK). `reproduce_one.sh 8026` exited 2: the builder marks `pr8026` as not valid (collection error at base); its test lists and checksums still match and its self-check, run separately, is 22/22. Details in [VERIFY.md](VERIFY.md) |
 
 Two things to know when repeating this:
 
