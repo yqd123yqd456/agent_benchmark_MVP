@@ -1,0 +1,141 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 58ad47a..c28b167 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -2078,6 +2078,15 @@ class XMLKeyValueOption(Expression):
+     arg_types = {"this": True, "expression": False}
+ 
+ 
++class ForClause(Expression):
++    """A `FOR <kind> [options]` query modifier, e.g. T-SQL's FOR XML / FOR JSON / FOR BROWSE.
++
++    `this` is the clause kind (a Var), and `expressions` holds its options.
++    """
++
++    arg_types = {"this": True, "expressions": False}
++
++
+ class Semicolon(Expression):
+     arg_types = {}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 7397984..de15456 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3108,8 +3108,12 @@ class Generator:
+         return f" {options}" if options else ""
+ 
+     def for_modifiers(self, expression: exp.Expr) -> str:
+-        for_modifiers = self.expressions(expression, key="for_")
+-        return f"{self.sep()}FOR XML{self.seg(for_modifiers)}" if for_modifiers else ""
++        return "".join(self.seg(self.sql(clause)) for clause in expression.args.get("for_") or [])
++
++    def forclause_sql(self, expression: exp.ForClause) -> str:
++        # FOR clauses (e.g. FOR XML / FOR JSON) are not supported by default
++        self.unsupported("Unsupported FOR clause.")
++        return ""
+ 
+     def queryoption_sql(self, expression: exp.QueryOption) -> str:
+         self.unsupported("Unsupported query option.")
+diff --git a/sqlglot/generators/tsql.py b/sqlglot/generators/tsql.py
+index 375ff64..c30d9e2 100644
+--- a/sqlglot/generators/tsql.py
++++ b/sqlglot/generators/tsql.py
+@@ -285,6 +285,11 @@ class TSQLGenerator(generator.Generator):
+         name = "TRY_CONVERT" if expression.args.get("safe") else "CONVERT"
+         return self.func(name, expression.this, expression.expression, expression.args.get("style"))
+ 
++    def forclause_sql(self, expression: exp.ForClause) -> str:
++        kind = self.sql(expression, "this")
++        options = self.expressions(expression)
++        return f"FOR {kind}{self.seg(options) if options else ''}"
++
+     def queryoption_sql(self, expression: exp.QueryOption) -> str:
+         option = self.sql(expression, "this")
+         value = self.sql(expression, "expression")
+diff --git a/sqlglot/parsers/tsql.py b/sqlglot/parsers/tsql.py
+index 1fb6146..5cea00c 100644
+--- a/sqlglot/parsers/tsql.py
++++ b/sqlglot/parsers/tsql.py
+@@ -107,6 +107,18 @@ XML_OPTIONS: parser.OPTIONS_TYPE = {
+ }
+ 
+ 
++JSON_MODES: parser.OPTIONS_TYPE = {
++    "AUTO": tuple(),
++    "PATH": tuple(),
++}
++
++JSON_OPTIONS: parser.OPTIONS_TYPE = {
++    "ROOT": tuple(),
++    "INCLUDE_NULL_VALUES": tuple(),
++    "WITHOUT_ARRAY_WRAPPER": tuple(),
++}
++
++
+ OPTIONS_THAT_REQUIRE_EQUAL = ("MAX_GRANT_PERCENT", "MIN_GRANT_PERCENT", "LABEL")
+ 
+ 
+@@ -502,18 +514,55 @@ class TSQLParser(parser.Parser):
+         return exp.XMLKeyValueOption(this=this, expression=expression)
+ 
+     def _parse_for(self) -> list[exp.Expr] | None:
+-        if not self._match_pair(TokenType.FOR, TokenType.XML):
++        if not self._match(TokenType.FOR, advance=False):
+             return None
+ 
+-        def _parse_for_xml() -> exp.Expr | None:
+-            return self.expression(
+-                exp.QueryOption(
+-                    this=self._parse_var_from_options(XML_OPTIONS, raise_unmatched=False)
+-                    or self._parse_xml_key_value_option()
++        if self._match_text_seq("FOR", "BROWSE"):
++            return [self.expression(exp.ForClause(this=exp.var("BROWSE")))]
++
++        if self._match_pair(TokenType.FOR, TokenType.XML):
++            kind = "XML"
++        elif self._match_text_seq("FOR", "JSON"):
++            kind = "JSON"
++        else:
++            return None
++
++        if kind == "XML":
++
++            def _parse_for_xml() -> exp.Expr | None:
++                return self.expression(
++                    exp.QueryOption(
++                        this=self._parse_var_from_options(XML_OPTIONS, raise_unmatched=False)
++                        or self._parse_xml_key_value_option()
++                    )
+                 )
++
++            options = self._parse_csv(_parse_for_xml)
++        else:
++            options = self._parse_csv(self._parse_for_json_option)
++
++        return [self.expression(exp.ForClause(this=exp.var(kind), expressions=options))]
++
++    def _parse_for_json_option(self) -> exp.Expr | None:
++        mode = self._parse_var_from_options(JSON_MODES, raise_unmatched=False)
++        if mode:
++            return self.expression(exp.QueryOption(this=mode))
++
++        option = self._parse_var_from_options(JSON_OPTIONS)
++        if not option:
++            return None
++
++        if option.name.upper() == "ROOT":
++            expression = (
++                self._parse_wrapped(self._parse_string)
++                if self._match(TokenType.L_PAREN, advance=False)
++                else None
++            )
++            return self.expression(
++                exp.QueryOption(this=exp.XMLKeyValueOption(this=option, expression=expression))
+             )
+ 
+-        return self._parse_csv(_parse_for_xml)
++        return self.expression(exp.QueryOption(this=option))
+ 
+     def _parse_projections(
+         self,
