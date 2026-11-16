@@ -1,0 +1,39 @@
+{
+ "instance_id": "sqlglot__w9020_9024",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": null,
+ "member_prs": [
+  9020,
+  9025,
+  9024
+ ],
+ "kind": "composite",
+ "pr_subject": "composite of 3 consecutive PRs: #9020, #9025, #9024",
+ "fix_commit": "3463d9ecab436616828f4fe0b20b0824608edf26",
+ "base_commit": "233e6f378f2b291628fa1dbf42dabf7491806066",
+ "fix_commit_date": "2026-11-12T14:01:10+02:00",
+ "image_name": "sqlglot-bench:w9020_9024",
+ "base_image": "sqlglot-bench-base:py312",
+ "problem_statement": "Implement the following 3 changes in sqlglot. All parts must be completed, and existing behaviour must otherwise be preserved.\n\n## Part 1: Postgres function parameter modes must not be written twice\n\nIn Postgres, `CREATE FUNCTION` parameters can carry a mode (`IN`, `OUT`, `INOUT`, `VARIADIC`). When the statement is generated without copying the tree \u2014 `sqlglot.transpile(sql, read=\"postgres\", write=\"postgres\")` or `ast.sql(dialect=\"postgres\", copy=False)` \u2014 the mode is emitted twice:\n\n- `CREATE FUNCTION foo(IN a INT)` -> old output `CREATE FUNCTION foo(IN a INT IN)`; required output `CREATE FUNCTION foo(IN a INT)`\n\nOnly `ast.sql(dialect=\"postgres\")` (default `copy=True`) was correct. All three code paths must return the input unchanged, for every mode, for mixed parameter lists, and for parameters with defaults, e.g. `CREATE FUNCTION foo(IN a INT DEFAULT 0, OUT b INT) LANGUAGE SQL AS 'SELECT a'`.\n\nIn addition, the parsed tree must be consistently linked: for every `exp.ColumnDef` in the parsed statement, each element `c` at position `i` of `column.constraints` must satisfy `c.parent is column`, `c.arg_key == \"constraints\"` and `c.index == i`.\n\n## Part 2: Databricks must keep UNNEST in its join position and produce 1-based ordinality\n\nWhen writing Databricks, an `UNNEST` table expression used to be moved into a trailing `LATERAL VIEW` clause. This broke later joins referencing the unnested columns, dropped `LEFT JOIN` semantics, and returned 0-based positions for `WITH ORDINALITY`. Only the Databricks output changes; Spark, Spark2 and Hive keep their current `LATERAL VIEW` output.\n\nRequired Databricks output:\n\n- An unnest that is a join operand stays in place as a lateral table function with a standard table alias; the join kind and `ON` clause are preserved (`CROSS JOIN`, `LEFT JOIN ... ON TRUE`, comma join):\n  - trino `SELECT b.name, t.id FROM a CROSS JOIN UNNEST(a.ids) AS t(id) JOIN b ON b.id = t.id` -> `SELECT b.name, t.id FROM a CROSS JOIN LATERAL EXPLODE(a.ids) AS t(id) JOIN b ON b.id = t.id` (old: `SELECT b.name, t.id FROM a JOIN b ON b.id = t.id LATERAL VIEW EXPLODE(a.ids) t AS id`)\n  - trino `SELECT a.k, t.x FROM a LEFT JOIN UNNEST(a.arr) AS t(x) ON TRUE` -> `SELECT a.k, t.x FROM a LEFT JOIN LATERAL EXPLODE(a.arr) AS t(x) ON TRUE`\n  - A comma join becomes `FROM example_table, LATERAL INLINE(...) AS t(type, scores)`.\n  - An alias without column names is kept as is: `SELECT * FROM x CROSS JOIN UNNEST(y) AS t` (default dialect) -> `SELECT * FROM x CROSS JOIN LATERAL EXPLODE(y) AS t` (old: unsupported error).\n- An unnest that is the `FROM` item itself gets no `LATERAL` keyword.\n- Several arrays are zipped as before: trino `SELECT * FROM UNNEST(ARRAY[1, 2], ARRAY[3]) AS t(x, y)` -> `SELECT * FROM INLINE(ARRAYS_ZIP(ARRAY(1, 2), ARRAY(3))) AS t(x, y)`.\n- `WITH ORDINALITY` (1-based sources: Trino, Presto, Postgres, the default dialect) becomes a derived table that drops the generator's `pos` column and appends `CAST(pos AS BIGINT) + 1` under the ordinality column name; references to that column elsewhere in the query are left untouched:\n  - trino `SELECT t.* FROM a LEFT JOIN UNNEST(a.arr) WITH ORDINALITY AS t(x, n) ON TRUE` -> `SELECT t.* FROM a LEFT JOIN LATERAL (SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS n FROM POSEXPLODE(a.arr)) AS t(x, n) ON TRUE`\n  - as the `FROM` item: trino `SELECT * FROM UNNEST(ARRAY[10, 20]) WITH ORDINALITY AS t(x, n)` -> `SELECT * FROM (SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS n FROM POSEXPLODE(ARRAY(10, 20))) AS t(x, n)`\n  - Postgres `CROSS JOIN LATERAL UNNEST(a.arr) WITH ORDINALITY AS t(x, n)` gives the same form as Trino's `CROSS JOIN UNNEST(...)`.\n  - If the alias does not name the ordinality column, it is called `ordinality` and appended to the alias columns: default-dialect `SELECT a FROM x CROSS JOIN UNNEST(y) WITH ORDINALITY AS t (a)` -> `SELECT a FROM x CROSS JOIN LATERAL (SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS ordinality FROM POSEXPLODE(y)) AS t(a, ordinality)` (old: `SELECT a FROM x LATERAL VIEW POSEXPLODE(y) t AS pos, a`). With no alias at all the derived table has no alias: trino `SELECT * FROM UNNEST(ARRAY[10, 20]) WITH ORDINALITY` -> `SELECT * FROM (SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS ordinality FROM POSEXPLODE(ARRAY(10, 20)))`.\n  - Several arrays with ordinality select `col.*` instead of `* EXCEPT (pos)`: trino `SELECT * FROM UNNEST(ARRAY[1, 2], ARRAY[3]) WITH ORDINALITY AS t(x, y, n)` -> `SELECT * FROM (SELECT col.*, CAST(pos AS BIGINT) + 1 AS n FROM POSEXPLODE(ARRAYS_ZIP(ARRAY(1, 2), ARRAY(3)))) AS t(x, y, n)`.\n  - A map argument uses the `* EXCEPT (pos)` form over `POSEXPLODE(MAP_FROM_ARRAYS(ARRAY(1), ARRAY(10)))` with alias `t(k, v, n)`.\n  - Quoted identifiers stay quoted everywhere, including the ordinality alias inside the derived table: `... + 1 AS `n` FROM POSEXPLODE(a.arr)) AS `t`(`x`, `n`)`.\n- BigQuery `WITH OFFSET` is 0-based and must not be shifted or cast; when the unnest has only a column alias, a table alias `_t0` is generated: `SELECT * FROM tbl CROSS JOIN UNNEST(col) AS ref WITH OFFSET AS pos` -> `SELECT * FROM tbl CROSS JOIN LATERAL (SELECT * EXCEPT (pos), pos AS pos FROM POSEXPLODE(col)) AS _t0(ref, pos)` (old: `SELECT * FROM tbl LATERAL VIEW POSEXPLODE(col) AS pos, ref`). Without an explicit offset alias the name is `offset`.\n\n## Part 3: Postgres three-argument CONVERT is an encoding conversion, not a cast\n\nPostgreSQL's `convert(bytes bytea, src_encoding name, dest_encoding name)` converts a byte string between encodings. Reading it with the Postgres dialect currently fails with `ParseError: Required keyword: 'to' missing for <class 'sqlglot.expressions.functions.Cast'>` because it is treated as a type conversion.\n\nExpected behaviour: the three-argument form parses and round-trips in Postgres with the arguments in the original order (bytes, source encoding, destination encoding), also when the encodings are column references:\n\n- `SELECT ENCODE(CONVERT(DECODE('6162', 'hex'), 'UTF8', 'UTF8'), 'hex')` -> unchanged\n\nRequired interface: the call must parse to `exp.ConvertToCharset`, with the source encoding in `args[\"source\"]` and the destination encoding in `args[\"dest\"]` (for `CONVERT(DECODE('e9', 'hex'), 'LATIN1', 'UTF8')` these equal `exp.Literal.string(\"LATIN1\")` and `exp.Literal.string(\"UTF8\")`). Type annotation with `dialect=\"postgres\"` must give this expression the type `VARBINARY`.",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/expressions/array.py",
+   "sqlglot/generators/databricks.py",
+   "sqlglot/generators/postgres.py",
+   "sqlglot/parser.py",
+   "sqlglot/parsers/postgres.py",
+   "sqlglot/typing/postgres.py"
+  ],
+  "src_lines_changed": 78,
+  "n_fail_to_pass": 7,
+  "n_pass_to_pass": 1514
+ },
+ "tier": "composite3",
+ "prompt_version": 2
+}

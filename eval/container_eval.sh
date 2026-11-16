@@ -56,7 +56,11 @@ DESELECT=()
 if [ -s /eval/excluded_tests.txt ]; then
   while IFS= read -r t; do [ -n "$t" ] && DESELECT+=("--deselect=$t"); done < /eval/excluded_tests.txt
 fi
-timeout -k 15 "$TIMEOUT" python -m pytest tests \
+TEST_PATHS=(tests)
+if [ -s /eval/test_paths.txt ]; then
+  TEST_PATHS=(); while IFS= read -r t; do [ -n "$t" ] && [ -e "$t" ] && TEST_PATHS+=("$t"); done < /eval/test_paths.txt
+fi
+timeout -k 15 "$TIMEOUT" python -m pytest "${TEST_PATHS[@]}" \
   --ignore=tests/test_sqlglotc.py "${DESELECT[@]}" -p no:cacheprovider -q -n "$WORKERS" \
   --continue-on-collection-errors -o junit_family=xunit1 --junitxml="$OUT/junit.xml" \
   > "$OUT/pytest.log" 2>&1
