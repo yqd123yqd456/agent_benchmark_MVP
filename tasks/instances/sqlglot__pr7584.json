@@ -1,0 +1,33 @@
+{
+ "instance_id": "sqlglot__pr7584",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7584,
+ "member_prs": [
+  7584
+ ],
+ "kind": "single",
+ "pr_subject": "Fix: Parametrized bigdecimal mapping was being concatenated with params (#7584)",
+ "fix_commit": "c8b19aafe3e8b90ae7c67d816c1bedca86300192",
+ "base_commit": "b9f18eea6762f8ce03ff5a426db8195db375f455",
+ "fix_commit_date": "2026-05-07T15:15:10+03:00",
+ "image_name": "sqlglot-bench:pr7584",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "DuckDB: parameterized BigQuery `BIGNUMERIC` / `BIGDECIMAL` is generated as invalid `DECIMAL(38, 5)(p, s)`\n\nBigQuery's `BIGNUMERIC` (alias `BIGDECIMAL`) has no DuckDB counterpart and is written as `DECIMAL(38, 5)`. When the source type carries its own precision and scale, the DuckDB output contains both parameter lists:\n\n```python\nimport sqlglot\nsqlglot.transpile(\"DECLARE x BIGNUMERIC(20, 4)\", read=\"bigquery\", write=\"duckdb\")[0]\n# current: 'DECLARE x DECIMAL(38, 5)(20, 4)'\n```\n\nExpected behaviour\n\nA type that a dialect maps to another type with default parameters must get those defaults only when the source type has no parameters of its own. If the source type has parameters, they are used instead of the defaults.\n\nFor BigQuery `BIGNUMERIC` / `BIGDECIMAL` written to DuckDB:\n\n- no parameters: `DECIMAL(38, 5)` as before (`SELECT CAST(1 AS BIGNUMERIC)` -> `SELECT CAST(1 AS DECIMAL(38, 5))`);\n- with parameters: the given parameters are kept, `DECLARE x BIGNUMERIC(20, 4)` -> `DECLARE x DECIMAL(20, 4)`;\n- DuckDB's `DECIMAL` allows at most precision 38 and scale 38. A numeric literal parameter above that maximum is capped to 38: `DECLARE x BIGNUMERIC(76, 38)` -> `DECLARE x DECIMAL(38, 38)`. Capping may be reported through the generator's usual \"unsupported\" warning mechanism, but with the default settings the statement must still be generated (no exception).\n\nThe same holds for `BIGDECIMAL(...)` as input and wherever the type appears (`DECLARE`, `CAST`, column definitions, array element types).\n\nThe BigQuery output is unchanged: `DECLARE x BIGDECIMAL(76, 38)` round-trips to BigQuery as `DECLARE x BIGNUMERIC(76, 38)`.\n\nOther existing outputs that consist of a mapped type with default parameters must stay as they are, for example Snowflake `DECFLOAT` -> DuckDB `DECIMAL(38, 5)`, T-SQL `MONEY` / `SMALLMONEY` -> Spark `DECIMAL(15, 4)` / `DECIMAL(6, 4)`, and DuckDB `TIMESTAMP_MS` -> SingleStore `TIMESTAMP(6)`.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/generator.py",
+   "sqlglot/generators/duckdb.py",
+   "sqlglot/generators/singlestore.py",
+   "sqlglot/generators/spark.py"
+  ],
+  "src_lines_changed": 81,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1102
+ }
+}

@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr7141",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7141,
+ "member_prs": [
+  7141
+ ],
+ "kind": "single",
+ "pr_subject": "feat(clickhouse): support JSON type arguments (#7141)",
+ "fix_commit": "260f116df06a4e5e7eb81f87713b84e551e012c8",
+ "base_commit": "d660cfac3c10f7b411bf7ba0bac946d670769ebd",
+ "fix_commit_date": "2026-02-25T16:32:30+02:00",
+ "image_name": "sqlglot-bench:pr7141",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "ClickHouse: support arguments of the `JSON` data type\n\nClickHouse's `JSON` type (https://clickhouse.com/docs/sql-reference/data-types/newjson) can be written with arguments:\n\n```sql\nJSON(\n    a.b UInt32,                -- type hint for a path\n    SKIP a.e,                  -- path that is not stored\n    SKIP REGEXP 'col[0-9]+',   -- paths that are not stored, by regular expression\n    max_dynamic_paths = 2      -- setting\n)\n```\n\nSQLGlot does not understand these arguments: with the `clickhouse` dialect, `SELECT CAST(val AS JSON(col1 String, SKIP col2))` is generated as the broken `SELECT CAST(val AS JSON(COL1, SKIP))`, and the other forms (`SKIP REGEXP '...'`, `name = value`, dotted paths) raise a `ParseError`.\n\nExpected behaviour (read and write dialect `clickhouse`)\n\nA `JSON` type may be followed by a parenthesized, comma-separated list of arguments. Each argument is one of:\n\n- a path type hint, `<path> <type>`. The path is an identifier or a dotted path (`col1`, `col1.nested`), the type is any ClickHouse type, including another `JSON(...)` with arguments. Path and type are written back with the same spelling the ClickHouse dialect uses elsewhere (`String` stays `String`).\n- `SKIP <path>`;\n- `SKIP REGEXP '<pattern>'`;\n- a setting `<name> = <value>` (for example `max_dynamic_paths = 2`). It is generated with spaces around `=`.\n\nThe arguments are written in their input order, separated by `, `. Keywords are case-insensitive on input and upper case on output (`skip col2` -> `SKIP col2`); whitespace and line breaks between arguments are irrelevant. An empty argument list is dropped: `JSON()` is generated as `JSON`.\n\nThese must round-trip unchanged:\n\n- `SELECT CAST(val AS JSON(col1 String, SKIP col2))`\n- `SELECT CAST(val AS JSON(col1 String, SKIP REGEXP 'col[0-9]+'))`\n- `SELECT CAST(val AS JSON(col1 String, max_dynamic_paths = 2))`\n- `SELECT CAST(val AS JSON(col1.nested String, SKIP col2.nested))`\n- `SELECT CAST(val AS JSON(col1 String, col2 JSON(colA String, SKIP colB)))`\n\nNormalised output:\n\n- `SELECT CAST(val as JSON())` -> `SELECT CAST(val AS JSON)`\n- `SELECT CAST(val AS JSON(col1 String, skip col2, max_dynamic_paths=2))` (also when spread over several lines) -> `SELECT CAST(val AS JSON(col1 String, SKIP col2, max_dynamic_paths = 2))`\n\nMust be kept\n\nA plain `JSON` type keeps working in every dialect (`SELECT CAST(val AS JSON)` round-trips in ClickHouse, Postgres, ...).\n\nInterface contract\n\nThe tests check only the generated ClickHouse SQL. No expression class or argument name is asserted.",
+ "prompt_status": "handwritten",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/expressions.py",
+   "sqlglot/generator.py",
+   "sqlglot/parser.py"
+  ],
+  "src_lines_changed": 39,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1037
+ }
+}

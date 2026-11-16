@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr6814",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 6814,
+ "member_prs": [
+  6814
+ ],
+ "kind": "single",
+ "pr_subject": "feat(starrocks): add support for ROLLUP index property (#6814)",
+ "fix_commit": "88412cb431c9cc64953274fd78df80c3aa70f081",
+ "base_commit": "1c31ae3883c8755fc6046b661bcf87c1aa76cd5c",
+ "fix_commit_date": "2026-01-20T15:04:03+02:00",
+ "image_name": "sqlglot-bench:pr6814",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "StarRocks: support the `ROLLUP` index property of `CREATE TABLE`\n\nStarRocks tables can declare rollup indexes after the column definitions (https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/#rollup-index):\n\n```\nROLLUP (rollup_name (column_name1, column_name2, ...) [FROM from_index_name] [PROPERTIES (\"key\" = \"value\", ...)], ...)\n```\n\nThe `starrocks` dialect does not understand this clause today: a `CREATE TABLE` statement that contains it falls back to an opaque `exp.Command` (with an \"unsupported syntax\" warning), which is passed through verbatim, so the clause is neither normalized nor handled when writing other dialects. Read and write dialect is `starrocks` unless stated otherwise.\n\nExpected behaviour\n\n1. The clause is accepted among the table properties that follow the column list of `CREATE TABLE` (in any position where e.g. `DISTRIBUTED BY ...` is accepted, also after it) and is generated back as\n\n   `ROLLUP (name(col, col, ...)[ FROM base][ PROPERTIES ('k'='v', ...)], ...)`\n\n   that is: one space after `ROLLUP`, no space between the rollup name and its column list, entries separated by `, `, and the optional parts in the order `FROM`, `PROPERTIES`. The inner `PROPERTIES` list is written like StarRocks' table-level `PROPERTIES` clause (`'k1'='v1', 'k2'='v2'`). Quoting of identifiers is preserved.\n\n   These statements must round-trip unchanged:\n\n   - `CREATE TABLE foo (col1 BIGINT, col2 BIGINT) ROLLUP (r1(col1, col2), r2(col1))`\n   - `CREATE TABLE foo (col1 BIGINT, col2 BIGINT) DISTRIBUTED BY HASH (col1) ROLLUP (r1(event_day, siteid), r2(event_day, citycode), r3(event_day))`\n   - `CREATE TABLE foo (col1 BIGINT, col2 BIGINT) DISTRIBUTED BY HASH (col1) ROLLUP (``r1``(``col2``))` (single backticks; doubled here only for Markdown)\n   - `CREATE TABLE foo (col1 BIGINT, col2 BIGINT) DISTRIBUTED BY HASH (col1) ROLLUP (r1(col2) FROM base_index)`\n   - `CREATE TABLE foo (col1 BIGINT, col2 BIGINT) DISTRIBUTED BY HASH (col1) ROLLUP (r1(col2) PROPERTIES ('storage_type'='column'))`\n   - `CREATE TABLE foo (col1 BIGINT, col2 BIGINT) DISTRIBUTED BY HASH (col1) ROLLUP (r1(col2) FROM base_index PROPERTIES ('k'='v'))`\n\n   The generated StarRocks SQL must not raise when generating with `unsupported_level=ErrorLevel.RAISE`.\n\n2. Dialects that have no such feature drop the clause (it is an unsupported property for them). `CREATE TABLE foo (col1 BIGINT, col2 BIGINT) ROLLUP (r1(col1, col2), r2(col1))` read as StarRocks is `CREATE TABLE foo (col1 BIGINT, col2 BIGINT)` in `spark`, `duckdb` and `postgres`.\n\n3. Existing uses of `ROLLUP` (`GROUP BY ROLLUP (...)`, `WITH ROLLUP`) are unaffected.\n\nInterface contract (checked by the tests)\n\n- A `CREATE TABLE` statement with a `ROLLUP (...)` property parses to `exp.Create`, not `exp.Command`, and without logging a warning. The names of new expression classes are up to you.",
+ "prompt_status": "handwritten",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/starrocks.py",
+   "sqlglot/expressions.py",
+   "sqlglot/generator.py"
+  ],
+  "src_lines_changed": 50,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 994
+ }
+}

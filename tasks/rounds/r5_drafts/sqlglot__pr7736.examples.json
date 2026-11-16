@@ -1,0 +1,37 @@
+[
+ {
+  "code": "from sqlglot.lineage import lineage\nschema = {'produce': {'product': 'string', 'q1': 'int64', 'q2': 'int64', 'q3': 'int64', 'q4': 'int64'}}\nsql = \"SELECT product, semesters, first_half_sales, second_half_sales FROM produce UNPIVOT((first_half_sales, second_half_sales) FOR semesters IN ((q1, q2) AS 'semester_1', (q3, q4) AS 'semester_2'))\"\n[d.name for d in lineage('first_half_sales', sql, schema=schema, dialect='bigquery').downstream]",
+  "expected": "['produce.q1', 'produce.q3']"
+ },
+ {
+  "code": "from sqlglot.lineage import lineage\nschema = {'produce': {'product': 'string', 'q1': 'int64', 'q2': 'int64', 'q3': 'int64', 'q4': 'int64'}}\nsql = \"SELECT product, semesters, first_half_sales, second_half_sales FROM produce UNPIVOT((first_half_sales, second_half_sales) FOR semesters IN ((q1, q2) AS 'semester_1', (q3, q4) AS 'semester_2'))\"\n[d.name for d in lineage('semesters', sql, schema=schema, dialect='bigquery').downstream]",
+  "expected": "['produce.q1', 'produce.q2', 'produce.q3', 'produce.q4']",
+  "holds_on_base": true
+ },
+ {
+  "code": "from sqlglot.lineage import lineage\nschema = {'monthly_sales': {'empid': 'int', 'dept': 'text', 'jan': 'int', 'feb': 'int'}}\nsql = 'WITH src AS (SELECT empid, dept, jan, feb FROM monthly_sales) SELECT m, s, e FROM src UNPIVOT(sales FOR month IN (jan, feb)) AS t(e, d, m, s)'\nn = lineage('m', sql, schema=schema, dialect='snowflake')\n([d.name for d in n.downstream], n.downstream[1].downstream[0].name)",
+  "expected": "(['SRC.JAN', 'SRC.FEB'], 'MONTHLY_SALES.FEB')"
+ },
+ {
+  "code": "from sqlglot.lineage import lineage\nschema = {'monthly_sales': {'empid': 'int', 'dept': 'text', 'jan': 'int', 'feb': 'int'}}\nsql = 'WITH src AS (SELECT empid, dept, jan, feb FROM monthly_sales) SELECT m, s, e FROM src UNPIVOT(sales FOR month IN (jan, feb)) AS t(e, d, m, s)'\nn = lineage('e', sql, schema=schema, dialect='snowflake')\n(n.downstream[0].name, n.downstream[0].downstream[0].name)",
+  "expected": "('SRC.EMPID', 'MONTHLY_SALES.EMPID')"
+ },
+ {
+  "code": "from sqlglot.lineage import lineage\nschema = {'monthly_sales': {'empid': 'int', 'dept': 'text', 'jan': 'int', 'feb': 'int'}}\nsql = 'SELECT m, s, e FROM monthly_sales UNPIVOT(sales FOR month IN (jan, feb)) AS t(e, d, m, s)'\n[d.name for d in lineage('s', sql, schema=schema, dialect='snowflake').downstream]",
+  "expected": "['MONTHLY_SALES.JAN', 'MONTHLY_SALES.FEB']"
+ },
+ {
+  "code": "from sqlglot.lineage import lineage\nsql = 'WITH src AS (SELECT * FROM monthly_sales) SELECT d FROM src UNPIVOT(sales FOR month IN (jan, feb)) AS t(e, d, m, s)'\n[d.name for d in lineage('d', sql, dialect='snowflake').downstream]",
+  "expected": "['SRC.D']",
+  "holds_on_base": true
+ },
+ {
+  "code": "from sqlglot.lineage import lineage\nsql = \"SELECT x FROM (SELECT value, category FROM sample_data) AS sd PIVOT (SUM(value) FOR category IN ('a', 'b')) AS p(x, y)\"\nn = lineage('x', sql)\n(n.downstream[0].name, n.downstream[0].downstream[0].name)",
+  "expected": "('sd.value', 'sample_data.value')"
+ },
+ {
+  "code": "from sqlglot.lineage import lineage\nschema = {'sales': {'id': 'int', 'jan': 'int', 'feb': 'int'}}\nsql = 'SELECT id, metric_name, score FROM sales UNPIVOT (score FOR metric_name IN (jan, feb))'\n[d.name for d in lineage('score', sql, schema=schema, dialect='snowflake').downstream]",
+  "expected": "['SALES.JAN', 'SALES.FEB']",
+  "holds_on_base": true
+ }
+]

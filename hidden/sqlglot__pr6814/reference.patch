@@ -1,0 +1,99 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733e1..0770bbc08 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -59,8 +59,28 @@ class StarRocks(MySQL):
+             "PARTITION BY": lambda self: self._parse_partition_by_opt_range(),
+             "PROPERTIES": lambda self: self._parse_wrapped_properties(),
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
++            "ROLLUP": lambda self: self._parse_rollup_property(),
+         }
+ 
++        def _parse_rollup_property(self) -> exp.RollupProperty:
++            # ROLLUP (rollup_name (col1, col2) [FROM from_index] [PROPERTIES (...)], ...)
++            def parse_rollup_index() -> exp.RollupIndex:
++                return self.expression(
++                    exp.RollupIndex,
++                    this=self._parse_id_var(),
++                    expressions=self._parse_wrapped_id_vars(),
++                    from_index=self._parse_id_var() if self._match_text_seq("FROM") else None,
++                    properties=self.expression(
++                        exp.Properties, expressions=self._parse_wrapped_properties()
++                    )
++                    if self._match_text_seq("PROPERTIES")
++                    else None,
++                )
++
++            return self.expression(
++                exp.RollupProperty, expressions=self._parse_wrapped_csv(parse_rollup_index)
++            )
++
+         def _parse_create(self) -> exp.Create | exp.Command:
+             create = super()._parse_create()
+ 
+@@ -147,6 +167,7 @@ class StarRocks(MySQL):
+             exp.PrimaryKey: exp.Properties.Location.POST_SCHEMA,
+             exp.UniqueKeyProperty: exp.Properties.Location.POST_SCHEMA,
+             exp.PartitionByRangeProperty: exp.Properties.Location.POST_SCHEMA,
++            exp.RollupProperty: exp.Properties.Location.POST_SCHEMA,
+         }
+ 
+         TRANSFORMS = {
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 4b0f03719..5a7eeadcb 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -3123,6 +3123,16 @@ class PartitionByRangePropertyDynamic(Expression):
+     arg_types = {"this": False, "start": True, "end": True, "every": True}
+ 
+ 
++# https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/#rollup-index
++class RollupProperty(Property):
++    arg_types = {"expressions": True}
++
++
++# https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/#rollup-index
++class RollupIndex(Expression):
++    arg_types = {"this": True, "expressions": True, "from_index": False, "properties": False}
++
++
+ # https://doris.apache.org/docs/table-design/data-partitioning/manual-partitioning
+ class PartitionByListProperty(Property):
+     arg_types = {"partition_expressions": True, "create_expressions": True}
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 78dd6c0fb..a3b2a18d8 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -632,6 +632,7 @@ class Generator(metaclass=_Generator):
+         exp.Property: exp.Properties.Location.POST_WITH,
+         exp.RemoteWithConnectionModelProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.ReturnsProperty: exp.Properties.Location.POST_SCHEMA,
++        exp.RollupProperty: exp.Properties.Location.UNSUPPORTED,
+         exp.RowFormatProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.RowFormatDelimitedProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.RowFormatSerdeProperty: exp.Properties.Location.POST_SCHEMA,
+@@ -2369,6 +2370,24 @@ class Generator(metaclass=_Generator):
+         expressions = self.expressions(expression, indent=False)
+         return f"ROLLUP {self.wrap(expressions)}" if expressions else "WITH ROLLUP"
+ 
++    def rollupindex_sql(self, expression: exp.RollupIndex) -> str:
++        this = self.sql(expression, "this")
++
++        columns = self.expressions(expression, flat=True)
++
++        from_sql = self.sql(expression, "from_index")
++        from_sql = f" FROM {from_sql}" if from_sql else ""
++
++        properties = expression.args.get("properties")
++        properties_sql = (
++            f" {self.properties(properties, prefix='PROPERTIES')}" if properties else ""
++        )
++
++        return f"{this}({columns}){from_sql}{properties_sql}"
++
++    def rollupproperty_sql(self, expression: exp.RollupProperty) -> str:
++        return f"ROLLUP ({self.expressions(expression, flat=True)})"
++
+     def cube_sql(self, expression: exp.Cube) -> str:
+         expressions = self.expressions(expression, indent=False)
+         return f"CUBE {self.wrap(expressions)}" if expressions else "WITH CUBE"

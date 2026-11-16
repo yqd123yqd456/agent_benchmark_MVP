@@ -1,0 +1,58 @@
+[
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nqualify(parse_one(\"SELECT (SELECT AS STRUCT 1 AS x, 'a' AS y) AS value\", dialect='bigquery'), dialect='bigquery').selects[0].type.sql('bigquery')",
+  "expected": "STRUCT<x INT64, y STRING>",
+  "base": "UNKNOWN",
+  "reference": "STRUCT<x INT64, y STRING>",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nqualify(parse_one(\"SELECT ARRAY(SELECT AS STRUCT 1 AS x) AS value\", dialect='bigquery'), dialect='bigquery').selects[0].type.sql('bigquery')",
+  "expected": "ARRAY<STRUCT<x INT64>>",
+  "base": "ARRAY<STRUCT<x INT64>>",
+  "reference": "ARRAY<STRUCT<x INT64>>",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, exp\nfrom sqlglot.optimizer.qualify import qualify\nfrom sqlglot.optimizer.annotate_types import annotate_types\ntree = qualify(parse_one(\"SELECT r FROM (SELECT 1 AS x, 'a' AS y) AS r\", dialect='duckdb'), dialect='duckdb')\nannotate_types(tree, dialect='duckdb')\ntree.selects[0].type == exp.DataType.build('STRUCT<x INT, y VARCHAR>')",
+  "expected": "True",
+  "base": "False",
+  "reference": "True",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, exp\nfrom sqlglot.optimizer.qualify import qualify\nfrom sqlglot.optimizer.annotate_types import annotate_types\ntree = qualify(parse_one(\"SELECT r FROM (SELECT 1 AS x UNION ALL SELECT CAST(2 AS DOUBLE) AS x) AS r\", dialect='duckdb'), dialect='duckdb')\nannotate_types(tree, dialect='duckdb')\ntree.selects[0].type == exp.DataType.build('STRUCT<x DOUBLE>')",
+  "expected": "True",
+  "base": "False",
+  "reference": "True",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, exp\nfrom sqlglot.optimizer.qualify import qualify\nfrom sqlglot.optimizer.annotate_types import annotate_types\nschema = {'t': {'a': 'INT', 'b': 'UNKNOWN'}}\nout = []\nfor d in ('bigquery', 'duckdb'):\n    for sql in ('SELECT IF(TRUE, t, NULL) FROM t', 'SELECT r FROM (SELECT a, b FROM t) AS r'):\n        tree = qualify(parse_one(sql, dialect=d), schema=schema, dialect=d)\n        annotate_types(tree, schema=schema, dialect=d)\n        out.append(tree.selects[0].type == exp.DataType.build('UNKNOWN'))\nout",
+  "expected": "[True, True, True, True]",
+  "base": "[False, True, False, True]",
+  "reference": "[True, True, True, True]",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, exp\nfrom sqlglot.optimizer.qualify import qualify\nfrom sqlglot.optimizer.annotate_types import annotate_types\nschema = {'t': {'a': 'INT', 'b': 'INT'}}\nout = []\nfor d in ('bigquery', 'duckdb'):\n    for sql in ('SELECT IF(TRUE, t, NULL) FROM t', 'SELECT r FROM (SELECT a, b FROM t) AS r'):\n        tree = qualify(parse_one(sql, dialect=d), schema=schema, dialect=d)\n        annotate_types(tree, schema=schema, dialect=d)\n        out.append(tree.selects[0].type == exp.DataType.build('STRUCT<a INT, b INT>'))\nout",
+  "expected": "[True, True, True, True]",
+  "base": "[True, True, True, False]",
+  "reference": "[True, True, True, True]",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one, exp\nfrom sqlglot.optimizer.annotate_types import annotate_types\ntree = annotate_types(parse_one('SELECT (SELECT AS STRUCT 1 AS x) AS value', dialect='bigquery'), dialect='bigquery')\nout = []\nfor e in (tree, tree.copy()):\n    e.find(exp.Literal).replace(exp.column('unknown'))\n    annotate_types(e, dialect='bigquery', overwrite_types=True)\n    out.append(e.selects[0].is_type(exp.DType.UNKNOWN))\nout",
+  "expected": "[True, True]",
+  "base": "[True, True]",
+  "reference": "[True, True]",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nqualify(parse_one('SELECT (SELECT 1 AS x) AS value', dialect='bigquery'), dialect='bigquery').selects[0].type.sql('bigquery')",
+  "expected": "INT64",
+  "base": "INT64",
+  "reference": "INT64",
+  "ok": true
+ }
+]

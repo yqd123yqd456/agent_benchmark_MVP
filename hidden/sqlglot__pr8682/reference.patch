@@ -1,0 +1,90 @@
+diff --git a/sqlglot/generators/starrocks.py b/sqlglot/generators/starrocks.py
+index bbedb6205..8640977fe 100644
+--- a/sqlglot/generators/starrocks.py
++++ b/sqlglot/generators/starrocks.py
+@@ -104,7 +104,7 @@ class StarRocksGenerator(MySQLGenerator):
+         **{
+             k: v
+             for k, v in MySQLGenerator.TRANSFORMS.items()
+-            if k not in (exp.DateDiff, exp.DateTrunc, exp.Pivot, exp.Trim)
++            if k not in (exp.DateDiff, exp.DateTrunc, exp.Pivot, exp.ToMap, exp.Trim)
+         },
+         exp.ArgMax: rename_func("MAX_BY"),
+         exp.ArgMin: rename_func("MIN_BY"),
+@@ -416,6 +416,16 @@ class StarRocksGenerator(MySQLGenerator):
+             return no_pivot_sql(self, expression)
+         return super().pivot_sql(expression)
+ 
++    def tomap_sql(self, expression: exp.ToMap) -> str:
++        struct = expression.this
++        if not isinstance(struct, exp.Struct):
++            return f"MAP {self.sql(struct)}"
++
++        entries = ", ".join(
++            f"{self.sql(e, 'this')}:{self.sql(e, 'expression')}" for e in struct.expressions
++        )
++        return f"MAP{{{entries}}}"
++
+     def timeslice_sql(self, expression: exp.TimeSlice) -> str:
+         interval = exp.Interval(this=expression.expression, unit=expression.unit)
+         kind = expression.text("kind").upper()
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 96ce78e1d..67f82caf3 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -7508,7 +7508,7 @@ class Parser:
+                         )
+                     )
+ 
+-                if isinstance(e.this, exp.Column):
++                if not parse_map and isinstance(e.this, exp.Column):
+                     e.this.replace(e.this.this)
+             else:
+                 e = self._to_prop_eq(e, index)
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1c4..4451df32a 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -49,6 +49,9 @@ class StarRocksParser(MySQLParser):
+     # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_JOIN/
+     TABLE_ALIAS_TOKENS = MySQLParser.TABLE_ALIAS_TOKENS - {TokenType.ANTI, TokenType.SEMI}
+ 
++    # The keys of a map{key: value, ...} literal are expressions, not struct field names
++    MAP_KEYS_ARE_ARBITRARY_EXPRESSIONS = True
++
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
+         "ADDDATE": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+@@ -122,6 +125,32 @@ class StarRocksParser(MySQLParser):
+ 
+         return create
+ 
++    def _parse_bracket(self, this: exp.Expr | None = None) -> exp.Expr | None:
++        # map{key: value, ...}
++        # https://docs.starrocks.io/docs/sql-reference/data-types/semi_structured/Map/
++        is_map_literal = (
++            isinstance(this, exp.Column)
++            and not this.table
++            and this.name.upper() == "MAP"
++            and self._match(TokenType.L_BRACE, advance=False)
++        )
++
++        bracket = super()._parse_bracket(this)
++        if not is_map_literal or not bracket:
++            return bracket
++
++        # Wrap the literal itself, not any subscripts that follow it, e.g. map{...}[1]
++        struct = bracket
++        while isinstance(struct, exp.Bracket):
++            struct = struct.this
++
++        to_map = self.expression(exp.ToMap(this=struct.copy()))
++        if struct is bracket:
++            return to_map
++
++        struct.replace(to_map)
++        return bracket
++
+     def _parse_unnest(self, with_alias: bool = True) -> exp.Unnest | None:
+         unnest = super()._parse_unnest(with_alias=with_alias)
+ 

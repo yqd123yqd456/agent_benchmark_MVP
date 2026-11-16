@@ -1,0 +1,61 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 2a84f8828..e3a70730a 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -3410,6 +3410,26 @@ class DuckDB(Dialect):
+             )
+             return f"({self.sql(result)})"
+ 
++        def arraydistinct_sql(self, expression: exp.ArrayDistinct) -> str:
++            arr = expression.this
++            func = self.func("LIST_DISTINCT", arr)
++
++            if expression.args.get("check_null"):
++                add_null_to_array = exp.func(
++                    "LIST_APPEND", exp.func("LIST_DISTINCT", exp.ArrayCompact(this=arr)), exp.Null()
++                )
++                return self.sql(
++                    exp.If(
++                        this=exp.NEQ(
++                            this=exp.ArraySize(this=arr), expression=exp.func("LIST_COUNT", arr)
++                        ),
++                        true=add_null_to_array,
++                        false=func,
++                    )
++                )
++
++            return func
++
+         def arrayszip_sql(self, expression: exp.ArraysZip) -> str:
+             args = expression.expressions
+ 
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index 7e6c3cdbc..2ee992f41 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -833,6 +833,10 @@ class Snowflake(Dialect):
+                 ensure_variant=False,
+                 check_null=True,
+             ),
++            "ARRAY_DISTINCT": lambda args: exp.ArrayDistinct(
++                this=seq_get(args, 0),
++                check_null=True,
++            ),
+             "ARRAY_GENERATE_RANGE": lambda args: exp.GenerateSeries(
+                 # ARRAY_GENERATE_RANGE has an exlusive end; we normalize it to be inclusive
+                 start=seq_get(args, 0),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index ae5e0b1b3..d86a4b942 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -6233,6 +6233,10 @@ class ArraySum(Func):
+     arg_types = {"this": True, "expression": False}
+ 
+ 
++class ArrayDistinct(Func):
++    arg_types = {"this": True, "check_null": False}
++
++
+ class ArrayUnionAgg(AggFunc):
+     pass
+ 

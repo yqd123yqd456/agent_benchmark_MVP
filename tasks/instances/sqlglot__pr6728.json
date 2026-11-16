@@ -1,0 +1,30 @@
+{
+ "instance_id": "sqlglot__pr6728",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 6728,
+ "member_prs": [
+  6728
+ ],
+ "kind": "single",
+ "pr_subject": "feat(duckdb): Add transpilation support for NEXT_DAY function (#6728)",
+ "fix_commit": "5a50d05b363802e785c8f9d3b8d73a68c8b046b0",
+ "base_commit": "931fbce6543e84fb938cff91215cfefaab048f3d",
+ "fix_commit_date": "2026-01-14T21:35:59+02:00",
+ "image_name": "sqlglot-bench:pr6728",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "DuckDB: transpile Snowflake's `NEXT_DAY` and `PREVIOUS_DAY`\n\nSnowflake's `NEXT_DAY(date_or_timestamp, day_name)` returns the date of the first occurrence of the given weekday strictly after the input date; `PREVIOUS_DAY(date_or_timestamp, day_name)` returns the date of the last occurrence strictly before it. The day name is matched case-insensitively by its first letters (`'Monday'`, `'MO'`, `'Fr'`, ...). Both return a `DATE`, also for a timestamp input. DuckDB has no such functions; today SQLGlot emits `NEXT_DAY(...)` / `PREVIOUS_DAY(...)` unchanged for DuckDB.\n\nBoth functions must be generated for DuckDB as date arithmetic. The exact text is checked, so use exactly this shape (weekday numbers are ISO: Monday = 1 ... Sunday = 7; `<date>` is the first argument as generated for DuckDB, `<target>` is described below):\n\n- `NEXT_DAY(<date>, <day>)` -> `CAST(<date> + INTERVAL ((((<target> - ISODOW(<date>)) + 6) % 7) + 1) DAY AS DATE)`\n- `PREVIOUS_DAY(<date>, <day>)` -> `CAST(<date> - INTERVAL ((((ISODOW(<date>) - <target>) + 6) % 7) + 1) DAY AS DATE)`\n\n`<target>`:\n\n- If the day name is a string literal, it is the ISO weekday number of the weekday whose English name starts with the literal, compared case-insensitively (`'Monday'` -> `1`, `'WE'` -> `3`, `'Fr'` / `'Friday'` -> `5`).\n- If the day name is any other expression (for example a column), it is this `CASE` expression, with `<day>` being the expression:\n\n  `CASE WHEN STARTS_WITH(UPPER(<day>), 'MO') THEN 1 WHEN STARTS_WITH(UPPER(<day>), 'TU') THEN 2 WHEN STARTS_WITH(UPPER(<day>), 'WE') THEN 3 WHEN STARTS_WITH(UPPER(<day>), 'TH') THEN 4 WHEN STARTS_WITH(UPPER(<day>), 'FR') THEN 5 WHEN STARTS_WITH(UPPER(<day>), 'SA') THEN 6 WHEN STARTS_WITH(UPPER(<day>), 'SU') THEN 7 END`\n\nExamples (read `snowflake`, write `duckdb`):\n\n- `SELECT NEXT_DAY(CAST('2024-01-05' AS DATE), 'WE')` -> `SELECT CAST(CAST('2024-01-05' AS DATE) + INTERVAL ((((3 - ISODOW(CAST('2024-01-05' AS DATE))) + 6) % 7) + 1) DAY AS DATE)`\n- `SELECT NEXT_DAY(CAST('2024-01-01 10:30:45' AS TIMESTAMP), 'Friday')` -> `SELECT CAST(CAST('2024-01-01 10:30:45' AS TIMESTAMP) + INTERVAL ((((5 - ISODOW(CAST('2024-01-01 10:30:45' AS TIMESTAMP))) + 6) % 7) + 1) DAY AS DATE)`\n- `SELECT PREVIOUS_DAY(DATE '2024-01-15', 'Fr')` -> `SELECT CAST(CAST('2024-01-15' AS DATE) - INTERVAL ((((ISODOW(CAST('2024-01-15' AS DATE)) - 5) + 6) % 7) + 1) DAY AS DATE)`\n- `SELECT PREVIOUS_DAY(DATE '2024-01-15', day_column)` -> `SELECT CAST(CAST('2024-01-15' AS DATE) - INTERVAL ((((ISODOW(CAST('2024-01-15' AS DATE)) - CASE WHEN STARTS_WITH(UPPER(day_column), 'MO') THEN 1 WHEN STARTS_WITH(UPPER(day_column), 'TU') THEN 2 WHEN STARTS_WITH(UPPER(day_column), 'WE') THEN 3 WHEN STARTS_WITH(UPPER(day_column), 'TH') THEN 4 WHEN STARTS_WITH(UPPER(day_column), 'FR') THEN 5 WHEN STARTS_WITH(UPPER(day_column), 'SA') THEN 6 WHEN STARTS_WITH(UPPER(day_column), 'SU') THEN 7 END) + 6) % 7) + 1) DAY AS DATE)`\n\nSnowflake output is unchanged: both functions round-trip in Snowflake (`DATE '2024-01-15'` is written `CAST('2024-01-15' AS DATE)` as before), e.g. `SELECT PREVIOUS_DAY(DATE '2024-01-15', 'Monday')` -> `SELECT PREVIOUS_DAY(CAST('2024-01-15' AS DATE), 'Monday')`.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/duckdb.py"
+  ],
+  "src_lines_changed": 72,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 990
+ }
+}

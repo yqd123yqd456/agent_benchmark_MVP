@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr8682",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8682,
+ "member_prs": [
+  8682
+ ],
+ "kind": "single",
+ "pr_subject": "fix(starrocks): parse map{...} literals as maps [CLAUDE] (#8682)",
+ "fix_commit": "fc1472a0d54c4e8d0d6700b0a4dbe66f0f32707b",
+ "base_commit": "b1fd4e9edf05ee6211656c235a62040e0f055bf0",
+ "fix_commit_date": "2026-10-20T15:07:10+03:00",
+ "image_name": "sqlglot-bench:pr8682",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "StarRocks: parse `map{key:value, ...}` literals as maps\n\nStarRocks has a map literal `map{key:value, ...}` (https://docs.starrocks.io/docs/sql-reference/data-types/semi_structured/Map/). The `starrocks` dialect currently parses it as a struct and drops the `map` keyword, so `map{'a':1}['a']` is generated as `STRUCT(1 AS a)['a']`, which StarRocks rejects. Read and write dialect is `starrocks` unless stated otherwise.\n\nExpected behaviour\n\n1. `map{...}` (the word `map` in any letter case, directly followed by `{`) is a map literal, represented the same way as DuckDB's `MAP {...}` literal, and StarRocks generates it as `MAP{k1:v1, k2:v2}`: upper-case `MAP`, no space before `{`, no space after `:`, entries separated by `, `. An empty literal is `MAP{}`.\n\n   - `SELECT MAP{1:1, 2:2, 3:3} AS numbers` round-trips.\n   - `SELECT map{true:map{3.13:\"abc\"}, false:map{}} AS nest` -> `SELECT MAP{TRUE:MAP{3.13:'abc'}, FALSE:MAP{}} AS nest`\n   - `SELECT MAP{1:NULL}` round-trips.\n\n2. Subscripts that follow the literal apply to the map, not the other way round: `SELECT MAP{1:2, 3:NULL}[1]` and `SELECT MAP{1:MAP{2:1}, 3:NULL}[1][2]` round-trip.\n\n3. Keys and values are arbitrary expressions. A key that is a column reference stays a column reference, qualified or not:\n\n   - `SELECT MAP{t.k:10}[1] FROM (SELECT 1 AS k) AS t CROSS JOIN (SELECT 2 AS k) AS u` round-trips.\n   - `SELECT MAP{k:v}['a'] FROM (SELECT 'a' AS k, 10 AS v) AS t` round-trips and is `SELECT MAP {k: v}['a'] FROM (SELECT 'a' AS k, 10 AS v) AS t` in DuckDB.\n\n   The same holds for DuckDB's own literal: with read and write dialect `duckdb`, `SELECT MAP {t.k: t.v} FROM (SELECT 'a' AS k, 10 AS v) AS t` must round-trip (currently the table qualifier of the key is lost).\n\n4. Transpilation with DuckDB works in both directions: StarRocks `SELECT MAP{'a':1, 'b':2}['a'] AS x` is DuckDB `SELECT MAP {'a': 1, 'b': 2}['a'] AS x`, and DuckDB `SELECT MAP {'a': 1, 'b': 2} AS m` is StarRocks `SELECT MAP{'a':1, 'b':2} AS m`.\n\n5. `map` not followed by `{` is still an ordinary identifier: `SELECT map, t.map, map[1] FROM t` round-trips.\n\nInterface contract (checked by the tests)\n\n- The literal is parsed into an `exp.ToMap` node (the node DuckDB's `MAP {...}` already produces). In `SELECT MAP{1:1, 2:2, 3:3} AS numbers` the aliased expression is the `exp.ToMap`; in `MAP{...}[1]` the `exp.ToMap` is the subscripted operand.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/generators/starrocks.py",
+   "sqlglot/parser.py",
+   "sqlglot/parsers/starrocks.py"
+  ],
+  "src_lines_changed": 43,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 1376
+ }
+}

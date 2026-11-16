@@ -1,0 +1,16 @@
+[
+ {"code": "import sqlglot\nfrom sqlglot.optimizer.annotate_types import annotate_types\nannotate_types(sqlglot.parse_one(\"SELECT EXPLODE(MAP(1, 'a')) AS (k, v)\", read='spark')).sql('presto')",
+  "expected": "SELECT _u_2.k AS k, _u_2.v AS v FROM UNNEST(MAP(ARRAY[1], ARRAY['a'])) AS _u_2(k, v)"},
+ {"code": "import sqlglot\nfrom sqlglot.optimizer.annotate_types import annotate_types\nschema = {'tbl': {'cells': 'MAP<INT, STRING>'}}\nannotate_types(sqlglot.parse_one('SELECT EXPLODE(tbl.cells) FROM tbl', read='spark'), dialect='spark', schema=schema).sql('trino')",
+  "expected": "SELECT _u_2.key AS key, _u_2.value AS value FROM tbl CROSS JOIN UNNEST(tbl.cells) AS _u_2(key, value)"},
+ {"code": "import sqlglot\nfrom sqlglot.optimizer.annotate_types import annotate_types\nfrom sqlglot.optimizer.qualify import qualify\nschema = {'tbl': {'cells': 'MAP<INT, STRING>'}}\ne = qualify(sqlglot.parse_one('SELECT EXPLODE(cells) AS (cell_id, cell_name) FROM tbl', read='spark'), dialect='spark', schema=schema)\nannotate_types(e, dialect='spark', schema=schema).sql('trino')",
+  "expected": "SELECT _u_2.\"cell_id\" AS \"cell_id\", _u_2.\"cell_name\" AS \"cell_name\" FROM \"tbl\" AS \"tbl\" CROSS JOIN UNNEST(\"tbl\".\"cells\") AS _u_2(\"cell_id\", \"cell_name\")"},
+ {"code": "import sqlglot\nfrom sqlglot.optimizer.annotate_types import annotate_types\nschema = {'tbl': {'cells': 'MAP<INT, STRING>', 'key': 'INT', 'id': 'INT'}}\nannotate_types(sqlglot.parse_one('SELECT id, key, EXPLODE(tbl.cells), id + 1 AS n FROM tbl', read='spark'), dialect='spark', schema=schema).sql('trino')",
+  "expected": "SELECT id, key, _u_2.key_2 AS key_2, _u_2.value AS value, id + 1 AS n FROM tbl CROSS JOIN UNNEST(tbl.cells) AS _u_2(key_2, value)"},
+ {"code": "import sqlglot\nfrom sqlglot.optimizer.annotate_types import annotate_types\nschema = {'tbl': {'cells': 'MAP<INT, STRING>', 'm2': 'MAP<INT, STRING>'}}\nannotate_types(sqlglot.parse_one('SELECT EXPLODE(tbl.cells), EXPLODE(tbl.m2) AS (a, b) FROM tbl', read='spark'), dialect='spark', schema=schema).sql('trino')",
+  "expected": "SELECT _u_2.key AS key, _u_2.value AS value, _u_3.a AS a, _u_3.b AS b FROM tbl CROSS JOIN UNNEST(tbl.cells) AS _u_2(key, value) CROSS JOIN UNNEST(tbl.m2) AS _u_3(a, b)"},
+ {"code": "import sqlglot\nsqlglot.parse_one('SELECT EXPLODE(tbl.cells) FROM tbl', read='spark').sql('trino')",
+  "expected": "SELECT IF(_u.pos = _u_2.pos_2, _u_2.col) AS col FROM tbl CROSS JOIN UNNEST(SEQUENCE(1, GREATEST(CARDINALITY(tbl.cells)))) AS _u(pos) CROSS JOIN UNNEST(tbl.cells) WITH ORDINALITY AS _u_2(col, pos_2) WHERE _u.pos = _u_2.pos_2 OR (_u.pos > CARDINALITY(tbl.cells) AND _u_2.pos_2 = CARDINALITY(tbl.cells))", "holds_on_base": true},
+ {"code": "import sqlglot\nfrom sqlglot import transforms\nfrom sqlglot.optimizer.annotate_types import annotate_types\nschema = {'tbl': {'cells': 'MAP<INT, STRING>'}}\ne = annotate_types(sqlglot.parse_one('SELECT EXPLODE(tbl.cells) FROM tbl', read='spark'), dialect='spark', schema=schema)\n'WITH ORDINALITY' in transforms.explode_projection_to_unnest(1)(e.copy()).sql('trino')",
+  "expected": "True", "holds_on_base": true}
+]

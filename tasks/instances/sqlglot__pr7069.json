@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr7069",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7069,
+ "member_prs": [
+  7069
+ ],
+ "kind": "single",
+ "pr_subject": "feat(duckdb): Add transpilation support for NULLs in ARRAY_DISTINCT (#7069)",
+ "fix_commit": "3a453d045a261b82ed6a84b661da0c9a86e3161d",
+ "base_commit": "a58c37d24441f12af92df329269910bc7b5a0c8f",
+ "fix_commit_date": "2026-02-16T13:23:34+02:00",
+ "image_name": "sqlglot-bench:pr7069",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Snowflake to DuckDB: `ARRAY_DISTINCT` is not transpiled, and NULL elements must be preserved\n\nSnowflake's `ARRAY_DISTINCT(array)` removes duplicate elements and keeps one `NULL` if the array contains NULLs. sqlglot writes the call unchanged to DuckDB, where no function of that name exists. DuckDB's equivalent is `LIST_DISTINCT(list)`, but it drops NULL elements, so a plain rename would change the result for arrays that contain NULL.\n\nExpected behaviour\n\nReading Snowflake and writing DuckDB, `ARRAY_DISTINCT(<arr>)` must become an expression that returns the distinct non-NULL elements plus one `NULL` when the array contains at least one NULL, and the plain `LIST_DISTINCT` otherwise. The presence of NULLs is detected by comparing the array length with the count of non-NULL elements. The output must have exactly this form for every argument, whether or not it contains a literal NULL (the tests compare SQL strings):\n\n```\nCASE WHEN ARRAY_LENGTH(<arr>) <> LIST_COUNT(<arr>) THEN LIST_APPEND(LIST_DISTINCT(LIST_FILTER(<arr>, _u -> NOT _u IS NULL)), NULL) ELSE LIST_DISTINCT(<arr>) END\n```\n\n- `SELECT ARRAY_DISTINCT(['A', NULL, 'B', NULL])` -> `SELECT CASE WHEN ARRAY_LENGTH(['A', NULL, 'B', NULL]) <> LIST_COUNT(['A', NULL, 'B', NULL]) THEN LIST_APPEND(LIST_DISTINCT(LIST_FILTER(['A', NULL, 'B', NULL], _u -> NOT _u IS NULL)), NULL) ELSE LIST_DISTINCT(['A', NULL, 'B', NULL]) END`\n- `SELECT ARRAY_DISTINCT([1, 2, 2, 3, 1])` -> `SELECT CASE WHEN ARRAY_LENGTH([1, 2, 2, 3, 1]) <> LIST_COUNT([1, 2, 2, 3, 1]) THEN LIST_APPEND(LIST_DISTINCT(LIST_FILTER([1, 2, 2, 3, 1], _u -> NOT _u IS NULL)), NULL) ELSE LIST_DISTINCT([1, 2, 2, 3, 1]) END`\n\nCompatibility\n\n- Snowflake to Snowflake is unchanged: `SELECT ARRAY_DISTINCT(['A', 'B', 'A'])` and `SELECT ARRAY_DISTINCT(['A', NULL, 'B', NULL])` round-trip.\n- The existing test suite of the other dialects must keep passing.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/duckdb.py",
+   "sqlglot/dialects/snowflake.py",
+   "sqlglot/expressions.py"
+  ],
+  "src_lines_changed": 28,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1028
+ }
+}

@@ -1,0 +1,156 @@
+diff --git a/sqlglot/expressions/aggregate.py b/sqlglot/expressions/aggregate.py
+index 6bf636942..92b6fe148 100644
+--- a/sqlglot/expressions/aggregate.py
++++ b/sqlglot/expressions/aggregate.py
+@@ -322,6 +322,8 @@ class Sum(Expression, AggFunc):
+ 
+ 
+ class Variance(Expression, AggFunc):
++    # single_value_returns_zero: Oracle's VARIANCE returns 0 instead of NULL for a single value
++    arg_types = {"this": True, "single_value_returns_zero": False}
+     _sql_names = ["VARIANCE", "VARIANCE_SAMP", "VAR_SAMP"]
+ 
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 0b57afdef..0e6b6477f 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -628,6 +628,9 @@ class Generator:
+     # The function name of the exp.ArraySize expression
+     ARRAY_SIZE_NAME: str = "ARRAY_LENGTH"
+ 
++    # The function name of the exp.Variance (sample variance) expression
++    VARIANCE_NAME: str = "VARIANCE"
++
+     # The syntax to use when altering the type of a column
+     ALTER_SET_TYPE = "SET DATA TYPE"
+ 
+@@ -6284,6 +6287,24 @@ class Generator:
+             self.unsupported("ARRAY_SORT only sorts ascending with NULLs last")
+         return self.func("ARRAY_SORT", expression.this, expression.expression)
+ 
++    def variance_sql(self, expression: exp.Variance) -> str:
++        this = expression.this
++        if not expression.args.get("single_value_returns_zero"):
++            return self.func(self.VARIANCE_NAME, this)
++
++        node: exp.Expr = expression
++        while node.parent and not isinstance(node.parent, (exp.Window, exp.AggFunc, exp.Select)):
++            node = node.parent
++        if isinstance(node.parent, exp.Window) and node.arg_key == "this":
++            self.unsupported("VARIANCE returning 0 for a single value is not supported in a window")
++            return self.func(self.VARIANCE_NAME, this)
++
++        return self.sql(
++            exp.case()
++            .when(exp.Count(this=this.copy()).eq(1), exp.Literal.number(0))
++            .else_(exp.Variance(this=this.copy()))
++        )
++
+     def arraysize_sql(self, expression: exp.ArraySize) -> str:
+         dim = expression.expression
+ 
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index cb3a2ad53..ac79c68b5 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -205,6 +205,7 @@ class ClickHouseGenerator(generator.Generator):
+     SET_OP_MODIFIERS = False
+     SET_OP_LIMITS = True
+     ARRAY_SIZE_NAME = "LENGTH"
++    VARIANCE_NAME = "varSamp"
+     WRAP_DERIVED_VALUES = False
+     AUTO_REFRESH_BARE_INTERVALS = True
+ 
+@@ -396,7 +397,6 @@ class ClickHouseGenerator(generator.Generator):
+         ),
+         exp.UnixToTime: _unix_to_time_sql,
+         exp.Trim: lambda self, e: trim_sql(self, e, default_trim_type="BOTH"),
+-        exp.Variance: rename_func("varSamp"),
+         exp.VariancePop: rename_func("varPop"),
+         exp.WeekOfYear: rename_func("toISOWeek"),
+         exp.YearOfWeekIso: rename_func("toISOYear"),
+diff --git a/sqlglot/generators/mysql.py b/sqlglot/generators/mysql.py
+index f6613f9ff..91c1fef14 100644
+--- a/sqlglot/generators/mysql.py
++++ b/sqlglot/generators/mysql.py
+@@ -111,6 +111,7 @@ def _ts_or_ds_to_date_sql(self: MySQLGenerator, expression: exp.TsOrDsToDate) ->
+ 
+ class MySQLGenerator(generator.Generator):
+     BYTE_STRING_FUNCTION = "UNHEX"
++    VARIANCE_NAME = "VAR_SAMP"
+     SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+@@ -235,7 +236,6 @@ class MySQLGenerator(generator.Generator):
+         exp.TsOrDsToDate: _ts_or_ds_to_date_sql,
+         exp.Unicode: lambda self, e: f"ORD(CONVERT({self.sql(e.this)} USING utf32))",
+         exp.UnixToTime: _unix_to_time_sql,
+-        exp.Variance: rename_func("VAR_SAMP"),
+         exp.VariancePop: rename_func("VAR_POP"),
+         exp.Week: remove_ts_or_ds_to_date(),
+         exp.WeekOfYear: remove_ts_or_ds_to_date(rename_func("WEEKOFYEAR")),
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index a4da65289..05dd88042 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -127,6 +127,13 @@ class OracleGenerator(generator.Generator):
+         exp.StorageProperty: exp.Properties.Location.POST_SCHEMA,
+     }
+ 
++    def variance_sql(self, expression: exp.Variance) -> str:
++        if expression.args.get("single_value_returns_zero"):
++            return self.func("VARIANCE", expression.this)
++        if isinstance(expression.this, exp.Distinct):
++            self.unsupported("Oracle's VAR_SAMP does not support DISTINCT")
++        return self.func("VAR_SAMP", expression.this)
++
+     def physicalproperty_sql(self, expression: exp.PhysicalProperty) -> str:
+         value = self.sql(expression, "value")
+         return f"{expression.name}{f' {value}' if value else ''}"
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index 6d1da95cf..02ec5e3b8 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -274,6 +274,7 @@ def _round_sql(self: PostgresGenerator, expression: exp.Round) -> str:
+ 
+ class PostgresGenerator(generator.Generator):
+     SELECT_KINDS = ()
++    VARIANCE_NAME = "VAR_SAMP"
+     TRY_SUPPORTED = False
+     SUPPORTS_DECODE_CASE = False
+ 
+@@ -445,7 +446,6 @@ class PostgresGenerator(generator.Generator):
+         exp.Uuid: lambda *_: "GEN_RANDOM_UUID()",
+         exp.TimeToUnix: lambda self, e: self.func("DATE_PART", exp.Literal.string("epoch"), e.this),
+         exp.VariancePop: rename_func("VAR_POP"),
+-        exp.Variance: rename_func("VAR_SAMP"),
+         exp.Xor: bool_xor_sql,
+         exp.Year: _day_month_year_sql,
+         exp.Unicode: rename_func("ASCII"),
+diff --git a/sqlglot/generators/singlestore.py b/sqlglot/generators/singlestore.py
+index 8ac5cb17d..1220c30d1 100644
+--- a/sqlglot/generators/singlestore.py
++++ b/sqlglot/generators/singlestore.py
+@@ -193,7 +193,6 @@ class SingleStoreGenerator(MySQLGenerator):
+                 e.args.get("error_tolerance"),
+             )
+         ),
+-        exp.Variance: rename_func("VAR_SAMP"),
+         exp.VariancePop: rename_func("VAR_POP"),
+         exp.Xor: bool_xor_sql,
+         exp.Cbrt: lambda self, e: self.sql(
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 7bd3cd8df..f49cfa7b3 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -74,6 +74,9 @@ class OracleParser(parser.Parser):
+         "TO_TIMESTAMP": _build_to_timestamp,
+         "TO_DATE": _build_str_to_time(exp.StrToDate),
+         "TRUNC": build_formatted_trunc,
++        "VARIANCE": lambda args: exp.Variance(
++            this=seq_get(args, 0), single_value_returns_zero=True
++        ),
+     }
+ 
+     NO_PAREN_FUNCTION_PARSERS = {

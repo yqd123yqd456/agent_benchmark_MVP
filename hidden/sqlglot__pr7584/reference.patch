@@ -1,0 +1,156 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index ccf22dd38..8e8b0620c 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -623,6 +623,11 @@ class Generator:
+ 
+     UNSUPPORTED_TYPES: t.ClassVar[set[exp.DType]] = set()
+ 
++    # mapping of DType to its default parameters, bounds
++    TYPE_PARAM_SETTINGS: t.ClassVar[
++        dict[exp.DType, tuple[tuple[int, ...], tuple[int | None, ...]]]
++    ] = {}
++
+     TIME_PART_SINGULARS: t.ClassVar = {
+         "MICROSECONDS": "MICROSECOND",
+         "SECONDS": "SECOND",
+@@ -1636,11 +1641,59 @@ class Generator:
+         specifier = f" {specifier}" if specifier and self.DATA_TYPE_SPECIFIERS_ALLOWED else ""
+         return f"{this}{specifier}"
+ 
++    def datatype_param_bound_limiter(
++        self,
++        expression: exp.DataType,
++        type_value: exp.DType,
++        defaults: tuple[int, ...],
++        bounds: tuple[int | None, ...],
++    ) -> exp.DataType:
++        params = expression.expressions
++
++        if not params:
++            if defaults:
++                expression.set(
++                    "expressions",
++                    [exp.DataTypeParam(this=exp.Literal.number(d)) for d in defaults],
++                )
++            return expression
++
++        if not bounds:
++            return expression
++
++        for i, param in enumerate(params):
++            bound = bounds[i] if i < len(bounds) else None
++            if bound is None:
++                continue
++
++            param_value = param.this if isinstance(param, exp.DataTypeParam) else param
++            if (
++                isinstance(param_value, exp.Literal)
++                and param_value.is_number
++                and int(param_value.to_py()) > bound
++            ):
++                self.unsupported(
++                    f"{type_value.value} parameter {param_value.name} exceeds "
++                    f"{self.dialect.__class__.__name__}'s maximum of {bound}; capping"
++                )
++                params[i] = exp.DataTypeParam(this=exp.Literal.number(bound))
++
++        return expression
++
+     def datatype_sql(self, expression: exp.DataType) -> str:
+         nested = ""
+         values = ""
+ 
+         expr_nested = expression.args.get("nested")
++        type_value = expression.this
++
++        if (
++            not expr_nested
++            and isinstance(type_value, exp.DType)
++            and (settings := self.TYPE_PARAM_SETTINGS.get(type_value))
++        ):
++            expression = self.datatype_param_bound_limiter(expression, type_value, *settings)
++
+         interior = (
+             self.expressions(
+                 expression, dynamic=True, new_line=True, skip_first=True, skip_last=True
+@@ -1649,7 +1702,6 @@ class Generator:
+             else self.expressions(expression, flat=True)
+         )
+ 
+-        type_value = expression.this
+         if type_value in self.UNSUPPORTED_TYPES:
+             self.unsupported(
+                 f"Data type {type_value.value} is not supported when targeting {self.dialect.__class__.__name__}"
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index f40beaca2..b054c788f 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1728,7 +1728,7 @@ class DuckDBGenerator(generator.Generator):
+         exp.DType.BPCHAR: "TEXT",
+         exp.DType.CHAR: "TEXT",
+         exp.DType.DATETIME: "TIMESTAMP",
+-        exp.DType.DECFLOAT: "DECIMAL(38, 5)",
++        exp.DType.DECFLOAT: "DECIMAL",
+         exp.DType.FLOAT: "REAL",
+         exp.DType.JSONB: "JSON",
+         exp.DType.NCHAR: "TEXT",
+@@ -1742,7 +1742,13 @@ class DuckDBGenerator(generator.Generator):
+         exp.DType.TIMESTAMP_S: "TIMESTAMP_S",
+         exp.DType.TIMESTAMP_MS: "TIMESTAMP_MS",
+         exp.DType.TIMESTAMP_NS: "TIMESTAMP_NS",
+-        exp.DType.BIGDECIMAL: "DECIMAL(38, 5)",
++        exp.DType.BIGDECIMAL: "DECIMAL",
++    }
++
++    TYPE_PARAM_SETTINGS = {
++        **generator.Generator.TYPE_PARAM_SETTINGS,
++        exp.DType.BIGDECIMAL: ((38, 5), (38, 38)),
++        exp.DType.DECFLOAT: ((38, 5), (38, 38)),
+     }
+ 
+     # https://github.com/duckdb/duckdb/blob/ff7f24fd8e3128d94371827523dae85ebaf58713/third_party/libpg_query/grammar/keywords/reserved_keywords.list#L1-L77
+diff --git a/sqlglot/generators/singlestore.py b/sqlglot/generators/singlestore.py
+index f2d8303e4..db03ed005 100644
+--- a/sqlglot/generators/singlestore.py
++++ b/sqlglot/generators/singlestore.py
+@@ -361,7 +361,12 @@ class SingleStoreGenerator(MySQLGenerator):
+         exp.DType.JSONB: "BSON",
+         exp.DType.TIMESTAMP: "TIMESTAMP",
+         exp.DType.TIMESTAMP_S: "TIMESTAMP",
+-        exp.DType.TIMESTAMP_MS: "TIMESTAMP(6)",
++        exp.DType.TIMESTAMP_MS: "TIMESTAMP",
++    }
++
++    TYPE_PARAM_SETTINGS = {
++        **MySQLGenerator.TYPE_PARAM_SETTINGS,
++        exp.DType.TIMESTAMP_MS: ((6,), ()),
+     }
+ 
+     # https://docs.singlestore.com/cloud/reference/sql-reference/restricted-keywords/list-of-restricted-keywords/
+diff --git a/sqlglot/generators/spark.py b/sqlglot/generators/spark.py
+index d989f7ece..206eced7b 100644
+--- a/sqlglot/generators/spark.py
++++ b/sqlglot/generators/spark.py
+@@ -76,13 +76,19 @@ class SparkGenerator(Spark2Generator):
+ 
+     TYPE_MAPPING = {
+         **Spark2Generator.TYPE_MAPPING,
+-        exp.DType.MONEY: "DECIMAL(15, 4)",
+-        exp.DType.SMALLMONEY: "DECIMAL(6, 4)",
++        exp.DType.MONEY: "DECIMAL",
++        exp.DType.SMALLMONEY: "DECIMAL",
+         exp.DType.UUID: "STRING",
+         exp.DType.TIMESTAMPLTZ: "TIMESTAMP_LTZ",
+         exp.DType.TIMESTAMPNTZ: "TIMESTAMP_NTZ",
+     }
+ 
++    TYPE_PARAM_SETTINGS = {
++        **Spark2Generator.TYPE_PARAM_SETTINGS,
++        exp.DType.MONEY: ((15, 4), ()),
++        exp.DType.SMALLMONEY: ((6, 4), ()),
++    }
++
+     TRANSFORMS = {
+         k: v
+         for k, v in {

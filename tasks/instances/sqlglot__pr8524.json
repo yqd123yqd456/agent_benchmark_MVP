@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr8524",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8524,
+ "member_prs": [
+  8524
+ ],
+ "kind": "single",
+ "pr_subject": "fix(duckdb): preserve Spark array slice length (#8524)",
+ "fix_commit": "818483464bf50a1b41d6982dbc172e7934141c52",
+ "base_commit": "af9915fa4cc1f20fcae8b09058be5b96b2cbc8b0",
+ "fix_commit_date": "2026-10-07T13:37:31+03:00",
+ "image_name": "sqlglot-bench:pr8524",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "DuckDB: Spark's `SLICE(array, start, length)` is transpiled as if the third argument were an end index\n\nIn Spark, Spark 2 and Databricks the third argument of `SLICE(array, start, length)` is the number of elements to return. DuckDB's `ARRAY_SLICE(array, begin, end)` takes an inclusive end index. sqlglot currently copies the arguments unchanged, so `SELECT SLICE(SPLIT('abcdef', ''), 2, 4)` (4 elements starting at position 2) becomes `ARRAY_SLICE(STR_SPLIT_REGEX('abcdef', ''), 2, 4)` in DuckDB, which returns 3 elements.\n\nExpected behaviour\n\nReading with `spark2`, `spark` or `databricks` and writing `duckdb`, `SLICE(arr, start, length)` must become `ARRAY_SLICE(arr, <begin>, <end>)` where the end index is `begin + length - 1`. A negative Spark start counts from the end of the array, and a start that lies before the beginning of the array must give an empty result. The generated SQL must have exactly the following forms (the tests compare SQL strings).\n\n1. `start` is a non-negative integer literal and `length` is an integer literal: the end index is folded into one literal.\n\n   - `SLICE(ARRAY(1, 2, 3), 2, 4)` -> `ARRAY_SLICE([1, 2, 3], 2, 5)`\n   - `SLICE(ARRAY(1, 2, 3), 3, 0)` -> `ARRAY_SLICE([1, 2, 3], 3, 2)`\n   - `SLICE(NULL, 2, 1)` -> `ARRAY_SLICE(NULL, 2, 2)`\n\n   Large values are not clamped: start 2, length 2147483647 gives the end 2147483648.\n\n2. `start` is a non-negative integer literal and `length` is not an integer literal: the start is kept and the end is `(<start> + CAST(<length> AS BIGINT)) - 1`.\n\n   - `SLICE(a, 2, n)` -> `ARRAY_SLICE(a, 2, (2 + CAST(n AS BIGINT)) - 1)`\n\n3. `start` is a negative integer literal or not an integer literal (a column, an expression): the start is replaced by this `CASE` expression, with `<arr>` and `<start>` substituted,\n\n   ```\n   CASE WHEN <start> < -ARRAY_LENGTH(<arr>) THEN ARRAY_LENGTH(<arr>) + 1 WHEN <start> < 0 THEN ARRAY_LENGTH(<arr>) + <start> + 1 ELSE <start> END\n   ```\n\n   and the end is `(<that CASE expression> + CAST(<length> AS BIGINT)) - 1`. In this case the length is always wrapped in `CAST(... AS BIGINT)`, also when it is an integer literal.\n\n   - `SLICE(a, s, n)` -> `ARRAY_SLICE(a, CASE WHEN s < -ARRAY_LENGTH(a) THEN ARRAY_LENGTH(a) + 1 WHEN s < 0 THEN ARRAY_LENGTH(a) + s + 1 ELSE s END, (CASE WHEN s < -ARRAY_LENGTH(a) THEN ARRAY_LENGTH(a) + 1 WHEN s < 0 THEN ARRAY_LENGTH(a) + s + 1 ELSE s END + CAST(n AS BIGINT)) - 1)`\n   - `SLICE(ARRAY(1, 2, 3), -2, 2)` -> `ARRAY_SLICE([1, 2, 3], CASE WHEN -2 < -ARRAY_LENGTH([1, 2, 3]) THEN ARRAY_LENGTH([1, 2, 3]) + 1 WHEN -2 < 0 THEN ARRAY_LENGTH([1, 2, 3]) + -2 + 1 ELSE -2 END, (CASE WHEN -2 < -ARRAY_LENGTH([1, 2, 3]) THEN ARRAY_LENGTH([1, 2, 3]) + 1 WHEN -2 < 0 THEN ARRAY_LENGTH([1, 2, 3]) + -2 + 1 ELSE -2 END + CAST(2 AS BIGINT)) - 1)`\n\nCompatibility\n\n- Writing back to the dialect it was read from, the Spark call is unchanged: `SELECT SLICE(SPLIT('abcdef', ''), 2, 4) AS chars` round-trips in `spark2`, `spark` and `databricks`, and becomes `SELECT ARRAY_SLICE(STR_SPLIT_REGEX('abcdef', ''), 2, 5) AS chars` in DuckDB.\n- The existing DuckDB output for array slices that come from other dialects (for example Snowflake's `ARRAY_SLICE`, which has an end index) must not change.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/expressions/array.py",
+   "sqlglot/generators/duckdb.py",
+   "sqlglot/parsers/spark2.py"
+  ],
+  "src_lines_changed": 37,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 1313
+ }
+}

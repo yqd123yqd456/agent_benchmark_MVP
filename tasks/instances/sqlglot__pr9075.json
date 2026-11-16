@@ -1,0 +1,37 @@
+{
+ "instance_id": "sqlglot__pr9075",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 9075,
+ "member_prs": [
+  9075
+ ],
+ "kind": "single",
+ "pr_subject": "fix(oracle): keep VARIANCE and VAR_SAMP apart (#9075)",
+ "fix_commit": "79716c77ffb007c09482ee2ddcf08b8ccf4c127f",
+ "base_commit": "c264a46d5030c185e742edf4af5971e3c6350774",
+ "fix_commit_date": "2026-11-13T19:19:24+02:00",
+ "image_name": "sqlglot-bench:pr9075",
+ "base_image": "sqlglot-bench-base:py312",
+ "problem_statement": "Oracle: `VARIANCE` and `VAR_SAMP` are treated as the same function although they differ for a single row\n\nOracle has two sample-variance aggregates. `VAR_SAMP(x)` returns NULL when the group has exactly one non-NULL value, like the sample variance of other databases. Oracle's `VARIANCE(x)` returns 0 in that case. sqlglot parses both into the same expression, so Oracle `VAR_SAMP(x)` is written back as `VARIANCE(x)` (a different result), and Oracle `VARIANCE(x)` is transpiled to the plain sample variance of other dialects.\n\nExpected behaviour\n\n1. Oracle to Oracle: both functions round-trip under their own name, also with `DISTINCT` and as a window function.\n\n   - `SELECT VARIANCE(x) FROM t`, `SELECT VARIANCE(DISTINCT x) FROM t`, `SELECT VARIANCE(x) OVER (PARTITION BY y) FROM t` are unchanged.\n   - `SELECT VAR_SAMP(x) FROM t` stays `SELECT VAR_SAMP(x) FROM t`.\n\n2. Oracle `VARIANCE` to another dialect: as a plain aggregate it becomes `CASE WHEN COUNT(<arg>) = 1 THEN 0 ELSE <sample variance of the target>(<arg>) END`, where `<arg>` is the argument as written, including `DISTINCT`. The sample variance keeps the name the target dialect already uses (`VARIANCE` in DuckDB, `VAR_SAMP` in Postgres, and so on for the other dialects).\n\n   - DuckDB: `SELECT CASE WHEN COUNT(x) = 1 THEN 0 ELSE VARIANCE(x) END FROM t`\n   - Postgres: `SELECT CASE WHEN COUNT(x) = 1 THEN 0 ELSE VAR_SAMP(x) END FROM t`\n   - Postgres, `SELECT VARIANCE(DISTINCT x) FROM t`: `SELECT CASE WHEN COUNT(DISTINCT x) = 1 THEN 0 ELSE VAR_SAMP(DISTINCT x) END FROM t`\n\n   When Oracle's `VARIANCE` is used as a window function (`VARIANCE(x) OVER (...)`), this rewrite is not possible in another dialect. The generator must report it as unsupported: with `unsupported_level=ErrorLevel.RAISE`, `parse_one(\"SELECT VARIANCE(x) OVER (PARTITION BY y) FROM t\", read=\"oracle\").sql(\"postgres\", unsupported_level=ErrorLevel.RAISE)` raises `sqlglot.errors.UnsupportedError`.\n\n3. Sample variance of other dialects to Oracle: it is the NULL-returning function, so it becomes `VAR_SAMP`. `SELECT VARIANCE(x) FROM t` read as DuckDB or Postgres gives `SELECT VAR_SAMP(x) FROM t` in Oracle. Oracle's `VAR_SAMP` does not accept `DISTINCT`; generating Oracle SQL for a sample variance with `DISTINCT` (for example Postgres `SELECT VAR_SAMP(DISTINCT x) FROM t`) must be reported as unsupported (`UnsupportedError` with `unsupported_level=ErrorLevel.RAISE`).\n\n4. Oracle `VAR_SAMP(x)` to other dialects is their plain sample variance as before (`VARIANCE(x)` in DuckDB, `VAR_SAMP(x)` in Postgres), and the output of sample variance between non-Oracle dialects must not change.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/expressions/aggregate.py",
+   "sqlglot/generator.py",
+   "sqlglot/generators/clickhouse.py",
+   "sqlglot/generators/mysql.py",
+   "sqlglot/generators/oracle.py",
+   "sqlglot/generators/postgres.py",
+   "sqlglot/generators/singlestore.py",
+   "sqlglot/parsers/oracle.py"
+  ],
+  "src_lines_changed": 40,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1553
+ }
+}

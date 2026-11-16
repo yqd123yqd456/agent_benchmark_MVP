@@ -1,0 +1,58 @@
+[
+ {
+  "code": "import sqlglot\nsqlglot.transpile('APPROX_PERCENTILE(col, 1, 0.5)', read='trino', write='bigquery')[0]",
+  "expected": "APPROX_QUANTILES(col, 2)[1]",
+  "base": "APPROX_QUANTILES(col, 1)[1]",
+  "reference": "APPROX_QUANTILES(col, 2)[1]",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot, logging\nlogging.disable(logging.CRITICAL)\nsqlglot.transpile('APPROX_PERCENTILE(col, \"1\", 0.5)', read='trino', write='bigquery')[0]",
+  "expected": "APPROX_QUANTILE(col, 0.5, `1`)",
+  "base": "APPROX_QUANTILE(col, `1`, 0.5)",
+  "reference": "APPROX_QUANTILE(col, 0.5, `1`)",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\ne = sqlglot.parse_one('APPROX_PERCENTILE(x, w + 1, ARRAY[0.25, 0.5])', read='trino')\n(e.args['weight'].sql('trino'), e.args['quantile'].sql('trino'), e.args.get('accuracy'), e.sql('trino'))",
+  "expected": "('w + 1', 'ARRAY[0.25, 0.5]', None, 'APPROX_PERCENTILE(x, w + 1, ARRAY[0.25, 0.5])')",
+  "base": "<KeyError>",
+  "reference": "('w + 1', 'ARRAY[0.25, 0.5]', None, 'APPROX_PERCENTILE(x, w + 1, ARRAY[0.25, 0.5])')",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nfrom sqlglot.errors import ErrorLevel\nsqlglot.parse_one('APPROX_PERCENTILE(x, 0.5) FILTER(WHERE x > 0) OVER ()', read='trino').sql('bigquery', unsupported_level=ErrorLevel.RAISE)",
+  "expected": "<UnsupportedError>",
+  "base": "APPROX_QUANTILES(IF(x > 0, x, NULL), 2)[1] OVER ()",
+  "reference": "<UnsupportedError>",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile('LIST_DISTINCT(LIST(x))', read='duckdb', write='bigquery')[0]",
+  "expected": "IF(COUNT(*) = 0, NULL, COALESCE(ARRAY_AGG(DISTINCT x IGNORE NULLS), []))",
+  "base": "ARRAY_AGG(DISTINCT x)",
+  "reference": "IF(COUNT(*) = 0, NULL, COALESCE(ARRAY_AGG(DISTINCT x IGNORE NULLS), []))",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"LIST_DISTINCT(LIST_SORT(LIST(x), 'DESC', 'NULLS FIRST'))\", read='duckdb', write='bigquery')[0]",
+  "expected": "IF(COUNT(*) = 0, NULL, COALESCE(ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x DESC), []))",
+  "base": "ARRAY_AGG(DISTINCT x ORDER BY x DESC)",
+  "reference": "IF(COUNT(*) = 0, NULL, COALESCE(ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x DESC), []))",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nfrom sqlglot.errors import ErrorLevel\nsqlglot.parse_one('SELECT SUM(APPROX_PERCENTILE(x, 0.5)) OVER () FROM t', read='trino').sql('bigquery', unsupported_level=ErrorLevel.RAISE)",
+  "expected": "SELECT SUM(APPROX_QUANTILES(x, 2)[1]) OVER () FROM t",
+  "base": "SELECT SUM(APPROX_QUANTILES(x, 2)[1]) OVER () FROM t",
+  "reference": "SELECT SUM(APPROX_QUANTILES(x, 2)[1]) OVER () FROM t",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\ne = sqlglot.parse_one('APPROX_PERCENTILE(x, 0.5, 0.01)', read='presto')\n(e.args['quantile'].sql(), e.args['accuracy'].sql(), e.args.get('weight'), e.sql('bigquery'))",
+  "expected": "('0.5', '0.01', None, 'APPROX_QUANTILES(x, 2)[1]')",
+  "base": "('0.5', '0.01', None, 'APPROX_QUANTILES(x, 2)[1]')",
+  "reference": "('0.5', '0.01', None, 'APPROX_QUANTILES(x, 2)[1]')",
+  "ok": true
+ }
+]

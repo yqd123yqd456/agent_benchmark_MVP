@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr8574",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8574,
+ "member_prs": [
+  8574
+ ],
+ "kind": "single",
+ "pr_subject": "fix(parser): allow SEARCH + CYCLE and CYCLE TO ... DEFAULT [CLAUDE] (#8574)",
+ "fix_commit": "361b23b87b5ee3a3a301c07daaf02d703aad21fe",
+ "base_commit": "6683ad28a45a8b803de0ce650d737adec609fbd4",
+ "fix_commit_date": "2026-10-09T14:35:21+03:00",
+ "image_name": "sqlglot-bench:pr8574",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Recursive CTEs: a `SEARCH` clause followed by a `CYCLE` clause, and `CYCLE ... TO ... DEFAULT ...`, fail to parse\n\nAfter the CTE list of a recursive query, Oracle and Postgres (SQL standard) allow a `SEARCH` clause, a `CYCLE` clause, or both in this order:\n\n```\nWITH <ctes>\n  [SEARCH {DEPTH | BREADTH} FIRST BY <column> SET <ordering column>]\n  [CYCLE <column> SET <mark column> [TO <value> DEFAULT <value>] [USING <path column>]]\nSELECT ...\n```\n\nSQLGlot currently supports a single clause after the CTE list (either `SEARCH ... SET col` or `CYCLE col SET col [USING col]`). It raises a `ParseError` when\n\n- a `CYCLE` clause follows a `SEARCH` clause, or\n- the `CYCLE` clause has the `TO <value> DEFAULT <value>` part (required in Oracle, optional in Postgres).\n\nExpected behaviour\n\nBoth forms are parsed and generated in every dialect that already accepts these clauses (the tests use `oracle` and `postgres`). The generated order is `SEARCH` clause, then `CYCLE` clause; inside the `CYCLE` clause the order is `CYCLE <col> SET <col> [TO <value>] [DEFAULT <value>] [USING <col>]`. The values are ordinary expressions (`'Y'`, `'N'`, `1`, `0`).\n\nWith `cte` = `WITH t(n) AS (SELECT 1 FROM dual UNION ALL SELECT n + 1 FROM t WHERE n < 3)`, these Oracle statements round-trip unchanged:\n\n- `<cte> CYCLE n SET is_cycle TO 'Y' DEFAULT 'N' SELECT n, is_cycle FROM t`\n- `<cte> SEARCH DEPTH FIRST BY n SET o CYCLE n SET is_cycle TO 'Y' DEFAULT 'N' SELECT n, is_cycle FROM t ORDER BY o`\n\nWith `cte` = `WITH RECURSIVE sg(id, link) AS (SELECT g.id, g.link FROM graph AS g UNION ALL SELECT g.id, g.link FROM graph AS g, sg WHERE g.id = sg.link)`, these Postgres statements round-trip unchanged:\n\n- `<cte> CYCLE id SET is_cycle TO 'Y' DEFAULT 'N' USING path SELECT * FROM sg`\n- `<cte> SEARCH DEPTH FIRST BY id SET ordercol CYCLE id SET is_cycle USING path SELECT * FROM sg ORDER BY ordercol`\n\nMust be kept\n\nA single `SEARCH` clause and a single `CYCLE col SET col USING col` clause keep working and keep their current tree: a lone clause, also a lone `CYCLE` clause, is stored in `With.args[\"search\"]`.\n\nInterface contract (checked by the tests)\n\nFor a statement with both clauses, `select.args[\"with_\"]` (an `exp.With`) has\n\n- `args[\"search\"]`: the `SEARCH` clause, an `exp.RecursiveWithSearch` whose `args[\"kind\"]` is the string `\"DEPTH\"` or `\"BREADTH\"` (as today);\n- `args[\"cycle\"]`: the `CYCLE` clause, also an `exp.RecursiveWithSearch`, whose `args[\"kind\"]` is the string `\"CYCLE\"`. `args[\"cycle\"]` is absent/`None` when the statement has only one clause.\n\nOn the `exp.RecursiveWithSearch` node of a `CYCLE` clause, the value after `TO` is stored in `args[\"to\"]` and the value after `DEFAULT` in `args[\"default\"]`; for `TO 'Y' DEFAULT 'N'` they equal `exp.Literal.string(\"Y\")` and `exp.Literal.string(\"N\")`. The existing arguments are unchanged (`this` = cycle column, `expression` = mark column, `using` = path column).",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/expressions/query.py",
+   "sqlglot/generator.py",
+   "sqlglot/parser.py"
+  ],
+  "src_lines_changed": 43,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 1327
+ }
+}

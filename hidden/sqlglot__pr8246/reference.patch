@@ -1,0 +1,117 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index c53b80a8a..614aa9742 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -1,5 +1,6 @@
+ from __future__ import annotations
+ 
++from sqlglot import exp
+ from sqlglot.dialects.mysql import MySQL
+ from sqlglot.generators.starrocks import StarRocksGenerator
+ from sqlglot.parsers.starrocks import StarRocksParser
+@@ -10,6 +11,10 @@ class StarRocks(MySQL):
+     STRICT_JSON_PATH_SYNTAX = False
+     INDEX_OFFSET = 1
+ 
++    DEFAULT_FUNCTIONS_COLUMN_NAMES = {
++        exp.GenerateSeries: "generate_series",
++    }
++
+     class Tokenizer(MySQL.Tokenizer):
+         KEYWORDS = {
+             **MySQL.Tokenizer.KEYWORDS,
+diff --git a/sqlglot/optimizer/qualify_tables.py b/sqlglot/optimizer/qualify_tables.py
+index 809929476..11e7e1228 100644
+--- a/sqlglot/optimizer/qualify_tables.py
++++ b/sqlglot/optimizer/qualify_tables.py
+@@ -216,6 +216,16 @@ def qualify_tables(
+                         for i in dialect.generate_values_aliases(udtf)
+                     ]
+                     table_alias.set("columns", column_aliases)
++                elif isinstance(udtf, exp.TableFromRows) and not table_alias.columns:
++                    default_columns = dialect.DEFAULT_FUNCTIONS_COLUMN_NAMES.get(type(udtf.this))
++                    if default_columns:
++                        table_alias.set(
++                            "columns",
++                            [
++                                normalize_identifiers(exp.to_identifier(c), dialect=dialect)
++                                for c in ensure_list(default_columns)
++                            ],
++                        )
+ 
+         for table in scope.tables:
+             if not table.alias and isinstance(table.parent, (exp.From, exp.Join)):
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index d7db66095..6674dd427 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5127,6 +5127,16 @@ class Parser:
+             this.set("ordinality", True)
+             this.set("alias", self._parse_table_alias())
+ 
++        # TABLE(<tvf>) is parsed into a Table wrapping exp.TableFromRows, so we
++        # hoist the table args onto the latter and return it instead
++        if isinstance(this, exp.Table) and isinstance(this.this, exp.TableFromRows):
++            table_from_rows = this.this
++            for arg in exp.TableFromRows.arg_types:
++                if arg != "this":
++                    table_from_rows.set(arg, this.args.get(arg))
++
++            this = table_from_rows
++
+         return this
+ 
+     def _parse_version(self) -> exp.Version | None:
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index aca1e032c..fe2c00eb9 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -1137,34 +1137,6 @@ class SnowflakeParser(parser.Parser):
+ 
+         return table
+ 
+-    def _parse_table(
+-        self,
+-        schema: bool = False,
+-        joins: bool = False,
+-        alias_tokens: Collection[TokenType] | None = None,
+-        parse_bracket: bool = False,
+-        is_db_reference: bool = False,
+-        parse_partition: bool = False,
+-        consume_pipe: bool = False,
+-    ) -> exp.Expr | None:
+-        table = super()._parse_table(
+-            schema=schema,
+-            joins=joins,
+-            alias_tokens=alias_tokens,
+-            parse_bracket=parse_bracket,
+-            is_db_reference=is_db_reference,
+-            parse_partition=parse_partition,
+-        )
+-        if isinstance(table, exp.Table) and isinstance(table.this, exp.TableFromRows):
+-            table_from_rows = table.this
+-            for arg in exp.TableFromRows.arg_types:
+-                if arg != "this":
+-                    table_from_rows.set(arg, table.args.get(arg))
+-
+-            table = table_from_rows
+-
+-        return table
+-
+     def _parse_function_call(
+         self,
+         functions: dict[str, t.Callable] | None = None,
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 8ac3b28a8..48e482fb5 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -31,6 +31,9 @@ class StarRocksParser(MySQLParser):
+         # StarRocks' MAP() is a variadic constructor: MAP(k1, v1, k2, v2, ...)
+         # https://docs.starrocks.io/docs/sql-reference/sql-functions/map-functions/map/
+         "MAP": parser.build_var_map,
++        # TABLE(<tvf>) wraps a table function invocation whose arguments are constants
++        # https://docs.starrocks.io/docs/sql-reference/sql-functions/table-functions/generate_series/
++        "TABLE": lambda args: exp.TableFromRows(this=seq_get(args, 0)),
+     }
+ 
+     PROPERTY_PARSERS = {

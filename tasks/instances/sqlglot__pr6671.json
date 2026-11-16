@@ -1,0 +1,32 @@
+{
+ "instance_id": "sqlglot__pr6671",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 6671,
+ "member_prs": [
+  6671
+ ],
+ "kind": "single",
+ "pr_subject": "feat(snowflake): support out of range values for DATE_FROM_PARTS when transpiling to DuckDB (#6671)",
+ "fix_commit": "77b217d67310c7fe8cf7bdcef5a35ca77da3cb65",
+ "base_commit": "3b97fb9c60c0adca71c6e8870e3d152782ebd3ae",
+ "fix_commit_date": "2026-01-07T11:32:35+02:00",
+ "image_name": "sqlglot-bench:pr6671",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Snowflake to DuckDB: `DATE_FROM_PARTS` with out-of-range month or day values fails in DuckDB\n\nSnowflake's `DATE_FROM_PARTS(year, month, day)` (also spelled `DATEFROMPARTS`) accepts month and day values outside the calendar range and rolls them over: `DATE_FROM_PARTS(2026, 1, 100)` is 2026-04-10, month 14 is February of the next year, month 0 / day 0 and negative values go backwards. sqlglot transpiles the call to DuckDB's `MAKE_DATE(year, month, day)`, which raises an error for such values.\n\nExpected behaviour\n\nReading Snowflake and writing DuckDB, every `DATE_FROM_PARTS(year, month, day)` call becomes date arithmetic that starts at the first of January of the year and adds the month and day offsets as intervals. The output must have exactly this form (the tests compare SQL strings):\n\n```\nCAST(MAKE_DATE(<year>, 1, 1) + INTERVAL (<month> - 1) MONTH + INTERVAL (<day> - 1) DAY AS DATE)\n```\n\nThe rewrite is applied to all Snowflake calls, whatever the arguments are (in-range literals, out-of-range literals, `NULL`, columns, expressions); no attempt is made to detect in-range values. An argument that is itself a binary expression is parenthesized inside the subtraction.\n\n- `SELECT DATE_FROM_PARTS(2026, 1, 100)` -> `SELECT CAST(MAKE_DATE(2026, 1, 1) + INTERVAL (1 - 1) MONTH + INTERVAL (100 - 1) DAY AS DATE)`\n- `SELECT DATE_FROM_PARTS(2026, -14, -32)` -> `SELECT CAST(MAKE_DATE(2026, 1, 1) + INTERVAL (-14 - 1) MONTH + INTERVAL (-32 - 1) DAY AS DATE)`\n- `SELECT DATE_FROM_PARTS(2026, NULL, 100)` -> `SELECT CAST(MAKE_DATE(2026, 1, 1) + INTERVAL (NULL - 1) MONTH + INTERVAL (100 - 1) DAY AS DATE)`\n- `SELECT DATE_FROM_PARTS(2024 + 2, 1 + 2, 2 + 3)` -> `SELECT CAST(MAKE_DATE(2024 + 2, 1, 1) + INTERVAL ((1 + 2) - 1) MONTH + INTERVAL ((2 + 3) - 1) DAY AS DATE)`\n- `SELECT DATE_FROM_PARTS(year, month, date)` -> `SELECT CAST(MAKE_DATE(year, 1, 1) + INTERVAL (month - 1) MONTH + INTERVAL (date - 1) DAY AS DATE)`\n\nCompatibility\n\n- Snowflake to Snowflake is unchanged: `SELECT DATE_FROM_PARTS(2026, 14, 32)` round-trips.\n- Only calls that come from Snowflake get the new form. The same function read from dialects whose function does not roll over (for example `DATE(2026, 1, 15)` in BigQuery, `DATEFROMPARTS` in T-SQL, DuckDB's own `MAKE_DATE`) must still be written as `MAKE_DATE(year, month, day)` in DuckDB, and the output of other target dialects must not change.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/duckdb.py",
+   "sqlglot/dialects/snowflake.py",
+   "sqlglot/expressions.py"
+  ],
+  "src_lines_changed": 46,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 977
+ }
+}
