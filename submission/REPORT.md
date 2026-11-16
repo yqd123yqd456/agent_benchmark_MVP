@@ -1,6 +1,6 @@
 # A coding-agent benchmark from sqlglot pull requests — report
 
-**Status on 2026-11-16: interim, not final.** The task manifest has 59 complete tasks and 41
+**Status on 2026-11-16: interim, not final.** The task manifest has 69 complete tasks and 31
 pending slots; 129 of the 300 planned task × model records exist. Every number below is generated
 from machine-readable results ([results/summary.md](results/summary.md),
 [results/per_task.csv](results/per_task.csv)) and will change when the pending work lands. Items
@@ -43,20 +43,20 @@ behaviour and examples, no file names). The reference solution is the upstream c
 | Tiered singles | one PR | 15 (5 easy, 5 mid, 5 hard by size of the reference change) | round 3 |
 | Hard singles | one PR | 14 + 16 | rounds 4 and 5 |
 | Composites | 3–8 consecutive PRs as one task | 14 | round 4 |
-| Clean easy/mid | one PR | 40 *pending* | being built |
+| Clean easy/mid | one PR | 10 (6 easy, 4 mid) + 30 *pending* | batch A delivered, no model run yet; rest being built |
 | Open slot | — | 1 *pending* | undecided |
 
 The manifest ([tasks/manifest.json](tasks/manifest.json)) is generated from explicit rules
-([tasks/selection_rules.json](tasks/selection_rules.json)), not from the directory content. 77
-task instances exist; 59 are selected, 13 complete tasks are in reserve and 5 are excluded (three
+([tasks/selection_rules.json](tasks/selection_rules.json)), not from the directory content. 87
+task instances exist; 69 are selected, 13 complete tasks are in reserve and 5 are excluded (three
 have no prompt, one composite has a broken reference state, one composite was retired and
 replaced). One upstream PR backs at most one selected task: eight complete single-PR tasks are in
 reserve because their PR is also a member of a selected composite. A composite counts as one task.
 
-**Development exposure.** No selected task is held out. All 59 were run by at least two models
-before the manifest existed, and the harder groups were added because the first tiered tasks were
+**Development exposure.** The 59 tasks from rounds 3–5 are not held out: all were run by models
+before the manifest existed (the 16 round-5 ones in a run still in progress), and the harder groups were added because the first tiered tasks were
 close to the ceiling. The five earliest tasks, whose prompts were written with the hidden tests in
-view, are kept out of the set. [tasks/HISTORY.md](tasks/HISTORY.md) lists every change, including
+view, are kept out of the set. The 10 clean tasks have no recorded model run. [tasks/HISTORY.md](tasks/HISTORY.md) lists every change, including
 one corrected and one replaced composite task.
 
 ## 4. Scoring and validation
@@ -75,7 +75,7 @@ Validation actually performed:
 
 | Check | Coverage |
 |---|---|
-| Base state fails, reference passes, recorded per task | all 59 selected tasks (2 + 2 runs; three composites have 1 base run) |
+| Base state fails, reference passes, recorded per task | all 69 selected tasks; 37 with 2 base + 2 reference runs, 32 (rounds 3 and 4 singles, three composites) with 1 base + 2 reference runs |
 | Grader self-check with wrong variants (regression, missing fix, tampered tests, embedded `conftest.py`, non-applying patch, timeout, …) | 16–17 cases on each of the 5 early tasks (81/81, grader 1.0); 21/21 on one task under grader 1.1; not repeated for the other tasks |
 | Omission variants for composite sub-requirements | 70 of 75 executed and rejected; 5 with assertion-level evidence only |
 | Equivalent but different correct solutions | **not tested for any task** |
@@ -98,8 +98,8 @@ denominator.
 | claude-haiku-5-5 | 43 | 38 | 0.38 | 0.88 (0.76–0.95) | 1.59 | 8,506 |
 | gpt-5.4-mini | 43 | 11 | 0.11 | 0.26 (0.15–0.40) | 4.59 | 3,257 |
 
-Missing: 48 records for the 16 round-5 tasks (a run was in progress) and 123 for the 41 pending
-slots. There is no infrastructure error among the 129 records. Costs are litellm estimates from
+Missing: 48 records for the 16 round-5 tasks (a run was in progress), 30 for the 10 new clean
+tasks and 93 for the 31 pending slots. There is no infrastructure error among the 129 records. Costs are litellm estimates from
 reported token counts, not invoices.
 
 Resolved by group (tasks with records only):
@@ -121,7 +121,7 @@ Resolved by group (tasks with records only):
   benchmark is **not unsaturated for the strongest model tested**.
 - The hard singles and composites separate the three conditions: of 28 such tasks, 4 are solved by
   none, 8 by Haiku only, 14 by Luna and Haiku only, 2 by all.
-- The 40 pending tasks are easy or mid tasks. If they behave like the existing easy tier they will
+- The 40 clean tasks (10 delivered, 30 pending) are easy or mid tasks. If they behave like the existing easy tier they will
   raise every rate and add little discrimination.
 
 **Why runs fail** (51 failures): 29 `functional_fail`, 9 `fail_and_regression`, 4 `regression`,
@@ -150,7 +150,7 @@ right and does not by itself show harder reasoning.
 
 ## 6. Limitations and next steps
 
-- **Incomplete**: 41 of 100 tasks and 171 of 300 records are missing. The set is not frozen.
+- **Incomplete**: 31 of 100 tasks and 171 of 300 records are missing. The set is not frozen.
 - **Saturation**: see above; harder single tasks, not more easy ones, are what the set lacks.
 - **Selection**: filtered by PR type, size and testability; hard groups added after seeing easy
   results; not a random sample of sqlglot work.

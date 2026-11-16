@@ -4,7 +4,7 @@ A coding-agent benchmark built from merged pull requests of
 [tobymao/sqlglot](https://github.com/tobymao/sqlglot), run with mini-swe-agent and graded
 automatically in Docker.
 
-**Status on 2026-11-16: interim.** 59 of 100 tasks are complete and 129 of 300 task × model
+**Status on 2026-11-16: interim.** 69 of 100 tasks are complete and 129 of 300 task × model
 records exist. See [ACCEPTANCE.md](ACCEPTANCE.md) for what is verified and what is missing, and
 [REPORT.md](REPORT.md) for the written report.
 
@@ -37,7 +37,8 @@ The benchmark code keeps the layout of the repository so that every script runs 
 ## Requirements
 
 Linux x86_64 with Docker, Python ≥ 3.10 and git; about 6 GB of disk for images. On Windows use
-WSL2 or Git Bash with Docker Desktop. No GPU. A model API key is needed only to run a model.
+WSL2 with the repository cloned inside the WSL file system (task builds fail under native Windows
+Python, see [SMOKE.md](SMOKE.md)). No GPU. A model API key is needed only to run a model.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate

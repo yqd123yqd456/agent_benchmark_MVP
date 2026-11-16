@@ -42,7 +42,9 @@ def load_ids(group: dict) -> list[str]:
 def tiers(group: dict) -> dict[str, str]:
     if "tier_from" not in group:
         return {}
-    return {i["id"]: i.get("tier", "") for i in json.loads((ROOT / group["tier_from"]).read_text())["instances"]}
+    data = json.loads((ROOT / group["tier_from"]).read_text())
+    rows = data.get("instances") or data.get("tasks") or []  # Actions manifests / clean50 batch files
+    return {i.get("id") or i.get("instance_id"): i.get("tier") or i.get("size_label", "") for i in rows}
 
 
 def describe(iid: str) -> dict:

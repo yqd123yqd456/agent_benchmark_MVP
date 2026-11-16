@@ -6,9 +6,9 @@
 
 | slice | condition | expected | valid | resolved | model fail | limit/format stops | infra | missing | pending | strict rate | rate over valid (95% CI) | mean partial | cost USD | agent s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| all | luna | 100 | 43 | 29 | 14 | 2 | 0 | 16 | 41 | 0.29 | 0.6744 [0.525, 0.795] | 0.7449 | 0.866 | 9345.2 |
-| all | haiku | 100 | 43 | 38 | 5 | 1 | 0 | 16 | 41 | 0.38 | 0.8837 [0.755, 0.949] | 0.8953 | 1.5915 | 8505.5 |
-| all | mini54 | 100 | 43 | 11 | 32 | 5 | 0 | 16 | 41 | 0.11 | 0.2558 [0.149, 0.402] | 0.306 | 4.5873 | 3256.6 |
+| all | luna | 100 | 43 | 29 | 14 | 2 | 0 | 26 | 31 | 0.29 | 0.6744 [0.525, 0.795] | 0.7449 | 0.866 | 9345.2 |
+| all | haiku | 100 | 43 | 38 | 5 | 1 | 0 | 26 | 31 | 0.38 | 0.8837 [0.755, 0.949] | 0.8953 | 1.5915 | 8505.5 |
+| all | mini54 | 100 | 43 | 11 | 32 | 5 | 0 | 26 | 31 | 0.11 | 0.2558 [0.149, 0.402] | 0.306 | 4.5873 | 3256.6 |
 
 ### By task kind
 
@@ -17,9 +17,9 @@
 | composite | luna | 14 | 14 | 8 | 6 | 0 | 0 | 0 | 0 | 0.5714 | 0.5714 [0.326, 0.786] | 0.6909 | 0.5436 | 4875.0 |
 | composite | haiku | 14 | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 0.9286 | 0.9286 [0.685, 0.987] | 0.9286 | 1.2172 | 4475.0 |
 | composite | mini54 | 14 | 14 | 1 | 13 | 1 | 0 | 0 | 0 | 0.0714 | 0.0714 [0.013, 0.315] | 0.1848 | 2.0495 | 1284.3 |
-| single_pr | luna | 85 | 29 | 21 | 8 | 2 | 0 | 16 | 40 | 0.2471 | 0.7241 [0.543, 0.853] | 0.7709 | 0.3224 | 4470.2 |
-| single_pr | haiku | 85 | 29 | 25 | 4 | 1 | 0 | 16 | 40 | 0.2941 | 0.8621 [0.694, 0.945] | 0.8793 | 0.3743 | 4030.5 |
-| single_pr | mini54 | 85 | 29 | 10 | 19 | 4 | 0 | 16 | 40 | 0.1176 | 0.3448 [0.199, 0.527] | 0.3645 | 2.5377 | 1972.3 |
+| single_pr | luna | 85 | 29 | 21 | 8 | 2 | 0 | 26 | 30 | 0.2471 | 0.7241 [0.543, 0.853] | 0.7709 | 0.3224 | 4470.2 |
+| single_pr | haiku | 85 | 29 | 25 | 4 | 1 | 0 | 26 | 30 | 0.2941 | 0.8621 [0.694, 0.945] | 0.8793 | 0.3743 | 4030.5 |
+| single_pr | mini54 | 85 | 29 | 10 | 19 | 4 | 0 | 26 | 30 | 0.1176 | 0.3448 [0.199, 0.527] | 0.3645 | 2.5377 | 1972.3 |
 | undecided | luna | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0.0 | None  | None | 0 | 0 |
 | undecided | haiku | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0.0 | None  | None | 0 | 0 |
 | undecided | mini54 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0.0 | None  | None | 0 | 0 |
@@ -28,12 +28,15 @@
 
 | slice | condition | expected | valid | resolved | model fail | limit/format stops | infra | missing | pending | strict rate | rate over valid (95% CI) | mean partial | cost USD | agent s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| clean_easy_mid_a | luna | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0 | None  | None | 0 | 0 |
+| clean_easy_mid_a | haiku | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0 | None  | None | 0 | 0 |
+| clean_easy_mid_a | mini54 | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0 | None  | None | 0 | 0 |
 | composite_r4 | luna | 14 | 14 | 8 | 6 | 0 | 0 | 0 | 0 | 0.5714 | 0.5714 [0.326, 0.786] | 0.6909 | 0.5436 | 4875.0 |
 | composite_r4 | haiku | 14 | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 0.9286 | 0.9286 [0.685, 0.987] | 0.9286 | 1.2172 | 4475.0 |
 | composite_r4 | mini54 | 14 | 14 | 1 | 13 | 1 | 0 | 0 | 0 | 0.0714 | 0.0714 [0.013, 0.315] | 0.1848 | 2.0495 | 1284.3 |
-| pending_clean_easy_mid | luna | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 40 | 0.0 | None  | None | 0 | 0 |
-| pending_clean_easy_mid | haiku | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 40 | 0.0 | None  | None | 0 | 0 |
-| pending_clean_easy_mid | mini54 | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 40 | 0.0 | None  | None | 0 | 0 |
+| pending_clean_easy_mid | luna | 30 | 0 | 0 | 0 | 0 | 0 | 0 | 30 | 0.0 | None  | None | 0 | 0 |
+| pending_clean_easy_mid | haiku | 30 | 0 | 0 | 0 | 0 | 0 | 0 | 30 | 0.0 | None  | None | 0 | 0 |
+| pending_clean_easy_mid | mini54 | 30 | 0 | 0 | 0 | 0 | 0 | 0 | 30 | 0.0 | None  | None | 0 | 0 |
 | pending_open_slot | luna | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0.0 | None  | None | 0 | 0 |
 | pending_open_slot | haiku | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0.0 | None  | None | 0 | 0 |
 | pending_open_slot | mini54 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0.0 | None  | None | 0 | 0 |
@@ -51,6 +54,12 @@
 
 | slice | condition | expected | valid | resolved | model fail | limit/format stops | infra | missing | pending | strict rate | rate over valid (95% CI) | mean partial | cost USD | agent s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| clean_easy_mid_a/easy | luna | 6 | 0 | 0 | 0 | 0 | 0 | 6 | 0 | 0.0 | None  | None | 0 | 0 |
+| clean_easy_mid_a/easy | haiku | 6 | 0 | 0 | 0 | 0 | 0 | 6 | 0 | 0.0 | None  | None | 0 | 0 |
+| clean_easy_mid_a/easy | mini54 | 6 | 0 | 0 | 0 | 0 | 0 | 6 | 0 | 0.0 | None  | None | 0 | 0 |
+| clean_easy_mid_a/mid | luna | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 0 | 0.0 | None  | None | 0 | 0 |
+| clean_easy_mid_a/mid | haiku | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 0 | 0.0 | None  | None | 0 | 0 |
+| clean_easy_mid_a/mid | mini54 | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 0 | 0.0 | None  | None | 0 | 0 |
 | composite_r4/composite3 | luna | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0.0 | 0.0 [0.0, 0.793] | 0.0 | 0.0322 | 263.1 |
 | composite_r4/composite3 | haiku | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.207, 1.0] | 1.0 | 0.1478 | 405.0 |
 | composite_r4/composite3 | mini54 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0.0 | 0.0 [0.0, 0.793] | 0.1429 | 0.1233 | 84.9 |
@@ -111,8 +120,38 @@ Exact sign test on discordant tasks, one run per task and model, no correction f
 
 ### Missing
 
-- Pending tasks: 41
-- Missing runs on complete tasks: 48
+- Pending tasks: 31
+- Missing runs on complete tasks: 78
+  - sqlglot__pr6884 x luna
+  - sqlglot__pr6884 x haiku
+  - sqlglot__pr6884 x mini54
+  - sqlglot__pr6928 x luna
+  - sqlglot__pr6928 x haiku
+  - sqlglot__pr6928 x mini54
+  - sqlglot__pr7314 x luna
+  - sqlglot__pr7314 x haiku
+  - sqlglot__pr7314 x mini54
+  - sqlglot__pr7395 x luna
+  - sqlglot__pr7395 x haiku
+  - sqlglot__pr7395 x mini54
+  - sqlglot__pr7514 x luna
+  - sqlglot__pr7514 x haiku
+  - sqlglot__pr7514 x mini54
+  - sqlglot__pr7597 x luna
+  - sqlglot__pr7597 x haiku
+  - sqlglot__pr7597 x mini54
+  - sqlglot__pr7680 x luna
+  - sqlglot__pr7680 x haiku
+  - sqlglot__pr7680 x mini54
+  - sqlglot__pr7760 x luna
+  - sqlglot__pr7760 x haiku
+  - sqlglot__pr7760 x mini54
+  - sqlglot__pr7778 x luna
+  - sqlglot__pr7778 x haiku
+  - sqlglot__pr7778 x mini54
+  - sqlglot__pr8843 x luna
+  - sqlglot__pr8843 x haiku
+  - sqlglot__pr8843 x mini54
   - sqlglot__pr7069 x luna
   - sqlglot__pr7069 x haiku
   - sqlglot__pr7069 x mini54
