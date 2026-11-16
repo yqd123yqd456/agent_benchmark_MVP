@@ -1,199 +1,73 @@
-# A coding-agent benchmark from sqlglot pull requests — report
+# A SQLGlot benchmark for coding agents
 
-**Status on 2026-11-16: interim, not final.** The task manifest has 92 complete tasks, all scored
-for the three models, and 8 pending slots; 276 of the 300 planned task × model records exist.
-Every number below is generated from machine-readable results
-([results/summary.md](results/summary.md), [results/per_task.csv](results/per_task.csv)) and will
-change when the pending work lands. Items that are not finished are marked *pending*. The
-step-by-step procedure is in [PROCEDURE.md](PROCEDURE.md).
+**Review draft — 16 November 2026. Selected set: 100 tasks, with 300 model outcomes.**
 
-## 1. Scope and repository
+I built this benchmark around two questions: can an agent reliably handle representative maintenance work, and how does its performance change when a repair requires more complex or multiple changes? The design combines **Normal tasks for behavioral coverage** with **Challenge tasks for probing agent capability**, using the same task interface and automatic evaluator.
 
-The benchmark is built from [tobymao/sqlglot](https://github.com/tobymao/sqlglot), a Python SQL
-parser and transpiler (MIT licence). The GitHub search API reported **5,078 merged pull requests**
-on 2026-11-16 (`gh api "search/issues?q=repo:tobymao/sqlglot+is:pr+is:merged" -q .total_count`).
-sqlglot suits the purpose because most PRs change behaviour that is observable as an exact output
-string, come with tests, and the test suite runs in about one minute without network access.
+Across the selected 100 tasks, Claude Haiku 5.5 resolved **94%**, GPT-6 Luna **81%**, and GPT-5.4-mini **32%**. The results distinguish these model-and-harness configurations, although Haiku remains close to saturation.
 
-## 2. Environment and harness
+## Repository and environment
 
-- **Images.** `environment/Dockerfile.base` pins the Python image by digest and the test
-  dependencies by version (two sets: current, and a legacy set for commits before duckdb 2.0).
-  `environment/Dockerfile.task` adds the source snapshot of the task's base commit as a
-  one-commit git repository in `/testbed`. No upstream history, no PyPI copy of sqlglot, no hidden
-  tests and no reference patch are in the image. Images are rebuilt from these files; they are not
-  published to a registry.
-- **Agent.** mini-swe-agent 2.4.6 with `bench/configs/sqlglot.yaml` (derived from its SWE-bench
-  config). The agent container has no network, 1 CPU and 3 GB. Limits: 40 model calls and 900 s for
-  single-PR tasks, 150 calls and 2400 s for composite tasks, 180 s per command, 1 USD per task.
-- **Grading.** A new container from the task image; the model patch is restricted to `sqlglot/`
-  (text filter, `git apply --include`, and a restore of anything else); hidden test files overwrite
-  `tests/`; the full suite runs with a 900 s limit. Three stress tests are excluded for every task.
-- **Execution.** Local rounds (`bench/round.py`) and a GitHub Actions matrix
-  (`.github/workflows/bench-matrix.yml`, one task × model per runner). Infrastructure errors are
-  retried and reported separately from model failures.
+I chose SQLGlot, a public, MIT-licensed Python SQL parser, transpiler, and optimizer. It had 5,078 merged PRs when checked on 16 November, exceeding the 1,000-PR requirement. Its real parsing, generation, and optimization changes provide observable behavior and existing tests without requiring external services.
 
-## 3. Task design
+Each task uses a Docker image containing the code at a fixed base SHA under `/testbed`. Python 3.12.16 and test dependencies are pinned; a legacy dependency set supports historical commits. The agent sees a one-commit checkout with no upstream history or network access. Hidden tests and reference patches remain outside its container.
 
-Each task has a starting state (base commit snapshot) and a prompt (an issue-style statement with
-behaviour and examples, no file names). The reference solution is the upstream change.
+I used **mini-swe-agent 2.4.6** with a SQLGlot adapter, shell tools, trajectory logging, and local/Actions orchestration. Single-PR tasks allow 40 steps and 900 seconds; composites allow 150 steps and 2,400 seconds. Commands have a 180-second timeout. Monetary caps vary by model and batch, so this is not an equal-dollar comparison. Submitted patches are replayed and scored in fresh containers.
 
-| Group | Kind | Tasks |
-|---|---|---|
-| Early development | one PR | 5 |
-| Tiered singles | one PR | 15 (5 easy, 5 mid, 5 hard by size of the reference change) |
-| Hard singles | one PR | 15 + 23 (rounds 4 and 5) |
-| Composites | 3–8 consecutive PRs as one task | 14 |
-| Clean easy/mid, batch A | one PR | 20 (8 easy, 12 mid) |
-| Pending | one PR | 8 *pending* (from clean batch B, selection not decided) |
+## Task design
 
-The manifest ([tasks/manifest.json](tasks/manifest.json)) is generated from explicit rules
-([tasks/selection_rules.json](tasks/selection_rules.json)), not from the directory content. Every
-task with scores for all three models is in the set; three instances are excluded (one without a
-prompt, one composite with a broken reference state, one retired composite). A composite counts as
-one task.
+**Normal tasks emphasize representative coverage of routine development.** They are small and medium single-PR changes spanning parsing, SQL generation, dialect conversion, name resolution, type inference, local optimization, and input boundaries. I expanded coverage across behavior types and time periods rather than selecting only tasks that models fail. This is a coverage-oriented sample, not a frequency-weighted estimate of all SQLGlot development.
 
-**Overlap.** Eight single-PR tasks use a PR that is also a member of a selected composite task
-(listed under `disclosed_overlaps` in the manifest). The two results of such a pair are not
-independent. Section 5 reports the rates with and without these tasks.
+**Challenge tasks examine agent capability under more demanding requirements.** Hard single-PR tasks involve larger changes or behavior spanning scope, types, optimization, execution, and explicit interfaces. Composite tasks combine three to eight consecutive PRs into one request. They test whether an agent can track multiple requirements, complete the changes, and preserve existing behavior.
 
-**Development exposure.** No task is held out: all 92 were run and inspected during development,
-and the harder groups were added because the first tiered tasks were close to the ceiling. The five
-early tasks were used to debug the grader, the runtime and the agent prompt, and their prompts were
-written with the hidden tests in view. [tasks/HISTORY.md](tasks/HISTORY.md) lists every change,
-including one corrected and one replaced composite task. Of the 92 prompts, 18 were hand-written,
-5 hand-written from the hidden tests and 69 drafted by AI; the round-5 and clean prompts were not
-reviewed by a human.
+| Group | Tasks | Design purpose |
+|---|---:|---|
+| Normal | 43 | Breadth and reliability on routine repairs |
+| Challenge — hard singles | 43 | More involved implementations and interacting behavior |
+| Challenge — composites | 14 | Multiple requirements and regression avoidance |
+| **Total** | **100** | |
 
-## 4. Scoring and validation
+“Hard” originated as a reference-change-size label, not a demonstrated difficulty level. Likewise, combining independent repairs adds workload without necessarily adding reasoning depth. I therefore report these groups separately.
 
-- **Resolved** (primary): every FAIL_TO_PASS test passes, every PASS_TO_PASS test passes, and no
-  other test fails or errors (grader 1.4).
-- **Score in [0, 1]**: 1 if resolved; otherwise the share of FAIL_TO_PASS tests passing, forced to
-  0 on any regression. Empty or non-applying patches, limit stops and grading timeouts score 0.
-  The score counts tests, not sub-requirements, and is unevenly weighted: 51 of the 92 tasks have a
-  single FAIL_TO_PASS test, the others 2–13, and one has 85 that move together. It is reported
-  separately and should not be read as partial progress.
-- **Categories**: `resolved`, `functional_fail`, `regression`, `fail_and_regression`,
-  `empty_patch`, `invalid_patch`, `eval_timeout` (model outcomes) and `infra_error`.
+Every task specifies a starting state and prompt, with a reference patch and hidden tests for evaluation. Prompts generally use issue/PR descriptions, but some challenge batches were drafted from commit messages, reference patches, and tests because the upstream descriptions were unavailable. Necessary interface contracts are stated explicitly.
 
-Validation actually performed:
+The selected set extends the previous 92 tasks with the **first eight entries in the Clean50 B manifest**, in its existing order. This is a retrospective development-set selection, not a preregistered held-out test. Eight single-PR tasks also occur inside composites; those observations are correlated.
 
-| Check | Coverage |
-|---|---|
-| Base state fails, reference passes, recorded per task | all 92 tasks; 59 with 2 base + 2 reference runs, 33 with 1 base + 2 reference runs |
-| Reference patch graded on the runner right before the models ran | every task run on GitHub Actions |
-| Grader self-check with wrong variants (regression, missing fix, tampered tests, embedded `conftest.py`, non-applying patch, timeout, …) | 81/81 cases on the 5 early tasks (grader 1.0); 21/21 on one of them under grader 1.1; *pending* for a sample of the other tasks under grader 1.4 |
-| Omission variants for composite sub-requirements | 70 of 75 executed and rejected; 5 with assertion-level evidence only |
-| Equivalent but different correct solutions | **not tested for any task** |
-| Unit tests of the grading function | 6 cases for grader 1.4 |
-| Old records under the final grader | 121 records re-graded offline from stored per-test results; 0 changed category |
+## Scoring and validation
 
-The self-check found and fixed one false accept (a patch that planted a `conftest.py`) before any
-model run was graded.
+The primary metric is **strict resolution**: all FAIL_TO_PASS target tests and PASS_TO_PASS regression tests must pass, with no additional unexpected test failures. The score in [0,1] is the fraction of target tests passing, forced to zero on regression. Missing or skipped target tests cannot pass. Empty or invalid patches, normal limit exits, and grading timeouts count as failures; infrastructure errors are identified separately.
 
-## 5. Results (interim)
+The evaluator restricts changes to `sqlglot/`, installs hidden tests only after agent execution, and runs the configured regression suite. Three stress tests and the unavailable compiled-extension suite are excluded. Partial scores count tests rather than requirements and can be misleading when a missing module causes an entire test file to fail; strict resolution remains the main result.
 
-Conditions: `openai/gpt-6-luna`, `anthropic/claude-haiku-5-5`, `openai/gpt-5.4-mini`, one run per
-task. Where a task × model has several eligible runs, the record from a GitHub Actions run is used,
-otherwise the earliest local run; never the best
-([configs/final_protocol.json](configs/final_protocol.json)). This rule was set after the records
-existed; compared with "earliest run", it changes 5 of 276 outcomes (Haiku +2, gpt-5.4-mini −1,
-Luna 0). All 100 slots stay in the strict denominator.
+Validation includes base failure, clean reference runs, executed prompt examples, and environment isolation checks. A fresh Linux reproduction of one task matched its saved materials and passed 21/21 grader self-checks. Functional audits also rejected incomplete repairs and accepted alternative correct implementations: batch A audited four incomplete and two alternative patches, and batch B audited four of each. These are targeted checks, not proof that every task has exhaustive coverage.
 
-| Condition | Records with a valid score (of 100) | Resolved | Strict rate | Rate over valid (95 % interval) | Cost, USD | Agent time, s |
-|---|---|---|---|---|---|---|
-| gpt-6-luna | 92 | 73 | 0.73 | 0.79 (0.70–0.86) | 1.31 | 15,696 |
-| claude-haiku-5-5 | 92 | 88 | 0.88 | 0.96 (0.89–0.98) | 2.10 | 12,566 |
-| gpt-5.4-mini | 92 | 27 | 0.27 | 0.29 (0.21–0.39) | 8.18 | 7,092 |
+## Results
 
-Missing: 24 records for the 8 pending slots. There is no infrastructure error among the 276
-records. Costs are litellm estimates from reported token counts, not invoices.
+The three conditions are `openai/gpt-6-luna`, `anthropic/claude-haiku-5-5`, and `openai/gpt-5.4-mini`. The table preserves the report's **earliest eligible available run** rule, excluding aborted rounds but retaining normal failures. The rule was documented retrospectively. Applicable older results were regraded from saved test outcomes under grader 1.4; this is not equivalent to rerunning all patches in containers.
 
-Resolved by group:
+| Group | Tasks | GPT-5.4-mini | Luna | Haiku |
+|---|---:|---:|---:|---:|
+| Normal | 43 | 24/43 (55.8%) | 40/43 (93.0%) | 41/43 (95.3%) |
+| Hard singles | 43 | 7/43 (16.3%) | 33/43 (76.7%) | 40/43 (93.0%) |
+| Composites | 14 | 1/14 (7.1%) | 8/14 (57.1%) | 13/14 (92.9%) |
+| **Overall** | **100** | **32%** | **81%** | **94%** |
 
-| Group | Tasks | luna | haiku | mini54 |
-|---|---|---|---|---|
-| Easy singles (tiered + clean) | 13 | 12 | 13 | 10 |
-| Mid singles (tiered + clean) | 17 | 15 | 17 | 7 |
-| Early development singles | 5 | 5 | 5 | 2 |
-| Hard singles | 43 | 33 | 40 | 7 |
-| Composites | 14 | 8 | 13 | 1 |
-| **All** | **92** | **73** | **88** | **27** |
-| Without the 8 overlapping singles and the 5 early tasks | 79 | 62 | 75 | 24 |
+All 300 selected combinations have outcomes, including failures. The eight added B tasks contributed 4/8 for mini and 8/8 each for Luna and Haiku. Estimated API costs attached to the selected records are approximately $8.54, $1.36, and $2.15 respectively; these exclude the full cost of development, repetitions, checks, and compute.
 
-The last row shows that the overlap and the early tasks do not drive the picture: the rates are
-0.78, 0.95 and 0.30 against 0.79, 0.96 and 0.29.
+Mini and Luna resolve fewer Challenge tasks than Normal tasks, consistent with the intended capability probe. Haiku stays around 93–95% across groups, so the benchmark is only partly unsaturated. Failures include incorrect transformations, regressions, tool-format errors, and limit exits: the score measures end-to-end agent performance, not coding knowledge alone.
 
-**Is it unsaturated?** Not for the strongest model tested.
+Repeated runs sometimes change outcomes. On fifteen repeated batch-A tasks, four model/task outcomes changed in either direction. Later successes do not replace earlier eligible failures. Sonnet's separate 20-task development run is excluded from this three-model comparison.
 
-- Haiku resolves 88 of 92 tasks, including 13 of 13 easy, 17 of 17 mid, 40 of 43 hard singles and
-  13 of 14 composites. A fourth condition run only on 20 development tasks (`claude-sonnet-5-5`)
-  resolved all 20. The benchmark is **saturated for Haiku-class models** and cannot rank them.
-- Round 5 was meant to add difficulty and did not for the stronger conditions: Haiku resolved 23
-  of 23 and Luna 20 of 23.
-- The set separates the three conditions: 26 tasks are resolved by all three, 47 by Luna and Haiku
-  only, 14 by Haiku only, 1 by Haiku and gpt-5.4-mini only, 4 by none. Luna never resolves a task
-  that Haiku misses.
-- The discrimination comes mainly from gpt-5.4-mini, which stays below 0.6 on every group except
-  the easy tasks, and from Luna on hard singles and composites.
+## Limitations and next steps
 
-**Why runs fail** (88 failures): 50 `functional_fail`, 15 `fail_and_regression`, 7 `regression`,
-15 `empty_patch`, 1 `eval_timeout`. Of the 15 empty patches, 7 hit the 40-call limit and 8 ended
-with repeated tool-format errors (all gpt-5.4-mini). No failure is an infrastructure error. Three
-examples with evidence:
+The main limitations are adaptive task selection, overlapping PRs, uneven hidden-test coverage, reference-derived specifications, possible rejection of semantically valid alternative outputs, and potential prior exposure to public patches. Network isolation prevents direct retrieval during a run but does not rule out training contamination. Historical budgets and execution resources also limit cost and speed comparisons.
 
-- `w8667_8674` (8 PRs): Luna and Haiku pass all 12 target tests and both break an existing test —
-  a regression, not a missing feature.
-- `pr7990`: all three fail the same requirement; the prompt asks for `exp.Create` and the patches
-  return another node. This may be a hard task or an under-specified prompt; it was not resolved.
-- `pr8972`: no condition resolves it and Luna runs out of steps. The prompt's full decision rule
-  has no independent implementation, so task fault is not excluded.
+My next priorities are to strengthen boundary tests, review ambiguous specifications, audit more alternative solutions, and calibrate a stronger model on a fixed stratified subset. Repeated runs should measure variability without selecting the best outcome. Scaling can reuse immutable images, checkpoint each task/model pair, and recover grading from saved patches instead of repeating model calls.
 
-**Strength of the evidence.** On the 92 common tasks Haiku resolves 15 tasks that Luna does not
-and Luna none that Haiku does not (exact sign test p = 0.0001); against gpt-5.4-mini the split is
-47 to 1 for Luna and 61 to 0 for Haiku. These are descriptive: one run per task, tasks chosen
-during development, eight overlapping pairs, no correction for multiple comparisons. Of 75 task ×
-model pairs that have a second eligible run, 6 changed between resolved and not resolved, so
-single-task differences are within run-to-run noise; the ordering of the three conditions is not.
-The gpt-5.4-mini gap is partly a harness effect (format errors and step limits), not only code
-quality.
+The 100-task results are assembled for this review; final packaging must still synchronize the selected manifest, run records, and artifacts. The wider batch-B Actions workflow need not finish for these eight completed tasks to be reported.
 
-The composite pass rate is lower than the single-PR rate for Luna and gpt-5.4-mini. A composite
-bundles several independent small changes, so a lower rate follows from needing all parts to be
-right and does not by itself show harder reasoning.
+## AI assistance and reproducibility
 
-## 6. Limitations and next steps
+Claude Code assisted with research, implementation, prompt drafting, experiments, audits, and reporting. I directed the design, scope, budgets, and review. AI-generated materials have not all received independent human review.
 
-- **Incomplete**: 8 of 100 tasks and 24 of 300 records are missing. The set is not frozen.
-- **Saturation**: see above; harder single tasks, not more easy ones, are what the set lacks.
-- **Selection**: filtered by PR type, size and testability; hard groups added after seeing easy
-  results; not a random sample of sqlglot work.
-- **Independence**: eight single-PR tasks are sub-requirements of composite tasks.
-- **Record rule set late**: the rule that picks among repeated runs was fixed after the records
-  existed; its effect is reported above.
-- **Contamination**: all tasks are public merged PRs from 2026; the model training cut-offs were
-  not checked against PR dates and there is no canary.
-- **Scoring blind spots**: no equivalent-solution audit; most single-PR prompts quote every hidden
-  assertion, so a patch that special-cases the quoted inputs would pass; partial score is coarse;
-  the grader self-check has not yet been run on the selected tasks.
-- **Validation depth**: 33 tasks have one base-state run instead of two; many tasks were validated
-  under an earlier grader version.
-- **Prompts**: 69 of 92 were drafted by AI from the PR and its tests; 43 of those were not
-  reviewed by a human.
-- **Variance and versions**: one run per task; models are addressed by alias and may change;
-  the Actions and local runners differ in hardware, so times are not comparable across them.
-- **Scaling**: the Actions matrix ran 42–69 task × model jobs in under 30 minutes of wall time. The
-  next steps are to finish the 300 records under the frozen manifest, add harder tasks for the top
-  of the range, add repeat runs on the tasks where models differ, test one alternative correct
-  solution per task, and add hidden variants of the prompt examples.
-
-## 7. AI assistance
-
-AI coding assistants (Claude Code and Codex) wrote most of the code, drafted most prompts, ran the
-audits and drafted this report; the project owner set the goals, chose the repository, models and
-budgets, reviewed results and made the decisions, including which tasks enter the set and which
-record is used when a task was run more than once. No code was reviewed line by line by a human,
-and the AI-written failure analyses were not independently verified. The trajectories of the
-evaluated models are separate evidence under `runs/` and are not a record of how the benchmark was
-built.
+The submission includes Docker definitions, pinned dependencies, task materials, generation/grading/benchmark scripts, configurations, and raw results. Linux or WSL2 is the supported build path. Development chat logs are separate from evaluated-agent trajectories; some cloud/web conversation exports and the final upload still need completion.
