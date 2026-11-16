@@ -1,0 +1,44 @@
+diff --git a/sqlglot/generators/mysql.py b/sqlglot/generators/mysql.py
+index 46abe4a..85fea81 100644
+--- a/sqlglot/generators/mysql.py
++++ b/sqlglot/generators/mysql.py
+@@ -195,6 +195,9 @@ class MySQLGenerator(generator.Generator):
+                 transforms.unnest_generate_date_array_using_recursive_cte,
+             ]
+         ),
++        exp.Stddev: rename_func("STDDEV_SAMP"),
++        exp.StddevPop: rename_func("STDDEV_POP"),
++        exp.StddevSamp: rename_func("STDDEV_SAMP"),
+         exp.StrPosition: lambda self, e: strposition_sql(
+             self, e, func_name="LOCATE", supports_position=True
+         ),
+@@ -227,6 +230,8 @@ class MySQLGenerator(generator.Generator):
+         exp.TsOrDsDiff: lambda self, e: self.func("DATEDIFF", e.this, e.expression),
+         exp.TsOrDsToDate: _ts_or_ds_to_date_sql,
+         exp.Unicode: lambda self, e: f"ORD(CONVERT({self.sql(e.this)} USING utf32))",
++        exp.Variance: rename_func("VAR_SAMP"),
++        exp.VariancePop: rename_func("VAR_POP"),
+         exp.UnixToTime: _unix_to_time_sql,
+         exp.Week: remove_ts_or_ds_to_date(),
+         exp.WeekOfYear: remove_ts_or_ds_to_date(rename_func("WEEKOFYEAR")),
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index 3b81b59..181c290 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -129,6 +129,8 @@ class MySQLParser(parser.Parser):
+             format=exp.Literal.string("%B"),
+         ),
+         "SCHEMA": exp.CurrentSchema.from_arg_list,
++        "STD": exp.StddevPop.from_arg_list,
++        "STDDEV": exp.StddevPop.from_arg_list,
+         "DATABASE": exp.CurrentSchema.from_arg_list,
+         "STR_TO_DATE": _str_to_date,
+         "TIMESTAMPDIFF": build_date_delta(exp.TimestampDiff),
+@@ -140,6 +142,7 @@ class MySQLParser(parser.Parser):
+             )
+             + 1
+         ),
++        "VARIANCE": exp.VariancePop.from_arg_list,
+         "VERSION": exp.CurrentVersion.from_arg_list,
+         "WEEK": lambda args: exp.Week(
+             this=exp.TsOrDsToDate(this=seq_get(args, 0)), mode=seq_get(args, 1)

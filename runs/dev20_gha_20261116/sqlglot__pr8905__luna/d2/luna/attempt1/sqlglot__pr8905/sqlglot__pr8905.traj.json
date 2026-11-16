@@ -1,0 +1,1707 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.003417035,
+      "api_calls": 9
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.095,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/home/runner/work/agent_benchmark_MVP/agent_benchmark_MVP/runs/dev20_gha_20261116/sqlglot__pr8905__luna/d2/luna/attempt1/sqlglot__pr8905/sqlglot__pr8905.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "openai/gpt-6-luna",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": null,
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr8905",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3072m",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..242678b 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,26 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.this in (\n+            exp.DType.TIMESTAMP,\n+            exp.DType.TIMESTAMPNTZ,\n+            exp.DType.TIMESTAMPLTZ,\n+        ):\n+            params = expression.expressions\n+            if params:\n+                precision = params[0]\n+                precision = (\n+                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\n+                )\n+                if isinstance(precision, exp.Literal) and precision.is_number:\n+                    precision = precision.to_py()\n+                    if precision < 6 or precision > 9:\n+                        expression = expression.copy()\n+                        expression.set(\"expressions\", [])\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 41.62255753500017,
+      "tool_seconds": 5.976871971999799,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nDatabricks: timestamp precisions that Databricks rejects are emitted\n\nThe Databricks generator emits any timestamp precision it is given. Databricks only accepts a parameterless `TIMESTAMP`, or a precision from 6 to 9. A precision of 0 to 5 (or above 9) carried over from another dialect therefore produces SQL that Databricks rejects with `INVALID_TIMESTAMP_PRECISION`. The most common source is a Trino timestamp literal without a fractional part, which parses as precision 0.\n\n```python\nimport sqlglot\nprint(sqlglot.transpile(\"SELECT CAST(x AS TIMESTAMP(3))\", read=\"snowflake\", write=\"databricks\")[0])\n# currently: SELECT CAST(x AS TIMESTAMP(3))\n```\n\nExpected behaviour when writing Databricks SQL: for every type that is written as a Databricks timestamp type (`TIMESTAMP`, `TIMESTAMP_NTZ`, `TIMESTAMP_LTZ`, including types of other dialects that map to them), a numeric precision outside 6 to 9 is dropped, and a precision from 6 to 9 is kept. For example\n\n- snowflake `SELECT CAST(x AS TIMESTAMP(3))` -> `SELECT CAST(x AS TIMESTAMP)`\n- trino `SELECT TIMESTAMP '2024-01-01 00:00:00'` -> `SELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP)`\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": "**THOUGHT:** I\u2019ll locate the Databricks type rendering and timestamp-literal conversion paths, then reproduce the reported cases before making a source-only change.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"TIMESTAMP_NTZ\\\\|TIMESTAMP_LTZ\\\\|def datatype_sql\\\\|class Databricks\\\" -n sqlglot/dialects/databricks.py sqlglot | head -100\"}",
+            "name": "bash"
+          },
+          "id": "call_TmVJUybgEY2DmHxmpIlOvVlh",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa66ec742487d08d4059062b0d05ee",
+          "encrypted_content": "gAAAAABq-mbumvZVOnc7-kfaPu7Yw5LVNJ2ZY3anW7H6nGUb20JFwa29hIScFzuehCYtuyV7aJtZGv-bQNuLks0ip2VrG0vZJZGzkHCZ_Zr8urlIdVrY3lJUSjJkIgeZmngsrISNR7OP_goq1QiRzkx6oi8N6UhrvlShn4Fioo-B0byNN7U_FOQhtpNZDzCpot0WQ7grIY5WWosvCUFDK54VP--wCFmJu9qwztAq14W1sDkWZoDu8YJBLY7EHqrTZzh881gsBi5-o_mN1d4SnPJn4XD9PxGauif3P_naAiotfYOdTiCw4DVN9UCAvjb8JRaAQYNCNm0Yqyjv_fP6HzOJNWUSuzl3YoiMCWN804pX8JBMTMo3YcNw8RiLm9H9Mlr5MQLdQU4BnMGcP4hUyHEdfLz-h9swN6BTH5RqyyjJakilUt59bVTCNKyllr8XdT3v0_xy-1WDRai2ctwYzCFeuGbQhMIUXFFI9PvBtYRYxYDoPlGMoCEU-s0NdR9ZsTwhY8DN5HQLE0n4G7oqMx-oIoyb3LInVpX26n5xnbC-OKrI8SmhZhaDXtx3tS1qoL182N-Hx8ybVeIJpxlS3UJb2EwU26P9qEH5SGC1ARSRxzAJG_WwxABm7pqxTgBrkpK4tu8L_TImB0ts0kJM1_Jw4zMToQAFkUK5zwMfCvYRsOClOVZ3x5jGh8v97RKinS9VasBAtQkOPoDls-kHbeUYSGTcvP-wkwrw5ickkTDdq2md540DwXsNzm8rONlWuBDiZHwipc3f-Id8NUoCFfyoCP_UMNA2pBZtwswQkY2f8S3xPzcqNED29KCgKbdqM9pqVCkBqG75cdjEPO_m1R76ZY_UoK-tu58tW22tfNlEG3QpnXCJnlGWsQvwzGC255oYYwXxjfpdum7BTpaTjlMQGxbkx4UM6d3NspU99_HbcDMB40qSh73qA6l0IaM-1i_Fe_Vpf8TylFDTzjLTD75dNxb-hQ6Hr2PtEVsODnAz8VqmSe2fGD5cUEfyIY8iREjemPg4QMsjTKC9ZZQH_wI8a3QZuzUfEKW9vJd3a2CuNAAcbMdhMi2eahtWTnVLTMF1dTWzPismB2PA97apVj_71GAbr6-QcvUc4VAfeYmgUwxT9PcjaCieaLVwzo9B9eZOkOajJeLu66mh3NTC0vCB9wYRMiSpO3JD-smqaIZteCIRm8RtyS6ffakO1j4a21DPbzsZ6bvc-VEcsmRopZY9_tNNzQg0jVHYO86CZHCo-hjbAfls-MAoLN6bj251xNL7FXU1p4tzJCwrIEq7U7vgyDEGlVtvAQkmf2JNIjSLPtOrKzrHzrJ9_doW202ONRMLpZIDH85-FAlQ-L9b3VT7kMxCYtdfdUFs_yd-acFP3IYkFg6u6Od73x41uGOxnP_NcyvpQCnF_YYDs9uJfBbZtsFNux72kesdBKx0bHT95DypyXutDZjgNUIj-ZU3JKvMhY-xWxnACm0T0D4FjhpAB3x9KfVKxPesmv8pvAOY5ThB7JRJYeEwtkOXEhJ4AvNXOGKqOTSxsXku9G5jhZgcOzpK6r0Aqx_aOVnXD86upw-h6Ozx5qa2SlDxmzT1bsRySyiYivOLBfgorEsZbCOq4QHG_7IN_53uwO-mOdAe0ldM_BN2Bt0Xu5FJTChRhjNZoz2asPwm52hR4-rUeKEFgdE9ZA8rg-sSbrB9Fbkqth5W-jgzFxjtMWunjFN273ZsZi7OgSHW-P_xDv42_bZATBum8jrSlky5YGlOlRrTHZiFeYcnMiJMxmb0W4CAsO7jOfj2XzqdPluR8UkzjBR7yVb766Hs4imnhHutn4ayiOjgV8cTruu1rX_LwwWSZOLExu-VD7bq",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                164
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "86fdcf465481d2b7275b7d848b7f7f6cde41b3c46c440a6726bdcabec421638b"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -R \"TIMESTAMP_NTZ\\|TIMESTAMP_LTZ\\|def datatype_sql\\|class Databricks\" -n sqlglot/dialects/databricks.py sqlglot | head -100",
+            "tool_call_id": "call_TmVJUybgEY2DmHxmpIlOvVlh"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa66eb4c1487d08acf540b0c9158a1",
+          "created": 1794795242,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** I\u2019ll locate the Databricks type rendering and timestamp-literal conversion paths, then reproduce the reported cases before making a source-only change.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"TIMESTAMP_NTZ\\\\|TIMESTAMP_LTZ\\\\|def datatype_sql\\\\|class Databricks\\\" -n sqlglot/dialects/databricks.py sqlglot | head -100\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_TmVJUybgEY2DmHxmpIlOvVlh",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa66ec742487d08d4059062b0d05ee",
+                    "encrypted_content": "gAAAAABq-mbumvZVOnc7-kfaPu7Yw5LVNJ2ZY3anW7H6nGUb20JFwa29hIScFzuehCYtuyV7aJtZGv-bQNuLks0ip2VrG0vZJZGzkHCZ_Zr8urlIdVrY3lJUSjJkIgeZmngsrISNR7OP_goq1QiRzkx6oi8N6UhrvlShn4Fioo-B0byNN7U_FOQhtpNZDzCpot0WQ7grIY5WWosvCUFDK54VP--wCFmJu9qwztAq14W1sDkWZoDu8YJBLY7EHqrTZzh881gsBi5-o_mN1d4SnPJn4XD9PxGauif3P_naAiotfYOdTiCw4DVN9UCAvjb8JRaAQYNCNm0Yqyjv_fP6HzOJNWUSuzl3YoiMCWN804pX8JBMTMo3YcNw8RiLm9H9Mlr5MQLdQU4BnMGcP4hUyHEdfLz-h9swN6BTH5RqyyjJakilUt59bVTCNKyllr8XdT3v0_xy-1WDRai2ctwYzCFeuGbQhMIUXFFI9PvBtYRYxYDoPlGMoCEU-s0NdR9ZsTwhY8DN5HQLE0n4G7oqMx-oIoyb3LInVpX26n5xnbC-OKrI8SmhZhaDXtx3tS1qoL182N-Hx8ybVeIJpxlS3UJb2EwU26P9qEH5SGC1ARSRxzAJG_WwxABm7pqxTgBrkpK4tu8L_TImB0ts0kJM1_Jw4zMToQAFkUK5zwMfCvYRsOClOVZ3x5jGh8v97RKinS9VasBAtQkOPoDls-kHbeUYSGTcvP-wkwrw5ickkTDdq2md540DwXsNzm8rONlWuBDiZHwipc3f-Id8NUoCFfyoCP_UMNA2pBZtwswQkY2f8S3xPzcqNED29KCgKbdqM9pqVCkBqG75cdjEPO_m1R76ZY_UoK-tu58tW22tfNlEG3QpnXCJnlGWsQvwzGC255oYYwXxjfpdum7BTpaTjlMQGxbkx4UM6d3NspU99_HbcDMB40qSh73qA6l0IaM-1i_Fe_Vpf8TylFDTzjLTD75dNxb-hQ6Hr2PtEVsODnAz8VqmSe2fGD5cUEfyIY8iREjemPg4QMsjTKC9ZZQH_wI8a3QZuzUfEKW9vJd3a2CuNAAcbMdhMi2eahtWTnVLTMF1dTWzPismB2PA97apVj_71GAbr6-QcvUc4VAfeYmgUwxT9PcjaCieaLVwzo9B9eZOkOajJeLu66mh3NTC0vCB9wYRMiSpO3JD-smqaIZteCIRm8RtyS6ffakO1j4a21DPbzsZ6bvc-VEcsmRopZY9_tNNzQg0jVHYO86CZHCo-hjbAfls-MAoLN6bj251xNL7FXU1p4tzJCwrIEq7U7vgyDEGlVtvAQkmf2JNIjSLPtOrKzrHzrJ9_doW202ONRMLpZIDH85-FAlQ-L9b3VT7kMxCYtdfdUFs_yd-acFP3IYkFg6u6Od73x41uGOxnP_NcyvpQCnF_YYDs9uJfBbZtsFNux72kesdBKx0bHT95DypyXutDZjgNUIj-ZU3JKvMhY-xWxnACm0T0D4FjhpAB3x9KfVKxPesmv8pvAOY5ThB7JRJYeEwtkOXEhJ4AvNXOGKqOTSxsXku9G5jhZgcOzpK6r0Aqx_aOVnXD86upw-h6Ozx5qa2SlDxmzT1bsRySyiYivOLBfgorEsZbCOq4QHG_7IN_53uwO-mOdAe0ldM_BN2Bt0Xu5FJTChRhjNZoz2asPwm52hR4-rUeKEFgdE9ZA8rg-sSbrB9Fbkqth5W-jgzFxjtMWunjFN273ZsZi7OgSHW-P_xDv42_bZATBum8jrSlky5YGlOlRrTHZiFeYcnMiJMxmb0W4CAsO7jOfj2XzqdPluR8UkzjBR7yVb766Hs4imnhHutn4ayiOjgV8cTruu1rX_LwwWSZOLExu-VD7bq",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          164
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "86fdcf465481d2b7275b7d848b7f7f6cde41b3c46c440a6726bdcabec421638b"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 1668,
+            "total_tokens": 1796,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 19,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1665,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1665,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 1665,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.000272425,
+        "timestamp": 1794795246.3885841
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/tokens.py:510:        \"TIMESTAMP_LTZ\": TokenType.TIMESTAMPLTZ,\nsqlglot/tokens.py:512:        \"TIMESTAMP_NTZ\": TokenType.TIMESTAMPNTZ,\nsqlglot/expressions/temporal.py:396:    _sql_names = [\"TIMESTAMP_LTZ_FROM_PARTS\", \"TIMESTAMPLTZFROMPARTS\"]\nsqlglot/parsers/databricks.py:10:class DatabricksParser(SparkParser):\nsqlglot/parsers/snowflake.py:76:    exp.DType.TIMESTAMPLTZ: \"TO_TIMESTAMP_LTZ\",\nsqlglot/parsers/snowflake.py:77:    exp.DType.TIMESTAMPNTZ: \"TO_TIMESTAMP_NTZ\",\nsqlglot/parsers/snowflake.py:643:        \"TIMESTAMP_NTZ_FROM_PARTS\": _build_timestamp_from_parts,\nsqlglot/parsers/snowflake.py:680:        \"TRY_TO_TIMESTAMP_LTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:681:            \"TRY_TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ, safe=True\nsqlglot/parsers/snowflake.py:683:        \"TRY_TO_TIMESTAMP_NTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:684:            \"TRY_TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ, safe=True\nsqlglot/parsers/snowflake.py:697:        \"TO_TIMESTAMP_LTZ\": _build_datetime(\"TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ),\nsqlglot/parsers/snowflake.py:698:        \"TO_TIMESTAMP_NTZ\": _build_datetime(\"TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ),\nsqlglot/parsers/spark.py:98:        \"TIMESTAMP_LTZ\": build_as_cast(\"TIMESTAMP_LTZ\"),\nsqlglot/parsers/spark.py:99:        \"TIMESTAMP_NTZ\": build_as_cast(\"TIMESTAMP_NTZ\"),\nsqlglot/generators/fabric.py:79:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/hive.py:502:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/duckdb.py:2405:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/singlestore.py:1490:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/materialize.py:40:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/redshift.py:343:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/databricks.py:13:class DatabricksGenerator(SparkGenerator):\nsqlglot/generators/snowflake.py:681:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/presto.py:512:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/spark.py:81:        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\nsqlglot/generators/spark.py:82:        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\nsqlglot/generators/mysql.py:690:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/clickhouse.py:583:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/postgres.py:562:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/dremio.py:87:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/risingwave.py:28:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/exasol.py:318:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generator.py:1804:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/typing/snowflake.py:33:    TIMESTAMP_FROM_PARTS without time_zone -> TIMESTAMP (defaults to TIMESTAMP_NTZ)\nsqlglot/optimizer/simplify.py:1775:    def datatype_sql(self, e: exp.DataType) -> None:\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/tokens.py:510:        \"TIMESTAMP_LTZ\": TokenType.TIMESTAMPLTZ,\nsqlglot/tokens.py:512:        \"TIMESTAMP_NTZ\": TokenType.TIMESTAMPNTZ,\nsqlglot/expressions/temporal.py:396:    _sql_names = [\"TIMESTAMP_LTZ_FROM_PARTS\", \"TIMESTAMPLTZFROMPARTS\"]\nsqlglot/parsers/databricks.py:10:class DatabricksParser(SparkParser):\nsqlglot/parsers/snowflake.py:76:    exp.DType.TIMESTAMPLTZ: \"TO_TIMESTAMP_LTZ\",\nsqlglot/parsers/snowflake.py:77:    exp.DType.TIMESTAMPNTZ: \"TO_TIMESTAMP_NTZ\",\nsqlglot/parsers/snowflake.py:643:        \"TIMESTAMP_NTZ_FROM_PARTS\": _build_timestamp_from_parts,\nsqlglot/parsers/snowflake.py:680:        \"TRY_TO_TIMESTAMP_LTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:681:            \"TRY_TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ, safe=True\nsqlglot/parsers/snowflake.py:683:        \"TRY_TO_TIMESTAMP_NTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:684:            \"TRY_TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ, safe=True\nsqlglot/parsers/snowflake.py:697:        \"TO_TIMESTAMP_LTZ\": _build_datetime(\"TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ),\nsqlglot/parsers/snowflake.py:698:        \"TO_TIMESTAMP_NTZ\": _build_datetime(\"TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ),\nsqlglot/parsers/spark.py:98:        \"TIMESTAMP_LTZ\": build_as_cast(\"TIMESTAMP_LTZ\"),\nsqlglot/parsers/spark.py:99:        \"TIMESTAMP_NTZ\": build_as_cast(\"TIMESTAMP_NTZ\"),\nsqlglot/generators/fabric.py:79:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/hive.py:502:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/duckdb.py:2405:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/singlestore.py:1490:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/materialize.py:40:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/redshift.py:343:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/databricks.py:13:class DatabricksGenerator(SparkGenerator):\nsqlglot/generators/snowflake.py:681:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/presto.py:512:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/spark.py:81:        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\nsqlglot/generators/spark.py:82:        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\nsqlglot/generators/mysql.py:690:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/clickhouse.py:583:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/postgres.py:562:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/dremio.py:87:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/risingwave.py:28:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/exasol.py:318:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generator.py:1804:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/typing/snowflake.py:33:    TIMESTAMP_FROM_PARTS without time_zone -> TIMESTAMP (defaults to TIMESTAMP_NTZ)\nsqlglot/optimizer/simplify.py:1775:    def datatype_sql(self, e: exp.DataType) -> None:\n",
+        "returncode": 0,
+        "timestamp": 1794795246.5502753,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_TmVJUybgEY2DmHxmpIlOvVlh",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && cat sqlglot/generators/databricks.py && sed -n '1,140p' sqlglot/generators/spark.py\"}",
+            "name": "bash"
+          },
+          "id": "call_efTmDp47AGuoAPR841Udzsea",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1780,1855p' sqlglot/generator.py && grep -R \\\"TIMESTAMP.*precision\\\\|timestamp.*precision\\\" -n sqlglot/generators sqlglot/dialects | head -80\"}",
+            "name": "bash"
+          },
+          "id": "call_2eZFu8qJb5JaX6F7EBShMon0",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nfor query, read in [(\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\"), (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\")]:\\n print(sqlglot.transpile(query, read=read, write=\\\"databricks\\\"))\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_65R7BehJwJywLhANp1l26RGe",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "f4fe42513ed8455a8052cc90fda69beed5dcf07193e690d42f783a4da7873ff3"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat sqlglot/generators/databricks.py && sed -n '1,140p' sqlglot/generators/spark.py",
+            "tool_call_id": "call_efTmDp47AGuoAPR841Udzsea"
+          },
+          {
+            "command": "cd /testbed && sed -n '1780,1855p' sqlglot/generator.py && grep -R \"TIMESTAMP.*precision\\|timestamp.*precision\" -n sqlglot/generators sqlglot/dialects | head -80",
+            "tool_call_id": "call_2eZFu8qJb5JaX6F7EBShMon0"
+          },
+          {
+            "command": "cd /testbed && python - <<'PY'\nimport sqlglot\nfor query, read in [(\"SELECT CAST(x AS TIMESTAMP(3))\", \"snowflake\"), (\"SELECT TIMESTAMP '2024-01-01 00:00:00'\", \"trino\")]:\n print(sqlglot.transpile(query, read=read, write=\"databricks\"))\nPY",
+            "tool_call_id": "call_65R7BehJwJywLhANp1l26RGe"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa66ee9d9887d0b81a67280db6f8e4",
+          "created": 1794795246,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && cat sqlglot/generators/databricks.py && sed -n '1,140p' sqlglot/generators/spark.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_efTmDp47AGuoAPR841Udzsea",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1780,1855p' sqlglot/generator.py && grep -R \\\"TIMESTAMP.*precision\\\\|timestamp.*precision\\\" -n sqlglot/generators sqlglot/dialects | head -80\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_2eZFu8qJb5JaX6F7EBShMon0",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nfor query, read in [(\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\"), (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\")]:\\n print(sqlglot.transpile(query, read=read, write=\\\"databricks\\\"))\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_65R7BehJwJywLhANp1l26RGe",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "f4fe42513ed8455a8052cc90fda69beed5dcf07193e690d42f783a4da7873ff3"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 237,
+            "prompt_tokens": 2830,
+            "total_tokens": 3067,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1162,
+              "cached_tokens": 1665,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1162,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 1162,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0002807,
+        "timestamp": 1794795249.6667242
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\nfrom __future__ import annotations\n\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    date_delta_sql,\n    timestamptrunc_sql,\n    groupconcat_sql,\n)\nfrom sqlglot.generators.spark import SparkGenerator\n\n\nclass DatabricksGenerator(SparkGenerator):\n    TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n    COPY_PARAMS_ARE_WRAPPED = False\n    COPY_PARAMS_EQ_REQUIRED = True\n    JSON_PATH_SINGLE_QUOTE_ESCAPE = False\n    JSON_PATH_KEY_QUOTED_FORCES_BRACKETS = True\n    SAFE_JSON_PATH_KEY_RE = exp.SAFE_IDENTIFIER_RE\n    QUOTE_JSON_PATH = False\n    PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n    SUPPORTS_TEMPORAL_PRECISION = True\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **SparkGenerator.TRANSFORMS,\n            exp.CurrentVersion: lambda *_: \"CURRENT_VERSION()\",\n            exp.DateAdd: date_delta_sql(\"DATEADD\"),\n            exp.DateDiff: date_delta_sql(\"DATEDIFF\"),\n            exp.DatetimeAdd: lambda self, e: self.func(\n                \"TIMESTAMPADD\", e.unit, e.expression, e.this\n            ),\n            exp.DatetimeSub: lambda self, e: self.func(\n                \"TIMESTAMPADD\",\n                e.unit,\n                exp.Mul(this=e.expression, expression=exp.Literal.number(-1)),\n                e.this,\n            ),\n            exp.DatetimeTrunc: timestamptrunc_sql(),\n            exp.GroupConcat: groupconcat_sql,\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\n            exp.JSONExtract: lambda self, e: f\"{self.sql(e, 'this')}:{self.sql(e, 'expression')}\",\n            exp.JSONPathRoot: lambda self, e: (\n                \"$\" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else \"\"\n            ),\n            exp.ToChar: lambda self, e: (\n                self.cast_sql(exp.Cast(this=e.this, to=exp.DataType(this=\"STRING\")))\n                if e.args.get(\"is_numeric\")\n                else self.function_fallback_sql(e)\n            ),\n            exp.CurrentCatalog: lambda *_: \"CURRENT_CATALOG()\",\n            exp.RegexpLike: None,\n            exp.TryCast: None,\n            exp.RegrAvgx: lambda self, e: self._regr_sql(e),\n            exp.RegrSxx: lambda self, e: self._regr_sql(e),\n            exp.RegrSyy: lambda self, e: self._regr_sql(e),\n        }.items()\n        if v is not None\n    }\n\n    TYPE_MAPPING = {\n        **SparkGenerator.TYPE_MAPPING,\n        exp.DType.NULL: \"VOID\",\n    }\n\n    def create_sql(self, expression: exp.Create) -> str:\n        body = expression.expression\n        if (\n            body\n            and not isinstance(body, exp.Return)\n            and expression.kind == \"FUNCTION\"\n            and any(p.args.get(\"is_table\") for p in expression.find_all(exp.ReturnsProperty))\n        ):\n            expression.set(\"expression\", exp.Return(this=body))\n        return super().create_sql(expression)\n\n    def columndef_sql(self, expression: exp.ColumnDef, sep: str = \" \") -> str:\n        constraint = expression.find(exp.GeneratedAsIdentityColumnConstraint)\n        kind = expression.kind\n        if (\n            constraint\n            and isinstance(kind, exp.DataType)\n            and kind.this in exp.DataType.INTEGER_TYPES\n        ):\n            # only BIGINT generated identity constraints are supported\n            expression.set(\"kind\", exp.DType.BIGINT.into_expr())\n\n        return super().columndef_sql(expression, sep)\n\n    def timeserieskey_sql(self, expression: exp.TimeseriesKey) -> str:\n        return f\"{self.sql(expression, 'this')} TIMESERIES\"\n\n    def jsonpath_sql(self, expression: exp.JSONPath) -> str:\n        path = super().jsonpath_sql(expression)\n\n        if isinstance(expression.parent, exp.JSONExtractScalar):\n            path = self.escape_str(path)\n            return f\"{self.dialect.QUOTE_START}{path}{self.dialect.QUOTE_END}\"\n\n        return path\n\n    def uniform_sql(self, expression: exp.Uniform) -> str:\n        gen = expression.args.get(\"gen\")\n        seed = expression.args.get(\"seed\")\n\n        # From Snowflake UNIFORM(min, max, gen) as RANDOM(), RANDOM(seed), or constant value -> Extract seed\n        if gen:\n            seed = gen.this\n\n        return self.func(\"UNIFORM\", expression.this, expression.expression, seed)\n\n    def _regr_sql(self, expression: exp.RegrAvgx | exp.RegrSxx | exp.RegrSyy) -> str:\n        name = expression.sql_name()\n        x = expression.expression\n        if isinstance(x, exp.Distinct):\n            return self.func(name, exp.Distinct(expressions=[expression.this]), *x.expressions)\n        return self.func(name, expression.this, x)\n\n    def clusterproperty_sql(self, expression):\n        this = self.sql(expression, \"this\") or f\"({self.expressions(expression, flat=True)})\"\n        return f\"CLUSTER BY {this}\"\nfrom __future__ import annotations\n\nfrom sqlglot import exp\nfrom sqlglot import generator\nfrom sqlglot.dialec\n</output_head>\n<elided_chars>\n335 characters elided\n</elided_chars>\n<output_tail>\nto_create_tmp_view,\n    remove_unique_constraints,\n    preprocess,\n    move_partitioned_by_to_schema_columns,\n)\n\n\ndef _normalize_partition(e: exp.Expr) -> exp.Expr:\n    \"\"\"Normalize the expressions in PARTITION BY (<expression>, <expression>, ...)\"\"\"\n    if isinstance(e, str):\n        return exp.to_identifier(e)\n    if isinstance(e, exp.Literal):\n        return exp.to_identifier(e.name)\n    return e\n\n\ndef _dateadd_sql(self: SparkGenerator, expression: exp.TsOrDsAdd | exp.TimestampAdd) -> str:\n    if not expression.unit or (\n        isinstance(expression, exp.TsOrDsAdd) and expression.text(\"unit\").upper() == \"DAY\"\n    ):\n        # Coming from Hive/Spark2 DATE_ADD or roundtripping the 2-arg version of Spark3/DB\n        return self.func(\"DATE_ADD\", expression.this, expression.expression)\n\n    this = self.func(\n        \"DATE_ADD\",\n        unit_to_var(expression),\n        expression.expression,\n        expression.this,\n    )\n\n    if isinstance(expression, exp.TsOrDsAdd):\n        # The 3 arg version of DATE_ADD produces a timestamp in Spark3/DB but possibly not\n        # in other dialects\n        return_type = expression.return_type\n        if not return_type.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME):\n            this = f\"CAST({this} AS {return_type})\"\n\n    return this\n\n\ndef _groupconcat_sql(self: SparkGenerator, expression: exp.GroupConcat) -> str:\n    if self.dialect.version < (4,):\n        expr = exp.ArrayToString(\n            this=exp.ArrayAgg(this=expression.this),\n            expression=expression.args.get(\"separator\") or exp.Literal.string(\"\"),\n        )\n        return self.sql(expr)\n\n    return groupconcat_sql(self, expression)\n\n\nclass SparkGenerator(Spark2Generator):\n    SUPPORTS_TO_NUMBER = True\n    PAD_FILL_PATTERN_IS_REQUIRED = False\n    SUPPORTS_CONVERT_TIMEZONE = True\n    SUPPORTS_MEDIAN = True\n    SUPPORTS_UNIX_SECONDS = True\n    SUPPORTS_DECODE_CASE = True\n    SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True\n\n    TYPE_MAPPING = {\n        **Spark2Generator.TYPE_MAPPING,\n        exp.DType.MONEY: \"DECIMAL\",\n        exp.DType.SMALLMONEY: \"DECIMAL\",\n        exp.DType.UUID: \"STRING\",\n        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\n        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\n    }\n\n    TYPE_PARAM_SETTINGS = {\n        **Spark2Generator.TYPE_PARAM_SETTINGS,\n        exp.DType.MONEY: ((15, 4), ()),\n        exp.DType.SMALLMONEY: ((6, 4), ()),\n    }\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **Spark2Generator.TRANSFORMS,\n            exp.ArrayConstructCompact: lambda self, e: self.func(\n                \"ARRAY_COMPACT\", self.func(\"ARRAY\", *e.expressions)\n            ),\n            exp.ArrayAppend: array_append_sql(\"ARRAY_APPEND\"),\n            exp.ArrayPrepend: array_append_sql(\"ARRAY_PREPEND\"),\n            exp.BitwiseAndAgg: rename_func(\"BIT_AND\"),\n            exp.BitwiseOrAgg: rename_func(\"BIT_OR\"),\n            exp.BitwiseXorAgg: rename_func(\"BIT_XOR\"),\n            exp.BitwiseCount: rename_func(\"BIT_COUNT\"),\n            exp.Create: preprocess(\n                [\n                    remove_unique_constraints,\n                    lambda e: ctas_with_tmp_tables_to_create_tmp_view(\n                        e, temporary_storage_provider\n                    ),\n                    move_partitioned_by_to_schema_columns,\n                ]\n            ),\n            exp.CurrentVersion: rename_func(\"VERSION\"),\n            exp.DateFromUnixDate: rename_func(\"DATE_FROM_UNIX_DATE\"),\n            exp.DatetimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.GroupConcat: _groupconcat_sql,\n            exp.EndsWith: rename_func(\"ENDSWITH\"),\n            exp.JSONKeys: rename_func(\"JSON_OBJECT_KEYS\"),\n            exp.PartitionedByProperty: lambda self, e: (\n                f\"PARTITIONED BY {self.wrap(self.expressions(sqls=[_normalize_partition(e) for e in e.this.expressions], skip_first=True))}\"\n            ),\n            exp.SafeAdd: rename_func(\"TRY_ADD\"),\n            exp.SafeDivide: rename_func(\"TRY_DIVIDE\"),\n            exp.SafeMultiply: rename_func(\"TRY_MULTIPLY\"),\n            exp.SafeSubtract: rename_func(\"TRY_SUBTRACT\"),\n            exp.StartsWith: rename_func(\"STARTSWITH\"),\n            exp.StabilityProperty: lambda self, e: (\n                \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n            ),\n            exp.TimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.TimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.TsOrDsAdd: _dateadd_sql,\n            exp.TimestampAdd: _dateadd_sql,\n            exp.TimestampFromParts: rename_func(\"MAKE_TIMESTAMP\"),\n            exp.TimestampSub: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeDiff: timestampdiff_sql,\n            exp.TimestampDiff: timestampdiff_sql,\n            exp.TryCast: lambda self, e: (\n                self.trycast_sql(e) if e.args.get(\"safe\") else self.cast_sql(e)\n\n</output_tail>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    date_delta_sql,\n    timestamptrunc_sql,\n    groupconcat_sql,\n)\nfrom sqlglot.generators.spark import SparkGenerator\n\n\nclass DatabricksGenerator(SparkGenerator):\n    TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n    COPY_PARAMS_ARE_WRAPPED = False\n    COPY_PARAMS_EQ_REQUIRED = True\n    JSON_PATH_SINGLE_QUOTE_ESCAPE = False\n    JSON_PATH_KEY_QUOTED_FORCES_BRACKETS = True\n    SAFE_JSON_PATH_KEY_RE = exp.SAFE_IDENTIFIER_RE\n    QUOTE_JSON_PATH = False\n    PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n    SUPPORTS_TEMPORAL_PRECISION = True\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **SparkGenerator.TRANSFORMS,\n            exp.CurrentVersion: lambda *_: \"CURRENT_VERSION()\",\n            exp.DateAdd: date_delta_sql(\"DATEADD\"),\n            exp.DateDiff: date_delta_sql(\"DATEDIFF\"),\n            exp.DatetimeAdd: lambda self, e: self.func(\n                \"TIMESTAMPADD\", e.unit, e.expression, e.this\n            ),\n            exp.DatetimeSub: lambda self, e: self.func(\n                \"TIMESTAMPADD\",\n                e.unit,\n                exp.Mul(this=e.expression, expression=exp.Literal.number(-1)),\n                e.this,\n            ),\n            exp.DatetimeTrunc: timestamptrunc_sql(),\n            exp.GroupConcat: groupconcat_sql,\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\n            exp.JSONExtract: lambda self, e: f\"{self.sql(e, 'this')}:{self.sql(e, 'expression')}\",\n            exp.JSONPathRoot: lambda self, e: (\n                \"$\" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else \"\"\n            ),\n            exp.ToChar: lambda self, e: (\n                self.cast_sql(exp.Cast(this=e.this, to=exp.DataType(this=\"STRING\")))\n                if e.args.get(\"is_numeric\")\n                else self.function_fallback_sql(e)\n            ),\n            exp.CurrentCatalog: lambda *_: \"CURRENT_CATALOG()\",\n            exp.RegexpLike: None,\n            exp.TryCast: None,\n            exp.RegrAvgx: lambda self, e: self._regr_sql(e),\n            exp.RegrSxx: lambda self, e: self._regr_sql(e),\n            exp.RegrSyy: lambda self, e: self._regr_sql(e),\n        }.items()\n        if v is not None\n    }\n\n    TYPE_MAPPING = {\n        **SparkGenerator.TYPE_MAPPING,\n        exp.DType.NULL: \"VOID\",\n    }\n\n    def create_sql(self, expression: exp.Create) -> str:\n        body = expression.expression\n        if (\n            body\n            and not isinstance(body, exp.Return)\n            and expression.kind == \"FUNCTION\"\n            and any(p.args.get(\"is_table\") for p in expression.find_all(exp.ReturnsProperty))\n        ):\n            expression.set(\"expression\", exp.Return(this=body))\n        return super().create_sql(expression)\n\n    def columndef_sql(self, expression: exp.ColumnDef, sep: str = \" \") -> str:\n        constraint = expression.find(exp.GeneratedAsIdentityColumnConstraint)\n        kind = expression.kind\n        if (\n            constraint\n            and isinstance(kind, exp.DataType)\n            and kind.this in exp.DataType.INTEGER_TYPES\n        ):\n            # only BIGINT generated identity constraints are supported\n            expression.set(\"kind\", exp.DType.BIGINT.into_expr())\n\n        return super().columndef_sql(expression, sep)\n\n    def timeserieskey_sql(self, expression: exp.TimeseriesKey) -> str:\n        return f\"{self.sql(expression, 'this')} TIMESERIES\"\n\n    def jsonpath_sql(self, expression: exp.JSONPath) -> str:\n        path = super().jsonpath_sql(expression)\n\n        if isinstance(expression.parent, exp.JSONExtractScalar):\n            path = self.escape_str(path)\n            return f\"{self.dialect.QUOTE_START}{path}{self.dialect.QUOTE_END}\"\n\n        return path\n\n    def uniform_sql(self, expression: exp.Uniform) -> str:\n        gen = expression.args.get(\"gen\")\n        seed = expression.args.get(\"seed\")\n\n        # From Snowflake UNIFORM(min, max, gen) as RANDOM(), RANDOM(seed), or constant value -> Extract seed\n        if gen:\n            seed = gen.this\n\n        return self.func(\"UNIFORM\", expression.this, expression.expression, seed)\n\n    def _regr_sql(self, expression: exp.RegrAvgx | exp.RegrSxx | exp.RegrSyy) -> str:\n        name = expression.sql_name()\n        x = expression.expression\n        if isinstance(x, exp.Distinct):\n            return self.func(name, exp.Distinct(expressions=[expression.this]), *x.expressions)\n        return self.func(name, expression.this, x)\n\n    def clusterproperty_sql(self, expression):\n        this = self.sql(expression, \"this\") or f\"({self.expressions(expression, flat=True)})\"\n        return f\"CLUSTER BY {this}\"\nfrom __future__ import annotations\n\nfrom sqlglot import exp\nfrom sqlglot import generator\nfrom sqlglot.dialects.dialect import (\n    array_append_sql,\n    rename_func,\n    unit_to_var,\n    timestampdiff_sql,\n    date_delta_to_binary_interval_op,\n    groupconcat_sql,\n)\nfrom sqlglot.generators.spark2 import Spark2Generator, temporary_storage_provider\nfrom sqlglot.helper import seq_get\nfrom sqlglot.transforms import (\n    ctas_with_tmp_tables_to_create_tmp_view,\n    remove_unique_constraints,\n    preprocess,\n    move_partitioned_by_to_schema_columns,\n)\n\n\ndef _normalize_partition(e: exp.Expr) -> exp.Expr:\n    \"\"\"Normalize the expressions in PARTITION BY (<expression>, <expression>, ...)\"\"\"\n    if isinstance(e, str):\n        return exp.to_identifier(e)\n    if isinstance(e, exp.Literal):\n        return exp.to_identifier(e.name)\n    return e\n\n\ndef _dateadd_sql(self: SparkGenerator, expression: exp.TsOrDsAdd | exp.TimestampAdd) -> str:\n    if not expression.unit or (\n        isinstance(expression, exp.TsOrDsAdd) and expression.text(\"unit\").upper() == \"DAY\"\n    ):\n        # Coming from Hive/Spark2 DATE_ADD or roundtripping the 2-arg version of Spark3/DB\n        return self.func(\"DATE_ADD\", expression.this, expression.expression)\n\n    this = self.func(\n        \"DATE_ADD\",\n        unit_to_var(expression),\n        expression.expression,\n        expression.this,\n    )\n\n    if isinstance(expression, exp.TsOrDsAdd):\n        # The 3 arg version of DATE_ADD produces a timestamp in Spark3/DB but possibly not\n        # in other dialects\n        return_type = expression.return_type\n        if not return_type.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME):\n            this = f\"CAST({this} AS {return_type})\"\n\n    return this\n\n\ndef _groupconcat_sql(self: SparkGenerator, expression: exp.GroupConcat) -> str:\n    if self.dialect.version < (4,):\n        expr = exp.ArrayToString(\n            this=exp.ArrayAgg(this=expression.this),\n            expression=expression.args.get(\"separator\") or exp.Literal.string(\"\"),\n        )\n        return self.sql(expr)\n\n    return groupconcat_sql(self, expression)\n\n\nclass SparkGenerator(Spark2Generator):\n    SUPPORTS_TO_NUMBER = True\n    PAD_FILL_PATTERN_IS_REQUIRED = False\n    SUPPORTS_CONVERT_TIMEZONE = True\n    SUPPORTS_MEDIAN = True\n    SUPPORTS_UNIX_SECONDS = True\n    SUPPORTS_DECODE_CASE = True\n    SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True\n\n    TYPE_MAPPING = {\n        **Spark2Generator.TYPE_MAPPING,\n        exp.DType.MONEY: \"DECIMAL\",\n        exp.DType.SMALLMONEY: \"DECIMAL\",\n        exp.DType.UUID: \"STRING\",\n        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\n        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\n    }\n\n    TYPE_PARAM_SETTINGS = {\n        **Spark2Generator.TYPE_PARAM_SETTINGS,\n        exp.DType.MONEY: ((15, 4), ()),\n        exp.DType.SMALLMONEY: ((6, 4), ()),\n    }\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **Spark2Generator.TRANSFORMS,\n            exp.ArrayConstructCompact: lambda self, e: self.func(\n                \"ARRAY_COMPACT\", self.func(\"ARRAY\", *e.expressions)\n            ),\n            exp.ArrayAppend: array_append_sql(\"ARRAY_APPEND\"),\n            exp.ArrayPrepend: array_append_sql(\"ARRAY_PREPEND\"),\n            exp.BitwiseAndAgg: rename_func(\"BIT_AND\"),\n            exp.BitwiseOrAgg: rename_func(\"BIT_OR\"),\n            exp.BitwiseXorAgg: rename_func(\"BIT_XOR\"),\n            exp.BitwiseCount: rename_func(\"BIT_COUNT\"),\n            exp.Create: preprocess(\n                [\n                    remove_unique_constraints,\n                    lambda e: ctas_with_tmp_tables_to_create_tmp_view(\n                        e, temporary_storage_provider\n                    ),\n                    move_partitioned_by_to_schema_columns,\n                ]\n            ),\n            exp.CurrentVersion: rename_func(\"VERSION\"),\n            exp.DateFromUnixDate: rename_func(\"DATE_FROM_UNIX_DATE\"),\n            exp.DatetimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.GroupConcat: _groupconcat_sql,\n            exp.EndsWith: rename_func(\"ENDSWITH\"),\n            exp.JSONKeys: rename_func(\"JSON_OBJECT_KEYS\"),\n            exp.PartitionedByProperty: lambda self, e: (\n                f\"PARTITIONED BY {self.wrap(self.expressions(sqls=[_normalize_partition(e) for e in e.this.expressions], skip_first=True))}\"\n            ),\n            exp.SafeAdd: rename_func(\"TRY_ADD\"),\n            exp.SafeDivide: rename_func(\"TRY_DIVIDE\"),\n            exp.SafeMultiply: rename_func(\"TRY_MULTIPLY\"),\n            exp.SafeSubtract: rename_func(\"TRY_SUBTRACT\"),\n            exp.StartsWith: rename_func(\"STARTSWITH\"),\n            exp.StabilityProperty: lambda self, e: (\n                \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n            ),\n            exp.TimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.TimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.TsOrDsAdd: _dateadd_sql,\n            exp.TimestampAdd: _dateadd_sql,\n            exp.TimestampFromParts: rename_func(\"MAKE_TIMESTAMP\"),\n            exp.TimestampSub: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeDiff: timestampdiff_sql,\n            exp.TimestampDiff: timestampdiff_sql,\n            exp.TryCast: lambda self, e: (\n                self.trycast_sql(e) if e.args.get(\"safe\") else self.cast_sql(e)\n",
+        "returncode": 0,
+        "timestamp": 1794795250.6682615,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_efTmDp47AGuoAPR841Udzsea",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n\n        if not bounds:\n            return expression\n\n        for i, param in enumerate(params):\n            bound = bounds[i] if i < len(bounds) else None\n            if bound is None:\n                continue\n\n            param_value = param.this if isinstance(param, exp.DataTypeParam) else param\n            value = (\n                param_value.to_py()\n                if isinstance(param_value, exp.Literal) and param_value.is_number\n                else None\n            )\n            if isinstance(value, (int, Decimal)) and value > bound:\n                self.unsupported(\n                    f\"{type_value.value} parameter {param_value.name} exceeds \"\n                    f\"{self.dialect.__class__.__name__}'s maximum of {bound}; capping\"\n                )\n                params[i] = exp.DataTypeParam(this=exp.Literal.number(bound))\n\n        return expression\n\n    def datatype_sql(self, expression: exp.DataType) -> str:\n        nested = \"\"\n        values = \"\"\n\n        expr_nested = expression.args.get(\"nested\")\n        type_value = expression.this\n\n        if (\n            not expr_nested\n            and isinstance(type_value, exp.DType)\n            and (settings := self.TYPE_PARAM_SETTINGS.get(type_value))\n        ):\n            expression = self.datatype_param_bound_limiter(expression, type_value, *settings)\n\n        interior = (\n            self.expressions(\n                expression, dynamic=True, new_line=True, skip_first=True, skip_last=True\n            )\n            if expr_nested and self.pretty\n            else self.expressions(expression, flat=True)\n        )\n\n        if type_value in self.UNSUPPORTED_TYPES:\n            self.unsupported(\n                f\"Data type {type_value.value} is not supported when targeting {self.dialect.__class__.__name__}\"\n            )\n\n        type_sql: t.Any = \"\"\n        if type_value == exp.DType.USERDEFINED and expression.args.get(\"kind\"):\n            type_sql = self.sql(expression, \"kind\")\n        elif type_value == exp.DType.CHARACTER_SET:\n            char = f\"CHAR({interior})\" if interior else \"CHAR\"\n            return f\"{char} CHARACTER SET {self.sql(expression, 'kind')}\"\n        else:\n            type_sql = (\n                self.TYPE_MAPPING.get(type_value, type_value.value)\n                if isinstance(type_value, exp.DType)\n                else type_value\n            )\n\n        if interior:\n            if expr_nested:\n                nested = f\"{self.STRUCT_DELIMITER[0]}{interior}{self.STRUCT_DELIMITER[1]}\"\n                if expression.args.get(\"values\") is not None:\n                    delimiters = (\"[\", \"]\") if type_value == exp.DType.ARRAY else (\"(\", \")\")\n                    values = self.expressions(expression, key=\"values\", flat=True)\n                    values = f\"{delimiters[0]}{values}{delimiters[1]}\"\n            elif type_value == exp.DType.INTERVAL:\n                nested = f\" {interior}\"\n            else:\n                nested = f\"({interior})\"\n\nsqlglot/generators/duckdb.py:3140:            # For NANOSECOND, cast to TIMESTAMP_NS to preserve nanosecond precision\n</output>",
+      "extra": {
+        "raw_output": "\n        if not bounds:\n            return expression\n\n        for i, param in enumerate(params):\n            bound = bounds[i] if i < len(bounds) else None\n            if bound is None:\n                continue\n\n            param_value = param.this if isinstance(param, exp.DataTypeParam) else param\n            value = (\n                param_value.to_py()\n                if isinstance(param_value, exp.Literal) and param_value.is_number\n                else None\n            )\n            if isinstance(value, (int, Decimal)) and value > bound:\n                self.unsupported(\n                    f\"{type_value.value} parameter {param_value.name} exceeds \"\n                    f\"{self.dialect.__class__.__name__}'s maximum of {bound}; capping\"\n                )\n                params[i] = exp.DataTypeParam(this=exp.Literal.number(bound))\n\n        return expression\n\n    def datatype_sql(self, expression: exp.DataType) -> str:\n        nested = \"\"\n        values = \"\"\n\n        expr_nested = expression.args.get(\"nested\")\n        type_value = expression.this\n\n        if (\n            not expr_nested\n            and isinstance(type_value, exp.DType)\n            and (settings := self.TYPE_PARAM_SETTINGS.get(type_value))\n        ):\n            expression = self.datatype_param_bound_limiter(expression, type_value, *settings)\n\n        interior = (\n            self.expressions(\n                expression, dynamic=True, new_line=True, skip_first=True, skip_last=True\n            )\n            if expr_nested and self.pretty\n            else self.expressions(expression, flat=True)\n        )\n\n        if type_value in self.UNSUPPORTED_TYPES:\n            self.unsupported(\n                f\"Data type {type_value.value} is not supported when targeting {self.dialect.__class__.__name__}\"\n            )\n\n        type_sql: t.Any = \"\"\n        if type_value == exp.DType.USERDEFINED and expression.args.get(\"kind\"):\n            type_sql = self.sql(expression, \"kind\")\n        elif type_value == exp.DType.CHARACTER_SET:\n            char = f\"CHAR({interior})\" if interior else \"CHAR\"\n            return f\"{char} CHARACTER SET {self.sql(expression, 'kind')}\"\n        else:\n            type_sql = (\n                self.TYPE_MAPPING.get(type_value, type_value.value)\n                if isinstance(type_value, exp.DType)\n                else type_value\n            )\n\n        if interior:\n            if expr_nested:\n                nested = f\"{self.STRUCT_DELIMITER[0]}{interior}{self.STRUCT_DELIMITER[1]}\"\n                if expression.args.get(\"values\") is not None:\n                    delimiters = (\"[\", \"]\") if type_value == exp.DType.ARRAY else (\"(\", \")\")\n                    values = self.expressions(expression, key=\"values\", flat=True)\n                    values = f\"{delimiters[0]}{values}{delimiters[1]}\"\n            elif type_value == exp.DType.INTERVAL:\n                nested = f\" {interior}\"\n            else:\n                nested = f\"({interior})\"\n\nsqlglot/generators/duckdb.py:3140:            # For NANOSECOND, cast to TIMESTAMP_NS to preserve nanosecond precision\n",
+        "returncode": 0,
+        "timestamp": 1794795250.67021,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_2eZFu8qJb5JaX6F7EBShMon0",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n['SELECT CAST(x AS TIMESTAMP(3))']\n[\"SELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP(0))\"]\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n['SELECT CAST(x AS TIMESTAMP(3))']\n[\"SELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP(0))\"]\n",
+        "returncode": 0,
+        "timestamp": 1794795250.6719265,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_65R7BehJwJywLhANp1l26RGe",
+      "role": "tool"
+    },
+    {
+      "content": "**THOUGHT:** The reproduction confirms Databricks inherits generic Spark timestamp rendering, which preserves precision 3 and emits Trino\u2019s implicit precision 0. I\u2019ll add a Databricks-specific `datatype_sql` normalization that removes only numeric timestamp precision outside 6\u20139, covering all three timestamp type names while leaving other parameters/types untouched.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1804,1895p' sqlglot/generator.py\"}",
+            "name": "bash"
+          },
+          "id": "call_Nqk5dGg8MhUaIctigOyXMPL4",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -n \\\"class DataType\\\\|def build\\\" sqlglot/expressions/datatypes.py | head -30 && grep -n \\\"TIMESTAMP\\\" sqlglot/expressions/datatypes.py | head -30\"}",
+            "name": "bash"
+          },
+          "id": "call_OKCJ6M85G0sPY46psB5K3XaN",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nfrom sqlglot import exp\\nfor dialect, sql in [('snowflake','SELECT CAST(x AS TIMESTAMP(3)), CAST(x AS TIMESTAMP_NTZ(5)), CAST(x AS TIMESTAMP_LTZ(9)), CAST(x AS TIMESTAMP(10))'), ('trino', \\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\")]:\\n e=sqlglot.parse_one(sql, read=dialect)\\n for dt in e.find_all(exp.DataType): print(dt, dt.this, dt.args)\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_tHv5AHjXx9No6nDdbhAOPfzC",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa66f3906887d0a1ed4902c4821ff2",
+          "encrypted_content": "gAAAAABq-mb5rARTXUj8PPGz90juolMkOuPsbA8v_SVtZow-phvFOfdWDpQTpNUsOxwsbatZEeFMYwXA7cjB96NYO55Aqo2zlRhW5VOmwMslJ3iQXuwtS6zkC7hsfTsiVXik2hBemveZk4_FdupoeY-xwVdnmEMTTDP16t_v_UxsrugJKepfeaON_P8EAk2WaF-AkzxIzzc9wGOlfsHlfO2aofHN7S8qeeNuZmr9pmaOZHZLVKai5gOv8r2CHdh-z8GcpdU5XrIjXCJKzE0bWsJNc4IFG97vy496kjP4qaNtOhWARZStr6vZ6Iutkqb_kUhNJI_PPXZhwz8ur0tjxmOUMVF9cKnmlOZRTax0rjdkHM4io-2Mz2T2FN25LTS-0STYAVow6ug2UPZ1rNWZlUIAk-ajXFS6luYyYDqCM7sAcj0sayWarVrZbrHY8QyfsQzsf9rG2AcsYeRyOc5DOwY0qE1YJJIJGkkDac6Dmx0IZG_oB-EytjzK6byKDT3rtltzIxqJmAQEtjy18Ku4PtBOOlYZJ8vLnhWIHPEZSHAq9G_mxEx41mPoXVGUBDaUxrtYP62-p3OYqNfr0iXbR_BDSKT9tlREa3e2v6iGV-oNfhZXBh679uavfEhJtSRcbi-Gamxpbx6WE-UfhZKdve-bahX-2HoIZ35ECNDnqxTa-LKiUAJ70xIo38kJJermirNwtn3D5Qpa-vkS05Y-QLfFvK6DqaoZxeKdW-ZT5eXFyqpXtpp4w8BTVos-863J23Po_5IGqMNNT3gAyZ7hoZmew3CcrszkkYy0wbQSsl8lsKxASqx2Z88ltjFpjvRFMjkXVeYssDvFOXMcIdcEuJ_cdvcEJ3w2dS06V1AIsONzoczCFPTIJsXg-Xe9143V8USAJh59dIMocZmpSJFyXj0mXHPghKzen_UCyWvrgRMjKf_PcDwQ4sb14Qr0arCFliJtpYSmOmRXbrHdhBd0j_Ax8EA__cz4L4jKK7BWAmYMXua6bMuJ0dytheGX1y0IbaWuC7TyNg4gBSQ1grm6erQ7kP_cz1F5FSyJ58PCxpLboJvhJSF6ecOkST22RmtV7Q9oJh0OqQk6S0UloOGT2brpks0iEKEfOJOqNv1YnURj-z-1yL9iYlgoAw1mQ-IdpSXst2k7h0BFu9UqjbnWy9kAD0MsChXAoiloV4wG-8Xc5-irXCtjlDUWwGB9-DEB6p1LTIowjuoBryYtNvBWn8It3ODDrvy4XY0wiq8XeOhfItCBeAdSIU_klaDLImrAcLuil3MdfkfmaLYa2qVvmkZEBvQSMGEupulWJj9TaDJ48r7cLAYa1IfVe4z5gi2A1B82ihFQ3QK7h7svG2EFHF3zLy7gZcesSa8bKBQqCIMEbdxQ6jb3L_cWZAesQUp0XgWqMJXcCQgMU8UeMJYdJi481UvM-Zw5yHk9LMNNP8LjDQWN6nD8-ca4GvIWcS8qCpKr2mCgDMEIEOqUftflHVtHDxLM12xs7XqB-2YSuFPz56fNglC9v1Qh7xc0IeIzwNOn2oJWp69z8KH63cT6803R1U6h8EshIbpxQxsfuwFwsostAyeh3aiXADj7fx8wziSHfbikRndP-kK9kBkGPaBVU7RtCRcl2daIOaJfX6JeR9AL1JZkkK6e7t6pgbkcDOhlCmvXphakRt5c5UeUYKTjTx23u6T_UuRQANUfUXB2YHVSuanYJgGrqkUtugbHX65UNVu2oZoRZ9kmhjXnuk8FGS78Q9MPPsi0-Ik3p-XLtrTw2XR1Poc9xgwP0zxu6kn_G0i7nNhFC2ynsOlVtuhUpx3wuW2jJRxDE2tC75VMCe6CQpsjPxDaOf2DFtQW8cnJptCjdiXRg1Ofo_X3tLw8pl_an4T5M0MgtJ1lk-IHYiDsoY7hn1g71W1-JCF6BtHTdiG_8C59zRD-cN8a_lBbLvdtPPLlCPPZkY8_aP0cMDC38KfQ2d5y9GaGj1By-t-doUalRSqr3eBZpTpsW5sdh8C6h0-XC3ceTgkvJHakCDIX8W-MWUH_HbQJ3_okUDnnRumVRffp0z7kxJTugyDjxhclz0Yrw8soPy685-Zdk42Ypzce7LyAddWErX4EGpKDOOxgWReTIsvH-J9X-19z9kWt1rir_iy1bW7ujMLRl0VaizHNQOAxvq7ItjRtDXguDSAMAtAK-GRhE4vUXV5EzKBrxCIzhpkTVK8-bxFIa7-wNf8R9fJ5Qu3QtQGY0EjSYy5_Iy7uWk4LyfKZFU1MyWVWo7pb2NUjvWrgCIeRxmXmoaqO44pT0-Y4tCyqLcBMTMYTYNBo8_R7BfzVOkJ_R5rqIPNy_98RI6mmM0ln7SGJSa4aBVpFZul_zFYsiWXf7oPV3cTlX9xTtmn_1QMmcEI7Pgvp-jyU3YTRDLHqpMgF1tTZ1_YOVX0-ggCAg16eMDq1gyUFUQPDMzTRyjHGylDyK4BIvpBzC3JJmX2MKGtOCMnATBnT548d9hj5P5at88TthI5xmf6u8Hz8ltAIi9bNY_9LIr8Clx6QmPJdYmQJBZESpGoDLW-cL60FZVZy--SZpFCNQstfzVMXesD8gkMwyMfYt_Kh2s7b8YjUMZP5ZNGW7Fx1uxx8qZUycHBP3Tlmwy7Cmw2DQRbxZenMPds2tiv2fNZvEXE2Kup_dLkKYRtOpHv0jExSWSUMTZRqo7FCMwZgjFCzY8QLKM_2NQcaJEpnQikI7bRegbo9b6L2EQuj2J06Pv1ddYh33KAIgmRJn4Bzidq-54hWvBsytEsVyCw1R63suacTGzwyoypQXn5fXhvNe8XKipl9J8AAWRNtcJqVIVEG5HOohwW3uSQRIDYKWEj5wBgbNaG91gUEBb85LdQ2TrrkWrso2OxcuHGrOe5Ll0j87H9c6xH6I_QAl1EgsRtwH_5mN8sTkeTg-2FevOZdoI1qy6KBSkSMWZpeQDTw-ddtP7a7b9ToayiCpb9_E-0aPNjBE7Mn4symE1KrA-23HeHBbqOH-MiAkT_4MH9h_fqm4tf-X7kASq7z911jh404cYg4nT_B7JnA5TQLvydYk8-5VbM34nyb9yUpKuv-bDFwUNXhWgOrfL7psvYBuaWI8pYirQf-joFMeCUBnKEMZe7UZayWDZnY70h6djeXCMjFBb2_2sMcUmMtT-MbzwizHErtHzqrv1ty8q7xeQkkdR2ngGmJag723L9P4xo6tUCGXprGjqUBaheTTvGJvI8zvmeRWjqJq2-KmjdHEGw7Pt1jyz4oWNZi0O-QDJa-pQVuTTZTBGaTrne6uOS817xkE2kCeFYK_Kd8f0Fij50Vp0RgORmlBfUx17vcgLPLFSeQuQm28VUZTug-JK9QuW_i1xMy16aD9Vjn9wzSUGACjcd69ZBm6kd9OhhLe5gzwDOPOQy_2wCyKZnJDe7ouvMOs8BnUGv5sPgaanx07aEhlgLAM31nBArCg2B60-l1PWbeTZij0N5HpOXo7T1bZ5XCIvgc19WKYU9cV-ohDlFOJYpElu4RaIFCJtiS_Al5JnONTTsht_8utkUDQc7iS75FIskFR81QYAkkTqywf39glpDt0MD-1NZVK-D6kplQcvN_cXLuZAwJttrpp7Gjupe7-bnHmqwnf4ClWDddAw2KsfT6F9ixxkNsNDcHZ5Xt_Mz3JL3TG9mjQMhZNJRgkTNzAbLNrHGvyLJOBBu6MSotGblx6Pm8tJTI_WrbECVG67wd6c20cMxeldXV0ZBMte-6vHTkL3712LCBSIielfgWR52nBX1KDm5H0kSENGZq9TmPA9EHNlmWaJJB6i5Hwcnjy6F9_CvLk-E_DPim2QRuKJpvXltVJ_57GUHf-9-8XvwJFMr-PH6D8_3M0Gi2DWmSJ3ab53qwzKcdgoxhOoEDDPJIOvbfKJgPH43EMsgMhVZ2D32znRIk9kUGd4SC5V12pKJfN3Dt_TEQcsjbevsBorDiN4pCSmQ8NpSU6qmBBxIxVPRUsKKEmGeVoBxKLJwvyP4IrOuieqKLIVS83D6Sd69nG7iFHCNgnrHpIOaUW7ALAmqg-SBWu49DLIOZB-5IGKnVy9Pivik6Xx5Ixs_bbV77TS0u2TdoUNRjVh0dJeLfF4ZS3X9aTE12OQ6MKPS0uS5g3MJwKSbmwBHdMnid_jdwAl8SASQuS75wGl46lLhaLAiWuJXemaQR5qC0rUxciugCW_SqRN1qE3inbH_kQSege1kLDURa51e_kW_xOhT2ok8mGUcsmjy8LAK6W-3Coi0ZxTsZQMmsKTr5wgtIyGcUezuXiK-VJchaNXaL0ay4W42MvQpXHIJaJEOfCAlsx4HM_i3AuMIxbAXL2_PVzahioUoG66J4PtLK-4ZBb7l_YNlzXfyX6_2I2nVX8PKVmODHV2kfjUympXem3nomRvu2-riumfbbnsC7C8EmA5t8EiuAl-I7wR3H2an0zY3v814rYGMWXiXS1HvAukf441hdkYYXQ80nhu7dRxd2DBXAmNpiV96ICT0nIS8WEgCWMlpqlIJ2nsXfsO-EA_Qdh5R9jnxdknc0VPgULF6w7JwMm_fwbBQR0SePUKSD3FUhvtwNVwH3P73P__AsNjssUQolr-RpK-JiFswgTBsT",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                368
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "896104ad8c69299f3bec12202e5534a6237a3d402e6bc1e80d6414a53e7ff3fd"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1804,1895p' sqlglot/generator.py",
+            "tool_call_id": "call_Nqk5dGg8MhUaIctigOyXMPL4"
+          },
+          {
+            "command": "cd /testbed && grep -n \"class DataType\\|def build\" sqlglot/expressions/datatypes.py | head -30 && grep -n \"TIMESTAMP\" sqlglot/expressions/datatypes.py | head -30",
+            "tool_call_id": "call_OKCJ6M85G0sPY46psB5K3XaN"
+          },
+          {
+            "command": "cd /testbed && python - <<'PY'\nimport sqlglot\nfrom sqlglot import exp\nfor dialect, sql in [('snowflake','SELECT CAST(x AS TIMESTAMP(3)), CAST(x AS TIMESTAMP_NTZ(5)), CAST(x AS TIMESTAMP_LTZ(9)), CAST(x AS TIMESTAMP(10))'), ('trino', \"SELECT TIMESTAMP '2024-01-01 00:00:00'\")]:\n e=sqlglot.parse_one(sql, read=dialect)\n for dt in e.find_all(exp.DataType): print(dt, dt.this, dt.args)\nPY",
+            "tool_call_id": "call_tHv5AHjXx9No6nDdbhAOPfzC"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa66f2c5fc87d09b2fe326b1a95d46",
+          "created": 1794795250,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** The reproduction confirms Databricks inherits generic Spark timestamp rendering, which preserves precision 3 and emits Trino\u2019s implicit precision 0. I\u2019ll add a Databricks-specific `datatype_sql` normalization that removes only numeric timestamp precision outside 6\u20139, covering all three timestamp type names while leaving other parameters/types untouched.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1804,1895p' sqlglot/generator.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_Nqk5dGg8MhUaIctigOyXMPL4",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -n \\\"class DataType\\\\|def build\\\" sqlglot/expressions/datatypes.py | head -30 && grep -n \\\"TIMESTAMP\\\" sqlglot/expressions/datatypes.py | head -30\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_OKCJ6M85G0sPY46psB5K3XaN",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nfrom sqlglot import exp\\nfor dialect, sql in [('snowflake','SELECT CAST(x AS TIMESTAMP(3)), CAST(x AS TIMESTAMP_NTZ(5)), CAST(x AS TIMESTAMP_LTZ(9)), CAST(x AS TIMESTAMP(10))'), ('trino', \\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\")]:\\n e=sqlglot.parse_one(sql, read=dialect)\\n for dt in e.find_all(exp.DataType): print(dt, dt.this, dt.args)\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_tHv5AHjXx9No6nDdbhAOPfzC",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa66f3906887d0a1ed4902c4821ff2",
+                    "encrypted_content": "gAAAAABq-mb5rARTXUj8PPGz90juolMkOuPsbA8v_SVtZow-phvFOfdWDpQTpNUsOxwsbatZEeFMYwXA7cjB96NYO55Aqo2zlRhW5VOmwMslJ3iQXuwtS6zkC7hsfTsiVXik2hBemveZk4_FdupoeY-xwVdnmEMTTDP16t_v_UxsrugJKepfeaON_P8EAk2WaF-AkzxIzzc9wGOlfsHlfO2aofHN7S8qeeNuZmr9pmaOZHZLVKai5gOv8r2CHdh-z8GcpdU5XrIjXCJKzE0bWsJNc4IFG97vy496kjP4qaNtOhWARZStr6vZ6Iutkqb_kUhNJI_PPXZhwz8ur0tjxmOUMVF9cKnmlOZRTax0rjdkHM4io-2Mz2T2FN25LTS-0STYAVow6ug2UPZ1rNWZlUIAk-ajXFS6luYyYDqCM7sAcj0sayWarVrZbrHY8QyfsQzsf9rG2AcsYeRyOc5DOwY0qE1YJJIJGkkDac6Dmx0IZG_oB-EytjzK6byKDT3rtltzIxqJmAQEtjy18Ku4PtBOOlYZJ8vLnhWIHPEZSHAq9G_mxEx41mPoXVGUBDaUxrtYP62-p3OYqNfr0iXbR_BDSKT9tlREa3e2v6iGV-oNfhZXBh679uavfEhJtSRcbi-Gamxpbx6WE-UfhZKdve-bahX-2HoIZ35ECNDnqxTa-LKiUAJ70xIo38kJJermirNwtn3D5Qpa-vkS05Y-QLfFvK6DqaoZxeKdW-ZT5eXFyqpXtpp4w8BTVos-863J23Po_5IGqMNNT3gAyZ7hoZmew3CcrszkkYy0wbQSsl8lsKxASqx2Z88ltjFpjvRFMjkXVeYssDvFOXMcIdcEuJ_cdvcEJ3w2dS06V1AIsONzoczCFPTIJsXg-Xe9143V8USAJh59dIMocZmpSJFyXj0mXHPghKzen_UCyWvrgRMjKf_PcDwQ4sb14Qr0arCFliJtpYSmOmRXbrHdhBd0j_Ax8EA__cz4L4jKK7BWAmYMXua6bMuJ0dytheGX1y0IbaWuC7TyNg4gBSQ1grm6erQ7kP_cz1F5FSyJ58PCxpLboJvhJSF6ecOkST22RmtV7Q9oJh0OqQk6S0UloOGT2brpks0iEKEfOJOqNv1YnURj-z-1yL9iYlgoAw1mQ-IdpSXst2k7h0BFu9UqjbnWy9kAD0MsChXAoiloV4wG-8Xc5-irXCtjlDUWwGB9-DEB6p1LTIowjuoBryYtNvBWn8It3ODDrvy4XY0wiq8XeOhfItCBeAdSIU_klaDLImrAcLuil3MdfkfmaLYa2qVvmkZEBvQSMGEupulWJj9TaDJ48r7cLAYa1IfVe4z5gi2A1B82ihFQ3QK7h7svG2EFHF3zLy7gZcesSa8bKBQqCIMEbdxQ6jb3L_cWZAesQUp0XgWqMJXcCQgMU8UeMJYdJi481UvM-Zw5yHk9LMNNP8LjDQWN6nD8-ca4GvIWcS8qCpKr2mCgDMEIEOqUftflHVtHDxLM12xs7XqB-2YSuFPz56fNglC9v1Qh7xc0IeIzwNOn2oJWp69z8KH63cT6803R1U6h8EshIbpxQxsfuwFwsostAyeh3aiXADj7fx8wziSHfbikRndP-kK9kBkGPaBVU7RtCRcl2daIOaJfX6JeR9AL1JZkkK6e7t6pgbkcDOhlCmvXphakRt5c5UeUYKTjTx23u6T_UuRQANUfUXB2YHVSuanYJgGrqkUtugbHX65UNVu2oZoRZ9kmhjXnuk8FGS78Q9MPPsi0-Ik3p-XLtrTw2XR1Poc9xgwP0zxu6kn_G0i7nNhFC2ynsOlVtuhUpx3wuW2jJRxDE2tC75VMCe6CQpsjPxDaOf2DFtQW8cnJptCjdiXRg1Ofo_X3tLw8pl_an4T5M0MgtJ1lk-IHYiDsoY7hn1g71W1-JCF6BtHTdiG_8C59zRD-cN8a_lBbLvdtPPLlCPPZkY8_aP0cMDC38KfQ2d5y9GaGj1By-t-doUalRSqr3eBZpTpsW5sdh8C6h0-XC3ceTgkvJHakCDIX8W-MWUH_HbQJ3_okUDnnRumVRffp0z7kxJTugyDjxhclz0Yrw8soPy685-Zdk42Ypzce7LyAddWErX4EGpKDOOxgWReTIsvH-J9X-19z9kWt1rir_iy1bW7ujMLRl0VaizHNQOAxvq7ItjRtDXguDSAMAtAK-GRhE4vUXV5EzKBrxCIzhpkTVK8-bxFIa7-wNf8R9fJ5Qu3QtQGY0EjSYy5_Iy7uWk4LyfKZFU1MyWVWo7pb2NUjvWrgCIeRxmXmoaqO44pT0-Y4tCyqLcBMTMYTYNBo8_R7BfzVOkJ_R5rqIPNy_98RI6mmM0ln7SGJSa4aBVpFZul_zFYsiWXf7oPV3cTlX9xTtmn_1QMmcEI7Pgvp-jyU3YTRDLHqpMgF1tTZ1_YOVX0-ggCAg16eMDq1gyUFUQPDMzTRyjHGylDyK4BIvpBzC3JJmX2MKGtOCMnATBnT548d9hj5P5at88TthI5xmf6u8Hz8ltAIi9bNY_9LIr8Clx6QmPJdYmQJBZESpGoDLW-cL60FZVZy--SZpFCNQstfzVMXesD8gkMwyMfYt_Kh2s7b8YjUMZP5ZNGW7Fx1uxx8qZUycHBP3Tlmwy7Cmw2DQRbxZenMPds2tiv2fNZvEXE2Kup_dLkKYRtOpHv0jExSWSUMTZRqo7FCMwZgjFCzY8QLKM_2NQcaJEpnQikI7bRegbo9b6L2EQuj2J06Pv1ddYh33KAIgmRJn4Bzidq-54hWvBsytEsVyCw1R63suacTGzwyoypQXn5fXhvNe8XKipl9J8AAWRNtcJqVIVEG5HOohwW3uSQRIDYKWEj5wBgbNaG91gUEBb85LdQ2TrrkWrso2OxcuHGrOe5Ll0j87H9c6xH6I_QAl1EgsRtwH_5mN8sTkeTg-2FevOZdoI1qy6KBSkSMWZpeQDTw-ddtP7a7b9ToayiCpb9_E-0aPNjBE7Mn4symE1KrA-23HeHBbqOH-MiAkT_4MH9h_fqm4tf-X7kASq7z911jh404cYg4nT_B7JnA5TQLvydYk8-5VbM34nyb9yUpKuv-bDFwUNXhWgOrfL7psvYBuaWI8pYirQf-joFMeCUBnKEMZe7UZayWDZnY70h6djeXCMjFBb2_2sMcUmMtT-MbzwizHErtHzqrv1ty8q7xeQkkdR2ngGmJag723L9P4xo6tUCGXprGjqUBaheTTvGJvI8zvmeRWjqJq2-KmjdHEGw7Pt1jyz4oWNZi0O-QDJa-pQVuTTZTBGaTrne6uOS817xkE2kCeFYK_Kd8f0Fij50Vp0RgORmlBfUx17vcgLPLFSeQuQm28VUZTug-JK9QuW_i1xMy16aD9Vjn9wzSUGACjcd69ZBm6kd9OhhLe5gzwDOPOQy_2wCyKZnJDe7ouvMOs8BnUGv5sPgaanx07aEhlgLAM31nBArCg2B60-l1PWbeTZij0N5HpOXo7T1bZ5XCIvgc19WKYU9cV-ohDlFOJYpElu4RaIFCJtiS_Al5JnONTTsht_8utkUDQc7iS75FIskFR81QYAkkTqywf39glpDt0MD-1NZVK-D6kplQcvN_cXLuZAwJttrpp7Gjupe7-bnHmqwnf4ClWDddAw2KsfT6F9ixxkNsNDcHZ5Xt_Mz3JL3TG9mjQMhZNJRgkTNzAbLNrHGvyLJOBBu6MSotGblx6Pm8tJTI_WrbECVG67wd6c20cMxeldXV0ZBMte-6vHTkL3712LCBSIielfgWR52nBX1KDm5H0kSENGZq9TmPA9EHNlmWaJJB6i5Hwcnjy6F9_CvLk-E_DPim2QRuKJpvXltVJ_57GUHf-9-8XvwJFMr-PH6D8_3M0Gi2DWmSJ3ab53qwzKcdgoxhOoEDDPJIOvbfKJgPH43EMsgMhVZ2D32znRIk9kUGd4SC5V12pKJfN3Dt_TEQcsjbevsBorDiN4pCSmQ8NpSU6qmBBxIxVPRUsKKEmGeVoBxKLJwvyP4IrOuieqKLIVS83D6Sd69nG7iFHCNgnrHpIOaUW7ALAmqg-SBWu49DLIOZB-5IGKnVy9Pivik6Xx5Ixs_bbV77TS0u2TdoUNRjVh0dJeLfF4ZS3X9aTE12OQ6MKPS0uS5g3MJwKSbmwBHdMnid_jdwAl8SASQuS75wGl46lLhaLAiWuJXemaQR5qC0rUxciugCW_SqRN1qE3inbH_kQSege1kLDURa51e_kW_xOhT2ok8mGUcsmjy8LAK6W-3Coi0ZxTsZQMmsKTr5wgtIyGcUezuXiK-VJchaNXaL0ay4W42MvQpXHIJaJEOfCAlsx4HM_i3AuMIxbAXL2_PVzahioUoG66J4PtLK-4ZBb7l_YNlzXfyX6_2I2nVX8PKVmODHV2kfjUympXem3nomRvu2-riumfbbnsC7C8EmA5t8EiuAl-I7wR3H2an0zY3v814rYGMWXiXS1HvAukf441hdkYYXQ80nhu7dRxd2DBXAmNpiV96ICT0nIS8WEgCWMlpqlIJ2nsXfsO-EA_Qdh5R9jnxdknc0VPgULF6w7JwMm_fwbBQR0SePUKSD3FUhvtwNVwH3P73P__AsNjssUQolr-RpK-JiFswgTBsT",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          368
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "896104ad8c69299f3bec12202e5534a6237a3d402e6bc1e80d6414a53e7ff3fd"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 549,
+            "prompt_tokens": 6250,
+            "total_tokens": 6799,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 204,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 3420,
+              "cached_tokens": 2827,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 3420,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 3420,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00073057,
+        "timestamp": 1794795257.9771187
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n    def datatype_sql(self, expression: exp.DataType) -> str:\n        nested = \"\"\n        values = \"\"\n\n        expr_nested = expression.args.get(\"nested\")\n        type_value = expression.this\n\n        if (\n            not expr_nested\n            and isinstance(type_value, exp.DType)\n            and (settings := self.TYPE_PARAM_SETTINGS.get(type_value))\n        ):\n            expression = self.datatype_param_bound_limiter(expression, type_value, *settings)\n\n        interior = (\n            self.expressions(\n                expression, dynamic=True, new_line=True, skip_first=True, skip_last=True\n            )\n            if expr_nested and self.pretty\n            else self.expressions(expression, flat=True)\n        )\n\n        if type_value in self.UNSUPPORTED_TYPES:\n            self.unsupported(\n                f\"Data type {type_value.value} is not supported when targeting {self.dialect.__class__.__name__}\"\n            )\n\n        type_sql: t.Any = \"\"\n        if type_value == exp.DType.USERDEFINED and expression.args.get(\"kind\"):\n            type_sql = self.sql(expression, \"kind\")\n        elif type_value == exp.DType.CHARACTER_SET:\n            char = f\"CHAR({interior})\" if interior else \"CHAR\"\n            return f\"{char} CHARACTER SET {self.sql(expression, 'kind')}\"\n        else:\n            type_sql = (\n                self.TYPE_MAPPING.get(type_value, type_value.value)\n                if isinstance(type_value, exp.DType)\n                else type_value\n            )\n\n        if interior:\n            if expr_nested:\n                nested = f\"{self.STRUCT_DELIMITER[0]}{interior}{self.STRUCT_DELIMITER[1]}\"\n                if expression.args.get(\"values\") is not None:\n                    delimiters = (\"[\", \"]\") if type_value == exp.DType.ARRAY else (\"(\", \")\")\n                    values = self.expressions(expression, key=\"values\", flat=True)\n                    values = f\"{delimiters[0]}{values}{delimiters[1]}\"\n            elif type_value == exp.DType.INTERVAL:\n                nested = f\" {interior}\"\n            else:\n                nested = f\"({interior})\"\n\n        type_sql = f\"{type_sql}{nested}{values}\"\n        if self.TZ_TO_WITH_TIME_ZONE and type_value in (\n            exp.DType.TIMETZ,\n            exp.DType.TIMESTAMPTZ,\n        ):\n            type_sql = f\"{type_sql} WITH TIME ZONE\"\n\n        collate = self.sql(expression, \"collate\")\n        if collate:\n            type_sql = f\"{type_sql} COLLATE {collate}\"\n\n        return type_sql\n\n    def directory_sql(self, expression: exp.Directory) -> str:\n        local = \"LOCAL \" if expression.args.get(\"local\") else \"\"\n        row_format = self.sql(expression, \"row_format\")\n        row_format = f\" {row_format}\" if row_format else \"\"\n        return f\"{local}DIRECTORY {self.sql(expression, 'this')}{row_format}\"\n\n    def delete_sql(self, expression: exp.Delete) -> str:\n        hint = self.sql(expression, \"hint\")\n        this = self.sql(expression, \"this\")\n        this = f\" FROM {this}\" if this else \"\"\n        using = self.expressions(expression, key=\"using\")\n        using = f\" USING {using}\" if using else \"\"\n        cluster = self.sql(expression, \"cluster\")\n        cluster = f\" {cluster}\" if cluster else \"\"\n        where = self.sql(expression, \"where\")\n        returning = self.sql(expression, \"returning\")\n        order = self.sql(expression, \"order\")\n        limit = self.sql(expression, \"limit\")\n        tables = self.expressions(expression, key=\"tables\")\n        tables = f\" {tables}\" if tables else \"\"\n        if self.RETURNING_END:\n            expression_sql = f\"{this}{using}{cluster}{where}{returning}{order}{limit}\"\n        else:\n            expression_sql = f\"{returning}{this}{using}{cluster}{where}{order}{limit}\"\n        return self.prepend_ctes(expression, f\"DELETE{hint}{tables}{expression_sql}\")\n\n    def drop_sql(self, expression: exp.Drop) -> str:\n</output>",
+      "extra": {
+        "raw_output": "    def datatype_sql(self, expression: exp.DataType) -> str:\n        nested = \"\"\n        values = \"\"\n\n        expr_nested = expression.args.get(\"nested\")\n        type_value = expression.this\n\n        if (\n            not expr_nested\n            and isinstance(type_value, exp.DType)\n            and (settings := self.TYPE_PARAM_SETTINGS.get(type_value))\n        ):\n            expression = self.datatype_param_bound_limiter(expression, type_value, *settings)\n\n        interior = (\n            self.expressions(\n                expression, dynamic=True, new_line=True, skip_first=True, skip_last=True\n            )\n            if expr_nested and self.pretty\n            else self.expressions(expression, flat=True)\n        )\n\n        if type_value in self.UNSUPPORTED_TYPES:\n            self.unsupported(\n                f\"Data type {type_value.value} is not supported when targeting {self.dialect.__class__.__name__}\"\n            )\n\n        type_sql: t.Any = \"\"\n        if type_value == exp.DType.USERDEFINED and expression.args.get(\"kind\"):\n            type_sql = self.sql(expression, \"kind\")\n        elif type_value == exp.DType.CHARACTER_SET:\n            char = f\"CHAR({interior})\" if interior else \"CHAR\"\n            return f\"{char} CHARACTER SET {self.sql(expression, 'kind')}\"\n        else:\n            type_sql = (\n                self.TYPE_MAPPING.get(type_value, type_value.value)\n                if isinstance(type_value, exp.DType)\n                else type_value\n            )\n\n        if interior:\n            if expr_nested:\n                nested = f\"{self.STRUCT_DELIMITER[0]}{interior}{self.STRUCT_DELIMITER[1]}\"\n                if expression.args.get(\"values\") is not None:\n                    delimiters = (\"[\", \"]\") if type_value == exp.DType.ARRAY else (\"(\", \")\")\n                    values = self.expressions(expression, key=\"values\", flat=True)\n                    values = f\"{delimiters[0]}{values}{delimiters[1]}\"\n            elif type_value == exp.DType.INTERVAL:\n                nested = f\" {interior}\"\n            else:\n                nested = f\"({interior})\"\n\n        type_sql = f\"{type_sql}{nested}{values}\"\n        if self.TZ_TO_WITH_TIME_ZONE and type_value in (\n            exp.DType.TIMETZ,\n            exp.DType.TIMESTAMPTZ,\n        ):\n            type_sql = f\"{type_sql} WITH TIME ZONE\"\n\n        collate = self.sql(expression, \"collate\")\n        if collate:\n            type_sql = f\"{type_sql} COLLATE {collate}\"\n\n        return type_sql\n\n    def directory_sql(self, expression: exp.Directory) -> str:\n        local = \"LOCAL \" if expression.args.get(\"local\") else \"\"\n        row_format = self.sql(expression, \"row_format\")\n        row_format = f\" {row_format}\" if row_format else \"\"\n        return f\"{local}DIRECTORY {self.sql(expression, 'this')}{row_format}\"\n\n    def delete_sql(self, expression: exp.Delete) -> str:\n        hint = self.sql(expression, \"hint\")\n        this = self.sql(expression, \"this\")\n        this = f\" FROM {this}\" if this else \"\"\n        using = self.expressions(expression, key=\"using\")\n        using = f\" USING {using}\" if using else \"\"\n        cluster = self.sql(expression, \"cluster\")\n        cluster = f\" {cluster}\" if cluster else \"\"\n        where = self.sql(expression, \"where\")\n        returning = self.sql(expression, \"returning\")\n        order = self.sql(expression, \"order\")\n        limit = self.sql(expression, \"limit\")\n        tables = self.expressions(expression, key=\"tables\")\n        tables = f\" {tables}\" if tables else \"\"\n        if self.RETURNING_END:\n            expression_sql = f\"{this}{using}{cluster}{where}{returning}{order}{limit}\"\n        else:\n            expression_sql = f\"{returning}{this}{using}{cluster}{where}{order}{limit}\"\n        return self.prepend_ctes(expression, f\"DELETE{hint}{tables}{expression_sql}\")\n\n    def drop_sql(self, expression: exp.Drop) -> str:\n",
+        "returncode": 0,
+        "timestamp": 1794795258.9732382,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_Nqk5dGg8MhUaIctigOyXMPL4",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n26:class DataTypeParam(Expression):\n180:class DataType(Expression):\n349:    def build(\n136:    TIMESTAMP = auto()\n137:    TIMESTAMPNTZ = auto()\n138:    TIMESTAMPLTZ = auto()\n139:    TIMESTAMPTZ = auto()\n140:    TIMESTAMP_S = auto()\n141:    TIMESTAMP_MS = auto()\n142:    TIMESTAMP_NS = auto()\n338:        DType.TIMESTAMP,\n339:        DType.TIMESTAMPNTZ,\n340:        DType.TIMESTAMPLTZ,\n341:        DType.TIMESTAMPTZ,\n342:        DType.TIMESTAMP_MS,\n343:        DType.TIMESTAMP_NS,\n344:        DType.TIMESTAMP_S,\n</output>",
+      "extra": {
+        "raw_output": "26:class DataTypeParam(Expression):\n180:class DataType(Expression):\n349:    def build(\n136:    TIMESTAMP = auto()\n137:    TIMESTAMPNTZ = auto()\n138:    TIMESTAMPLTZ = auto()\n139:    TIMESTAMPTZ = auto()\n140:    TIMESTAMP_S = auto()\n141:    TIMESTAMP_MS = auto()\n142:    TIMESTAMP_NS = auto()\n338:        DType.TIMESTAMP,\n339:        DType.TIMESTAMPNTZ,\n340:        DType.TIMESTAMPLTZ,\n341:        DType.TIMESTAMPTZ,\n342:        DType.TIMESTAMP_MS,\n343:        DType.TIMESTAMP_NS,\n344:        DType.TIMESTAMP_S,\n",
+        "returncode": 0,
+        "timestamp": 1794795258.9749634,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_OKCJ6M85G0sPY46psB5K3XaN",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nTIMESTAMP(3) DType.TIMESTAMP {'this': <DType.TIMESTAMP: 'TIMESTAMP'>, 'expressions': [DataTypeParam(\n  this=Literal(this=3, is_string=False))], 'nested': False}\nTIMESTAMPNTZ(5) DType.TIMESTAMPNTZ {'this': <DType.TIMESTAMPNTZ: 'TIMESTAMPNTZ'>, 'expressions': [DataTypeParam(\n  this=Literal(this=5, is_string=False))], 'nested': False}\nTIMESTAMPLTZ(9) DType.TIMESTAMPLTZ {'this': <DType.TIMESTAMPLTZ: 'TIMESTAMPLTZ'>, 'expressions': [DataTypeParam(\n  this=Literal(this=9, is_string=False))], 'nested': False}\nTIMESTAMP(10) DType.TIMESTAMP {'this': <DType.TIMESTAMP: 'TIMESTAMP'>, 'expressions': [DataTypeParam(\n  this=Literal(this=10, is_string=False))], 'nested': False}\nTIMESTAMP(0) DType.TIMESTAMP {'this': <DType.TIMESTAMP: 'TIMESTAMP'>, 'expressions': [DataTypeParam(\n  this=Literal(this=0, is_string=False))], 'nested': False}\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nTIMESTAMP(3) DType.TIMESTAMP {'this': <DType.TIMESTAMP: 'TIMESTAMP'>, 'expressions': [DataTypeParam(\n  this=Literal(this=3, is_string=False))], 'nested': False}\nTIMESTAMPNTZ(5) DType.TIMESTAMPNTZ {'this': <DType.TIMESTAMPNTZ: 'TIMESTAMPNTZ'>, 'expressions': [DataTypeParam(\n  this=Literal(this=5, is_string=False))], 'nested': False}\nTIMESTAMPLTZ(9) DType.TIMESTAMPLTZ {'this': <DType.TIMESTAMPLTZ: 'TIMESTAMPLTZ'>, 'expressions': [DataTypeParam(\n  this=Literal(this=9, is_string=False))], 'nested': False}\nTIMESTAMP(10) DType.TIMESTAMP {'this': <DType.TIMESTAMP: 'TIMESTAMP'>, 'expressions': [DataTypeParam(\n  this=Literal(this=10, is_string=False))], 'nested': False}\nTIMESTAMP(0) DType.TIMESTAMP {'this': <DType.TIMESTAMP: 'TIMESTAMP'>, 'expressions': [DataTypeParam(\n  this=Literal(this=0, is_string=False))], 'nested': False}\n",
+        "returncode": 0,
+        "timestamp": 1794795258.9766479,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_tHv5AHjXx9No6nDdbhAOPfzC",
+      "role": "tool"
+    },
+    {
+      "content": "**THOUGHT:** The parsed precision is stored as a `DataTypeParam` wrapping a numeric literal, and the generated Trino timestamp literal uses the same datatype path. I\u2019ll copy the datatype before clearing its parameter so generation does not mutate the input AST; precision 6\u20139 remains intact, while a missing or nonnumeric precision is unaffected.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\np = Path('sqlglot/generators/databricks.py')\\ns = p.read_text()\\nneedle = '    TYPE_MAPPING = {\\\\n        **SparkGenerator.TYPE_MAPPING,\\\\n        exp.DType.NULL: \\\"VOID\\\",\\\\n    }\\\\n\\\\n'\\nreplacement = '''    TYPE_MAPPING = {\\n        **SparkGenerator.TYPE_MAPPING,\\n        exp.DType.NULL: \\\"VOID\\\",\\n    }\\n\\n    def datatype_sql(self, expression: exp.DataType) -> str:\\n        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\\n            params = expression.expressions\\n            if params:\\n                precision = params[0]\\n                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\\n                if isinstance(precision, exp.Literal) and precision.is_number:\\n                    precision = precision.to_py()\\n                    if precision < 6 or precision > 9:\\n                        expression = expression.copy()\\n                        expression.set(\\\"expressions\\\", [])\\n\\n        return super().datatype_sql(expression)\\n\\n'''\\nif needle not in s:\\n    raise SystemExit('needle not found')\\np.write_text(s.replace(needle, replacement))\\nPY\\npython - <<'PY'\\nimport sqlglot\\ncases = [\\n    (\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\"),\\n    (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP(6)), CAST(x AS TIMESTAMP(9)), CAST(x AS TIMESTAMP(10))\\\", \\\"snowflake\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP_NTZ(5)), CAST(x AS TIMESTAMP_LTZ(7))\\\", \\\"snowflake\\\"),\\n]\\nfor query, read in cases:\\n    print(sqlglot.transpile(query, read=read, write=\\\"databricks\\\")[0])\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_zC2c8kuTNSKGLcrkfQ1kH3Q4",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa66fbc64087d08e93572bc8fe33e5",
+          "encrypted_content": "gAAAAABq-mcH4e863EuiBF2uuULdLqPspm9qr-_hZw25VncghGRvm0hWiqHzcK4YEiog_3nAGl0EKiZrPhHI9-tlHw8gejzZK1kVqlXgwnG2xeOUCU-80wcAmohDvvvbyejkojS2l18X6s73gFRv7A7UlNjeSx_qErqWhWaLIBA8uQ1APly93c3CRE83tLgY6P4HAYTeReiz7a3Fhv7FPvgVk3p7iSoMuqyUredm5QgVcC5pOYI1ZOi55YQd7w4DXJT-ib3JIPAOQf34memBUNbO3RKKsu2C8r-9Z2aMAPdmbCukZrliFkVx80atX3Egrxxi9I4uOlss_792EK8AtGOk2mEwdIjNFSsT8nZEw-y3kFx4xHgffmZ5Z11J5H4G9uVEq3J_qtYHmCjdHPVgkkIJKlt6azwOcHng9Ez_CfeoMY-gWnirtRhFC2gb28eMCORQgf4ZgrK8tjNR45rmPwQnWcRXEC8lWN12oqbV1-84y2fPTndGMVW3B8lVJOxJTgIdz52ampPoL4cHYDrBtLlQavqcNaM0h_bXAYStl16i8esHFdP1WFYJhRi9CSU1AMwnc5FvLxciuB4PJ2uelkW8j-e3YPNmmDFhZ5i3qgmrT7jySZ1Df-nmROrBznppbnYldPV9OPliabu5iqk9h_w9Qdq7bjngvXGWftrKP0CZxwYiAjXdizYQ2ACVMpye_sTaZWPkVe1S2l042ss5PY1rH8sYCZ2EatFbOqwzB__ZkkBFkE-cDR7zOBzdS0hDj3S55wMmh4_PtolorqSRQCg-JI2UJElhN121NVGIP9JlZEVtI--TjZY_AWRCI4Bn_YCPIxz37Yn04UWQXPag3uc0w0NIb1UOdWr3eomyqP86xhEjA5LLwEN5OCNnKMMx-kSr03AF-LZkmR68YTMWujSB_lDUSNWYow_Q1O5DvCrdSdxG74O4Q8ZFtFEeZpUnf6IMfPSKtT1zJQByRWV7K3eHWdRfEwr8GLu4f45DznHqio9XEqRhPxXthVNpPuW8I8pNEgwQzShVuxrkxUtcjXCsDaT7u40EYx3EkZLiuquplHJPJnmPQPl6fwKR_lt0xDAS-65BSGyIv3_szveqNQE86vv8SY9-byooXMAIga5iyRW_JR73xH7Ljw6IUhrs1d1QCFSPgf5wi9WWtyaXliPKdAIVp3S-0QL7Sx0C-ReOARXYPVK-uJf1FsirQ5Owma9XMXX295bF5JPC8_Z5AJq18VrFV7_F3y78cotn873S6sf9C2boVc_gR7YI3mH5EALD4x90mrE2Yd76x8h-dmTbpyw9m2_ea4H3Q83GxT1Cwn3dA_fh_f3tZQOmAj8SddLJ9PaQpIdw6cQTuuZEriL9MtVFTgitctZZbddtF3apF73w-frjhsrKr5WGO0U8DBLu9QNM2jW1RNun2PG6N3-7OfKItqRRNMFYB0uHig3cxtapy617OGkAFp24WYA0mBNf3C6IGsUKGQmqJNIsqsomgURioZGjC-aQn6ksfgz7z8G2573WY2vdTsanXB3vkb6d5SmNgjHKVu7Im3nQG4SmA3ZSbJ8WwjwX4uBq3Ew38lDI-OJyful_BOhCoI0CDzale_2hYMtsVJARxYj7kcnGUNox58abLCDb2XkEhIqXEOL5Wnck2aSMAXgDpfOqgTAuLuqXRbmWb5u8EtQ6tuTNRP8g3W252CJ842Qi502Jw6V3V5bcxqR7OPt56YtISUQPuAa6-hmUK2cnFojaucRJoTe7vx8Tq6i3uyYcRZGZkR-_5WhSHlkm_GXcnZGbMHr9qdAVhNx3RWSjkb5G4o5m8AxERVZfqVbrQPBb47PT7AwpgSQ06evWayZMoTERC1DChqCTfDiO_6PHqRX1HH3QeBPN03h1txh1iET4jWRQkyuwZvPmBLax69DyygDkBc7eHB51pCud7SFWlNUx9jx5Ki4YbtjDGA7FxH3-L1LVH4bLq_-mGUHgmmDGr6jIiZjndvyZhj9QKaXs-trQS8qL9qoGQq4MDX_qhFknZ5j6OfjM1MKH1vWUfR48bFFGS7NkmghZP0kZGX4bi4WfNd3BBhIFRaFMhIK1QI-phEDwt8BYAEnVHt5XGN2cdubNwddPnnE1jgAmez_7iIMXb9511k0XXFFl2F_AtgnWBjJNJYcQONhAtptYmWw3zJImy44rhLQBRWarXieZursnhv0YMAfVC5WwSHrO60lRE7h5yooiPSLig8JcqTYwBo-SBDi0yRKaEz1q6BwWanaFhdpdUpjnMqFnODqnIJTBbp7yN5XjKE90qgl3TXa_iXitRO4fcIEf-OhGFHi7fWZ-tq_JiTLKyNtLLkQAnTeAcJGGjYIVXWF-3tXBlUUWVR7Sw4vvz37W4fd_8u216qhxng9EI8dVd7jMpkeEdZr_onOlxZSntp7YkDwtbRKYDmtYO0e-9UPoQ-c7EXpPif5kC3IG7xDIrdSDmDo0CJPd6uVsIPVZjXGx1ETfUap2YPIUJhUoyaAHe95CsIk4-PSwYeON7McDhiZhr_KapqDLima1i8fmcGKJjaBIOiyeTEqm4rK8RrVTS7Vw8PKgAcmoW9okMzm7KPLG_osg6LTe-vg08P7-6KR9XKnjik3MGrdFZZ6Pr1-hNzqP_UxGgoerflOi6Eq8pny1zjuA3npQ0d_u7r1gHPyhU-XhjdR8HRFA9f6eT8ft1ZplciB5iXx5tOrhKQiIUu2QFXs13XJwsZTBeVC25n7aIFME9LXvmcWn9l8ceJsyvJn-lw3bDnw8GrZQVcqQ3YPsKNmmbuv0v98gw9UGtyGaLbbGRehg-E1U6mAeZqJp2hih3EtgjnIf1i3PSyT3C13Q3L6rR9AosXI1hQgxN3jwPx7cNY6vwzqYvrNVyYqxluDv6vYE7RwgFYInoiPX2nMrIJKG68DbEX-PrCXDyfz4zqAc428lM1A0h1JIsWqRQ2TLPKVXwS55ooFYMu5aPuyF-akzBrjp0tyHoiY0i3BgxD7wrDWQcijbtDY4CCC9VennuJeesR7O5DxJzBdgIY7dkN62lsnp_SdJlHwSWpnfXX1sPvboVSEDGoU4jfOwlo8NMJzTjyGD4L26WFQ4GOJk1lBBgz8E88f1MwXCwE1Eg4oozyRAba_nJJs2Btvk-54QVREcSM8L6Z-vJtfu5-EqikvhResaLcPRifbhiBbff9I7rIQVnBbioc46jSRxAqySauKMFo49VDSvwKNf29KCxdcpRp1B8CafmVJ3sg2apBhWFOnmUeOlv0uxXYuXkIaAzNgH4iDPnywfAHVk-Yy-mTWpndLiZA1tlfv97T4_jVHgj5m9iHKdIsMbsWGbDc1LTphDtgc_PTEzqlqc7TZyhe3Mqb8g3zeIT74j4FSRa7rHavuVGy3I9yLeoy1Z_V3Kclp9aSRNYb6lyEj7_aJaHIrXHPQnXzMvwLAiQN98QXgTdNRA7pKMNKNH4AlivNklhvLijHXGgJNDoG95aZMW_Ur40eoFc6_Wst_NRCscmZ1mh41t3zBQ_mk6Ojso4TkYgq0v7AsxkdfDsLGwpVCP3MDWIR3y9ACMxSxZ6RpcboNXqzgCMPN4i4_i09iNSqftSrL06U-9IW_zBD1RMf8RLCaaMhZEnYLP3WWzDhS4goFiVjp_QR9G5OcHZm0rtFt7zaFqqUYi-TU4gMToeu6WvBMt_gUHYkZvrzi7w5jhed98ZzZWZ0w-eUgaZCmE8VEDJYtubBD3pzS-C1Pc0XroeBZI_LZexUjeU_15IgqPd7EDBSlIpotNBLvuUILQc4_GBFfb2L2W09LbhtsgMzsiBxagnSpWPQAvrDx_J2FWOS_yN4AwP3YI8O4jxUqtd-1GoY3o8kEnZf31JbwxxrpjqY253l3Rcs18qYn060O7xwpOx5fQ75K3BU8tP6e8Z-R081HEP8EeGk1TF_h_71_zwIBvy9tATNNjLRqpZxnxpZdBtbRORoW9VidsDOVNKV6RzeQK1HComT_X6TBfm1k8RphohO-EkZgVN6VI_F_mGbh5sJgQ6ThMvWC2UKiFuIvL1jleuq0RoryzotNUaYml0Ia23Gnf-3USjKTW89Z3LYeUYuzS6kGiNAtkyKLPxld7im23THzbAcuRIzywDEspfzNJypzKJXCFvnvxbB3pMgO2kemwLhlGtQ-qMO-2w_TkdSTKnZIzBtx6QAvNxFLi9ryAFd14Int1xxNm17MK0HUP7FARy81I46D7Z-CK7O1S1t21masB8dUvyUpng2wvSLq5bDeTnlnWY0ih87ceg7S9KCo8Vc7lkEiCipKNoIjjbGEuX9o8QkqNC22hrgQYQ7-VFOF9N7kY1K4IR-SxoYlZp_CXDfweTe3O1PoadEL0l0D7yn6_nmbU1PpYwtjmkJg5pr52ox_Yaf3EmeKrjEjONrB_Y6vg6esrpxTuC7WljApEoBmob68YHLgHkthJnyIfmkuBF5TzkoP6ir-q6XzpeY6xG-WqQKl27oOuL1A4KfdLdAatfnsRuCQUFEVu63VXmRuAZR8axCHDb76PMtLdDs5EtcSr_5mNyRDwDcHx7kfFPfQ-nzedJwAot_e-xSt-_qaBf1oKJS0M4Qq9czEu3nL5sai8QNDxqNctQuOIXisULmNA_peouQ15k6a2YgxdK_cOOmM5mx5gCvOTjsWIuxbpif8kIeYW7cx2gzIfnXgMPROp54wjqthJ3ISfg_-MVd5C3tGZbSmnu8tqRv5WKwanXR1vBZFIwbp9H8QSgknz5qgKjIOCK1w_S7s6oopPhH7Sy-FfbikJDl50iAfzHlKq2x5v4mYsngIsR9k7OPeSwWqvnkC-ZK1n7cve92tQdUjBJ-9lei7SuBoS73LKcZ4ZS4i8JJ3FyZsdT0GWFW3uHrUT_LXNedVS9ADw23--I_B8YDlOI_x820e_3xq8OgOcaGNp7AkhK4EQcPcR6Y2R5grOa7uxhbxqqLkptNxT_WP8RrhAw8AkSgM792-9do2j6rERLzFut66nUANqGhVjL_4NPMyuIWyUuz6CovwvpzRSqbwZh9ICH2k58FjSWxi1ZbmB5M27O0F42LCMDKKizDNLVU127SlhnOxusJo2lPgOcmQ71ngOltoly_9AFFYHQN7J2-G-lsgnhKEGkCY_x3HlltVg7OTsp7w3BrH0DbRczrjREPyM4kmjp1eWRpO0ew7mY0la-k3n23O3ogoRyNW6PvStu61_PRKsTRY2MH7NOPTLqQvJVZy7I2rf_2LSwTMBAtkmmaAKc_PZzL4vglUCqxhCFcOEkUSObd8N0jrCq-1rxIIQJBDnhEmHWRY_wFWiyHdcx5PdEE70IsMgoYLUMndJtNPWYdJwhV6ccFVOcsYUIZTTk0nZlhlYaLoNsLycu0__RhGnYwrFE_Qk9hN_wiHBxAFNGYQYB5CiPtWa1aUIrZnVVS1-3_cAvIcCgDdCtNGRXc7k47JhT9qJRXnaYXq5IeBfOUJyOJkyOzQ5hhlf6DY5xPXtLhEcj6BQwZvFpM72S5vtDKL_jDaq3McRVxb3u4pp5EoQcq9Yi1110HjQoHDX8ghCRzDrQHnuTCXQB4f770o352-k30YpHRNNkWo2qfgmBoDoN7U62_anulfAXcgVaUOizHLrzW9r17zMbp6Fd1ERDZ0NELr7Xp5YD-zsHIs6-RN5MGZGX2Qy-_TtO_Hmj1xKrgpLUTTuPv9jNUfOfr2wKlAqtEBGY6xnLnI_uFS-3jfLyjdQPFscKitdc_DSqxL0lA2GrhWG5wYPTMNc47wMn1dcc9nzmt8tUCltmkN8H1khaO2A5MGwR0bcVYvyIYzuKIdnaEQTZ9BUKxHD10bKOyiOq2jsXCSProzgESEUOe1i_CAkkXJzxDSKgYcjJt9VfXA8n25rqTyl8jDdbZ0K0TSVn97OIzLg3CecM94MT5KxPYk8zYfJ9lK-jYNbcxRpijsybV2PS4hCwgqSwmqcSXP5vNE5RJQM2Ila_BOdwpoM1vmlAUV3k2Z4eM9o-ng1TeplA6RKV3n3E1hAAObxFuoP3qdZKtaZRGygxirpeMPVdM_GIBfkyJmyFT5aOqagvAR9TU8fUp2IRVUjbt5GSSySuT_IBEAUdO5mCnwGr7pMvwxwGQphFzhJkzyzxV1Mc18W0qckOTP0dHsZJFC0xCatsSse-nBKmOMw_VIUsZUGpzgy7D706gXQAaR7NJDz8F1Dp8iofekoQr36wPSjtmq7fYSfGeDmaQJNYoLp3bwcBpHF7qLOvmFGUC_J5a_2d1rmCK8CBWXgZgXOI7mx4LwcT5IhMRA5cLoFRSkOwjMEWS6XAksCjPwZBz3fXWbl6l1Wj12oa4UNLMtnteM-z53H2FzVlm3gE6oFlJN8yS7Xu4QbPquy-nXqnX8nSj0cFlflzz2bAv11m3hNB-1UOEpjAXfhoKve8jfUPEhnXl7HOUjDUdzYGSkMOHF6VCtwKwnx61LbgANAcYj10AesOuy4985q-FTaYzjEZk7r1BZayhe-USlHhvlnUiD3Txu7TTmGWxfX8vThhmd0G4RsD79bLqykAOSqofKTOwJg960x8Hm4EAFAn_UYqpRzYwtRbY1iMd_dqT0ro0ifloPRZm5liIrdenciXRi3VJK7MlT8sobv599GuYGTRGS7ZZzKS2YQ3gklLNncQrqm22yJr5H1bLbg3sqdvg8iGisHpcvcqbfrmLDV_cqQEJ6v4yfPDs5NCooA_UX8fYbUDjAf6HFk6vrsyj-xO9BfxxpMP9nsDjGOTZX3k6BE5ReUqOKylFM1Hb7dQBKEEQvKF7uzXyvZbWShqnq95tPGf1E3afR335wTeOlJBes7ttY_V2jGYpUNY4ri2fgme-8T20hmtP4sXUBDQ5IINVI36TPcC1EQI2EEqK4zSBUk-ynSiWuZrlV0DvvPTwO_eG687rJV-LpusFQXWgNs2FK4ChR5l62D6RA6Th-oPinTIB4wMf_i9YAvRt8Px45FFRnd7t1N11LbyI-3in8Bmg6ddp3S-ock5Swbq0W0khgkLL1H537wmVGMwM9j5ZfQ5nRJUPykL0hsWIF_mIZF--SgFA5Pz4j5RIHikl64FNwpmz0ehA2-2cZbBO25zm5k6sD_JzLEbyiECrCrH8eRBYvMDixao3gbFqyt74xwK70xGe5Af3UIR_0bSFx6k4zVzfOb245y17Igefv5Jx2WYuUixX_zUZ3lTA6ovIZ9klrKNpfkblmcgPOsunZrQ8xeM4MtOfZMv2gq0Aw6_OHMPSDqJwhaHy0WzLFTUOYu6twajflBqeTVIrBreogpVu8fKoiBh1MGKw_krHR5a0dlOBS-y1TybbRAGyIknpyL7m-3JYBdDj8IY1TyH-cX9kA-x8d7rYT9D_qk2boQxJ0eaonWks6IZWnsz-nVRdhtQaX9bEhRjZv7tmKA_qkpHXHaYnTuD4jeAzFmTiJm96colkhHHKy3elfWpTwmkEi9vWki1-p45TllVP6FoQiJW0S3MPZ3uOznhJyoxGALJTvmdrzqTsEdGMhok7d0gCnHU6vlkd22DFSPVAqtYfzkdq7Gy7JZv87FCajAeO4RbQf9PqeYEQAwG61FXdBAcTkZH9r9GQc6M3eBL_fVNZ2U2cg3LMJyznEtY1j2wdlLX7qMVJoCXbXkFoY8UUhCupP6r6UfeXHdOeg6twOa31IJzgDOLC0WrRaJLLVmSAb4MsHBNZzYF-7btV4B-V4qCF--mGshbelH-NZBBnqaJnWguDJRtluJncoBIdnz36Tv73FT5eZ43RGKy5gbQT90ap1SC1qlWpQ3oklACtjZOQ85YQrPdu3VV-QwX8dAz_Xq6wAfu2xsbRXRGkl2TBpF80MdMQlPlxuBsU5Hm982i5P7GHHuoci9Xxoa0_6Lhk5t2PKEI9dYiBRwpxY15Nl6bYdCw2GiLnVs4cj8uNKi0-NdCQvPMtAuPbPpkZbevvRR_TlWe-k43iFyBbToKkteYTwrpFOvX6SQufddGJe3n2S7qPhh9eimikfk_JV_5qNEZmpr6iyT-poeYWTnXe5dhvioacBoj6J6-kezlR4YYxg6F0FjyvOvU80pxmecjKbKcgSVGmzmADCIl8hstm18QnRgXA1VNybMWLXaZwDCwST2TPStWWfWFvhScQkpx9faxWjf78pxTzZirRLaWohgx62_jRfxj62hrltFuLJnMSjNAG6r9dXcdCa5daYj",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                346
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "aa8b0aaea8c3af682f8fb153376ef511960a913f19f1621c409088eb9f0ef729"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nfrom pathlib import Path\np = Path('sqlglot/generators/databricks.py')\ns = p.read_text()\nneedle = '    TYPE_MAPPING = {\\n        **SparkGenerator.TYPE_MAPPING,\\n        exp.DType.NULL: \"VOID\",\\n    }\\n\\n'\nreplacement = '''    TYPE_MAPPING = {\n        **SparkGenerator.TYPE_MAPPING,\n        exp.DType.NULL: \"VOID\",\n    }\n\n    def datatype_sql(self, expression: exp.DataType) -> str:\n        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\n            params = expression.expressions\n            if params:\n                precision = params[0]\n                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\n                if isinstance(precision, exp.Literal) and precision.is_number:\n                    precision = precision.to_py()\n                    if precision < 6 or precision > 9:\n                        expression = expression.copy()\n                        expression.set(\"expressions\", [])\n\n        return super().datatype_sql(expression)\n\n'''\nif needle not in s:\n    raise SystemExit('needle not found')\np.write_text(s.replace(needle, replacement))\nPY\npython - <<'PY'\nimport sqlglot\ncases = [\n    (\"SELECT CAST(x AS TIMESTAMP(3))\", \"snowflake\"),\n    (\"SELECT TIMESTAMP '2024-01-01 00:00:00'\", \"trino\"),\n    (\"SELECT CAST(x AS TIMESTAMP(6)), CAST(x AS TIMESTAMP(9)), CAST(x AS TIMESTAMP(10))\", \"snowflake\"),\n    (\"SELECT CAST(x AS TIMESTAMP_NTZ(5)), CAST(x AS TIMESTAMP_LTZ(7))\", \"snowflake\"),\n]\nfor query, read in cases:\n    print(sqlglot.transpile(query, read=read, write=\"databricks\")[0])\nPY",
+            "tool_call_id": "call_zC2c8kuTNSKGLcrkfQ1kH3Q4"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa66fb167c87d09031c6d2a449cf1f",
+          "created": 1794795258,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** The parsed precision is stored as a `DataTypeParam` wrapping a numeric literal, and the generated Trino timestamp literal uses the same datatype path. I\u2019ll copy the datatype before clearing its parameter so generation does not mutate the input AST; precision 6\u20139 remains intact, while a missing or nonnumeric precision is unaffected.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\np = Path('sqlglot/generators/databricks.py')\\ns = p.read_text()\\nneedle = '    TYPE_MAPPING = {\\\\n        **SparkGenerator.TYPE_MAPPING,\\\\n        exp.DType.NULL: \\\"VOID\\\",\\\\n    }\\\\n\\\\n'\\nreplacement = '''    TYPE_MAPPING = {\\n        **SparkGenerator.TYPE_MAPPING,\\n        exp.DType.NULL: \\\"VOID\\\",\\n    }\\n\\n    def datatype_sql(self, expression: exp.DataType) -> str:\\n        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\\n            params = expression.expressions\\n            if params:\\n                precision = params[0]\\n                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\\n                if isinstance(precision, exp.Literal) and precision.is_number:\\n                    precision = precision.to_py()\\n                    if precision < 6 or precision > 9:\\n                        expression = expression.copy()\\n                        expression.set(\\\"expressions\\\", [])\\n\\n        return super().datatype_sql(expression)\\n\\n'''\\nif needle not in s:\\n    raise SystemExit('needle not found')\\np.write_text(s.replace(needle, replacement))\\nPY\\npython - <<'PY'\\nimport sqlglot\\ncases = [\\n    (\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\"),\\n    (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP(6)), CAST(x AS TIMESTAMP(9)), CAST(x AS TIMESTAMP(10))\\\", \\\"snowflake\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP_NTZ(5)), CAST(x AS TIMESTAMP_LTZ(7))\\\", \\\"snowflake\\\"),\\n]\\nfor query, read in cases:\\n    print(sqlglot.transpile(query, read=read, write=\\\"databricks\\\")[0])\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_zC2c8kuTNSKGLcrkfQ1kH3Q4",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa66fbc64087d08e93572bc8fe33e5",
+                    "encrypted_content": "gAAAAABq-mcH4e863EuiBF2uuULdLqPspm9qr-_hZw25VncghGRvm0hWiqHzcK4YEiog_3nAGl0EKiZrPhHI9-tlHw8gejzZK1kVqlXgwnG2xeOUCU-80wcAmohDvvvbyejkojS2l18X6s73gFRv7A7UlNjeSx_qErqWhWaLIBA8uQ1APly93c3CRE83tLgY6P4HAYTeReiz7a3Fhv7FPvgVk3p7iSoMuqyUredm5QgVcC5pOYI1ZOi55YQd7w4DXJT-ib3JIPAOQf34memBUNbO3RKKsu2C8r-9Z2aMAPdmbCukZrliFkVx80atX3Egrxxi9I4uOlss_792EK8AtGOk2mEwdIjNFSsT8nZEw-y3kFx4xHgffmZ5Z11J5H4G9uVEq3J_qtYHmCjdHPVgkkIJKlt6azwOcHng9Ez_CfeoMY-gWnirtRhFC2gb28eMCORQgf4ZgrK8tjNR45rmPwQnWcRXEC8lWN12oqbV1-84y2fPTndGMVW3B8lVJOxJTgIdz52ampPoL4cHYDrBtLlQavqcNaM0h_bXAYStl16i8esHFdP1WFYJhRi9CSU1AMwnc5FvLxciuB4PJ2uelkW8j-e3YPNmmDFhZ5i3qgmrT7jySZ1Df-nmROrBznppbnYldPV9OPliabu5iqk9h_w9Qdq7bjngvXGWftrKP0CZxwYiAjXdizYQ2ACVMpye_sTaZWPkVe1S2l042ss5PY1rH8sYCZ2EatFbOqwzB__ZkkBFkE-cDR7zOBzdS0hDj3S55wMmh4_PtolorqSRQCg-JI2UJElhN121NVGIP9JlZEVtI--TjZY_AWRCI4Bn_YCPIxz37Yn04UWQXPag3uc0w0NIb1UOdWr3eomyqP86xhEjA5LLwEN5OCNnKMMx-kSr03AF-LZkmR68YTMWujSB_lDUSNWYow_Q1O5DvCrdSdxG74O4Q8ZFtFEeZpUnf6IMfPSKtT1zJQByRWV7K3eHWdRfEwr8GLu4f45DznHqio9XEqRhPxXthVNpPuW8I8pNEgwQzShVuxrkxUtcjXCsDaT7u40EYx3EkZLiuquplHJPJnmPQPl6fwKR_lt0xDAS-65BSGyIv3_szveqNQE86vv8SY9-byooXMAIga5iyRW_JR73xH7Ljw6IUhrs1d1QCFSPgf5wi9WWtyaXliPKdAIVp3S-0QL7Sx0C-ReOARXYPVK-uJf1FsirQ5Owma9XMXX295bF5JPC8_Z5AJq18VrFV7_F3y78cotn873S6sf9C2boVc_gR7YI3mH5EALD4x90mrE2Yd76x8h-dmTbpyw9m2_ea4H3Q83GxT1Cwn3dA_fh_f3tZQOmAj8SddLJ9PaQpIdw6cQTuuZEriL9MtVFTgitctZZbddtF3apF73w-frjhsrKr5WGO0U8DBLu9QNM2jW1RNun2PG6N3-7OfKItqRRNMFYB0uHig3cxtapy617OGkAFp24WYA0mBNf3C6IGsUKGQmqJNIsqsomgURioZGjC-aQn6ksfgz7z8G2573WY2vdTsanXB3vkb6d5SmNgjHKVu7Im3nQG4SmA3ZSbJ8WwjwX4uBq3Ew38lDI-OJyful_BOhCoI0CDzale_2hYMtsVJARxYj7kcnGUNox58abLCDb2XkEhIqXEOL5Wnck2aSMAXgDpfOqgTAuLuqXRbmWb5u8EtQ6tuTNRP8g3W252CJ842Qi502Jw6V3V5bcxqR7OPt56YtISUQPuAa6-hmUK2cnFojaucRJoTe7vx8Tq6i3uyYcRZGZkR-_5WhSHlkm_GXcnZGbMHr9qdAVhNx3RWSjkb5G4o5m8AxERVZfqVbrQPBb47PT7AwpgSQ06evWayZMoTERC1DChqCTfDiO_6PHqRX1HH3QeBPN03h1txh1iET4jWRQkyuwZvPmBLax69DyygDkBc7eHB51pCud7SFWlNUx9jx5Ki4YbtjDGA7FxH3-L1LVH4bLq_-mGUHgmmDGr6jIiZjndvyZhj9QKaXs-trQS8qL9qoGQq4MDX_qhFknZ5j6OfjM1MKH1vWUfR48bFFGS7NkmghZP0kZGX4bi4WfNd3BBhIFRaFMhIK1QI-phEDwt8BYAEnVHt5XGN2cdubNwddPnnE1jgAmez_7iIMXb9511k0XXFFl2F_AtgnWBjJNJYcQONhAtptYmWw3zJImy44rhLQBRWarXieZursnhv0YMAfVC5WwSHrO60lRE7h5yooiPSLig8JcqTYwBo-SBDi0yRKaEz1q6BwWanaFhdpdUpjnMqFnODqnIJTBbp7yN5XjKE90qgl3TXa_iXitRO4fcIEf-OhGFHi7fWZ-tq_JiTLKyNtLLkQAnTeAcJGGjYIVXWF-3tXBlUUWVR7Sw4vvz37W4fd_8u216qhxng9EI8dVd7jMpkeEdZr_onOlxZSntp7YkDwtbRKYDmtYO0e-9UPoQ-c7EXpPif5kC3IG7xDIrdSDmDo0CJPd6uVsIPVZjXGx1ETfUap2YPIUJhUoyaAHe95CsIk4-PSwYeON7McDhiZhr_KapqDLima1i8fmcGKJjaBIOiyeTEqm4rK8RrVTS7Vw8PKgAcmoW9okMzm7KPLG_osg6LTe-vg08P7-6KR9XKnjik3MGrdFZZ6Pr1-hNzqP_UxGgoerflOi6Eq8pny1zjuA3npQ0d_u7r1gHPyhU-XhjdR8HRFA9f6eT8ft1ZplciB5iXx5tOrhKQiIUu2QFXs13XJwsZTBeVC25n7aIFME9LXvmcWn9l8ceJsyvJn-lw3bDnw8GrZQVcqQ3YPsKNmmbuv0v98gw9UGtyGaLbbGRehg-E1U6mAeZqJp2hih3EtgjnIf1i3PSyT3C13Q3L6rR9AosXI1hQgxN3jwPx7cNY6vwzqYvrNVyYqxluDv6vYE7RwgFYInoiPX2nMrIJKG68DbEX-PrCXDyfz4zqAc428lM1A0h1JIsWqRQ2TLPKVXwS55ooFYMu5aPuyF-akzBrjp0tyHoiY0i3BgxD7wrDWQcijbtDY4CCC9VennuJeesR7O5DxJzBdgIY7dkN62lsnp_SdJlHwSWpnfXX1sPvboVSEDGoU4jfOwlo8NMJzTjyGD4L26WFQ4GOJk1lBBgz8E88f1MwXCwE1Eg4oozyRAba_nJJs2Btvk-54QVREcSM8L6Z-vJtfu5-EqikvhResaLcPRifbhiBbff9I7rIQVnBbioc46jSRxAqySauKMFo49VDSvwKNf29KCxdcpRp1B8CafmVJ3sg2apBhWFOnmUeOlv0uxXYuXkIaAzNgH4iDPnywfAHVk-Yy-mTWpndLiZA1tlfv97T4_jVHgj5m9iHKdIsMbsWGbDc1LTphDtgc_PTEzqlqc7TZyhe3Mqb8g3zeIT74j4FSRa7rHavuVGy3I9yLeoy1Z_V3Kclp9aSRNYb6lyEj7_aJaHIrXHPQnXzMvwLAiQN98QXgTdNRA7pKMNKNH4AlivNklhvLijHXGgJNDoG95aZMW_Ur40eoFc6_Wst_NRCscmZ1mh41t3zBQ_mk6Ojso4TkYgq0v7AsxkdfDsLGwpVCP3MDWIR3y9ACMxSxZ6RpcboNXqzgCMPN4i4_i09iNSqftSrL06U-9IW_zBD1RMf8RLCaaMhZEnYLP3WWzDhS4goFiVjp_QR9G5OcHZm0rtFt7zaFqqUYi-TU4gMToeu6WvBMt_gUHYkZvrzi7w5jhed98ZzZWZ0w-eUgaZCmE8VEDJYtubBD3pzS-C1Pc0XroeBZI_LZexUjeU_15IgqPd7EDBSlIpotNBLvuUILQc4_GBFfb2L2W09LbhtsgMzsiBxagnSpWPQAvrDx_J2FWOS_yN4AwP3YI8O4jxUqtd-1GoY3o8kEnZf31JbwxxrpjqY253l3Rcs18qYn060O7xwpOx5fQ75K3BU8tP6e8Z-R081HEP8EeGk1TF_h_71_zwIBvy9tATNNjLRqpZxnxpZdBtbRORoW9VidsDOVNKV6RzeQK1HComT_X6TBfm1k8RphohO-EkZgVN6VI_F_mGbh5sJgQ6ThMvWC2UKiFuIvL1jleuq0RoryzotNUaYml0Ia23Gnf-3USjKTW89Z3LYeUYuzS6kGiNAtkyKLPxld7im23THzbAcuRIzywDEspfzNJypzKJXCFvnvxbB3pMgO2kemwLhlGtQ-qMO-2w_TkdSTKnZIzBtx6QAvNxFLi9ryAFd14Int1xxNm17MK0HUP7FARy81I46D7Z-CK7O1S1t21masB8dUvyUpng2wvSLq5bDeTnlnWY0ih87ceg7S9KCo8Vc7lkEiCipKNoIjjbGEuX9o8QkqNC22hrgQYQ7-VFOF9N7kY1K4IR-SxoYlZp_CXDfweTe3O1PoadEL0l0D7yn6_nmbU1PpYwtjmkJg5pr52ox_Yaf3EmeKrjEjONrB_Y6vg6esrpxTuC7WljApEoBmob68YHLgHkthJnyIfmkuBF5TzkoP6ir-q6XzpeY6xG-WqQKl27oOuL1A4KfdLdAatfnsRuCQUFEVu63VXmRuAZR8axCHDb76PMtLdDs5EtcSr_5mNyRDwDcHx7kfFPfQ-nzedJwAot_e-xSt-_qaBf1oKJS0M4Qq9czEu3nL5sai8QNDxqNctQuOIXisULmNA_peouQ15k6a2YgxdK_cOOmM5mx5gCvOTjsWIuxbpif8kIeYW7cx2gzIfnXgMPROp54wjqthJ3ISfg_-MVd5C3tGZbSmnu8tqRv5WKwanXR1vBZFIwbp9H8QSgknz5qgKjIOCK1w_S7s6oopPhH7Sy-FfbikJDl50iAfzHlKq2x5v4mYsngIsR9k7OPeSwWqvnkC-ZK1n7cve92tQdUjBJ-9lei7SuBoS73LKcZ4ZS4i8JJ3FyZsdT0GWFW3uHrUT_LXNedVS9ADw23--I_B8YDlOI_x820e_3xq8OgOcaGNp7AkhK4EQcPcR6Y2R5grOa7uxhbxqqLkptNxT_WP8RrhAw8AkSgM792-9do2j6rERLzFut66nUANqGhVjL_4NPMyuIWyUuz6CovwvpzRSqbwZh9ICH2k58FjSWxi1ZbmB5M27O0F42LCMDKKizDNLVU127SlhnOxusJo2lPgOcmQ71ngOltoly_9AFFYHQN7J2-G-lsgnhKEGkCY_x3HlltVg7OTsp7w3BrH0DbRczrjREPyM4kmjp1eWRpO0ew7mY0la-k3n23O3ogoRyNW6PvStu61_PRKsTRY2MH7NOPTLqQvJVZy7I2rf_2LSwTMBAtkmmaAKc_PZzL4vglUCqxhCFcOEkUSObd8N0jrCq-1rxIIQJBDnhEmHWRY_wFWiyHdcx5PdEE70IsMgoYLUMndJtNPWYdJwhV6ccFVOcsYUIZTTk0nZlhlYaLoNsLycu0__RhGnYwrFE_Qk9hN_wiHBxAFNGYQYB5CiPtWa1aUIrZnVVS1-3_cAvIcCgDdCtNGRXc7k47JhT9qJRXnaYXq5IeBfOUJyOJkyOzQ5hhlf6DY5xPXtLhEcj6BQwZvFpM72S5vtDKL_jDaq3McRVxb3u4pp5EoQcq9Yi1110HjQoHDX8ghCRzDrQHnuTCXQB4f770o352-k30YpHRNNkWo2qfgmBoDoN7U62_anulfAXcgVaUOizHLrzW9r17zMbp6Fd1ERDZ0NELr7Xp5YD-zsHIs6-RN5MGZGX2Qy-_TtO_Hmj1xKrgpLUTTuPv9jNUfOfr2wKlAqtEBGY6xnLnI_uFS-3jfLyjdQPFscKitdc_DSqxL0lA2GrhWG5wYPTMNc47wMn1dcc9nzmt8tUCltmkN8H1khaO2A5MGwR0bcVYvyIYzuKIdnaEQTZ9BUKxHD10bKOyiOq2jsXCSProzgESEUOe1i_CAkkXJzxDSKgYcjJt9VfXA8n25rqTyl8jDdbZ0K0TSVn97OIzLg3CecM94MT5KxPYk8zYfJ9lK-jYNbcxRpijsybV2PS4hCwgqSwmqcSXP5vNE5RJQM2Ila_BOdwpoM1vmlAUV3k2Z4eM9o-ng1TeplA6RKV3n3E1hAAObxFuoP3qdZKtaZRGygxirpeMPVdM_GIBfkyJmyFT5aOqagvAR9TU8fUp2IRVUjbt5GSSySuT_IBEAUdO5mCnwGr7pMvwxwGQphFzhJkzyzxV1Mc18W0qckOTP0dHsZJFC0xCatsSse-nBKmOMw_VIUsZUGpzgy7D706gXQAaR7NJDz8F1Dp8iofekoQr36wPSjtmq7fYSfGeDmaQJNYoLp3bwcBpHF7qLOvmFGUC_J5a_2d1rmCK8CBWXgZgXOI7mx4LwcT5IhMRA5cLoFRSkOwjMEWS6XAksCjPwZBz3fXWbl6l1Wj12oa4UNLMtnteM-z53H2FzVlm3gE6oFlJN8yS7Xu4QbPquy-nXqnX8nSj0cFlflzz2bAv11m3hNB-1UOEpjAXfhoKve8jfUPEhnXl7HOUjDUdzYGSkMOHF6VCtwKwnx61LbgANAcYj10AesOuy4985q-FTaYzjEZk7r1BZayhe-USlHhvlnUiD3Txu7TTmGWxfX8vThhmd0G4RsD79bLqykAOSqofKTOwJg960x8Hm4EAFAn_UYqpRzYwtRbY1iMd_dqT0ro0ifloPRZm5liIrdenciXRi3VJK7MlT8sobv599GuYGTRGS7ZZzKS2YQ3gklLNncQrqm22yJr5H1bLbg3sqdvg8iGisHpcvcqbfrmLDV_cqQEJ6v4yfPDs5NCooA_UX8fYbUDjAf6HFk6vrsyj-xO9BfxxpMP9nsDjGOTZX3k6BE5ReUqOKylFM1Hb7dQBKEEQvKF7uzXyvZbWShqnq95tPGf1E3afR335wTeOlJBes7ttY_V2jGYpUNY4ri2fgme-8T20hmtP4sXUBDQ5IINVI36TPcC1EQI2EEqK4zSBUk-ynSiWuZrlV0DvvPTwO_eG687rJV-LpusFQXWgNs2FK4ChR5l62D6RA6Th-oPinTIB4wMf_i9YAvRt8Px45FFRnd7t1N11LbyI-3in8Bmg6ddp3S-ock5Swbq0W0khgkLL1H537wmVGMwM9j5ZfQ5nRJUPykL0hsWIF_mIZF--SgFA5Pz4j5RIHikl64FNwpmz0ehA2-2cZbBO25zm5k6sD_JzLEbyiECrCrH8eRBYvMDixao3gbFqyt74xwK70xGe5Af3UIR_0bSFx6k4zVzfOb245y17Igefv5Jx2WYuUixX_zUZ3lTA6ovIZ9klrKNpfkblmcgPOsunZrQ8xeM4MtOfZMv2gq0Aw6_OHMPSDqJwhaHy0WzLFTUOYu6twajflBqeTVIrBreogpVu8fKoiBh1MGKw_krHR5a0dlOBS-y1TybbRAGyIknpyL7m-3JYBdDj8IY1TyH-cX9kA-x8d7rYT9D_qk2boQxJ0eaonWks6IZWnsz-nVRdhtQaX9bEhRjZv7tmKA_qkpHXHaYnTuD4jeAzFmTiJm96colkhHHKy3elfWpTwmkEi9vWki1-p45TllVP6FoQiJW0S3MPZ3uOznhJyoxGALJTvmdrzqTsEdGMhok7d0gCnHU6vlkd22DFSPVAqtYfzkdq7Gy7JZv87FCajAeO4RbQf9PqeYEQAwG61FXdBAcTkZH9r9GQc6M3eBL_fVNZ2U2cg3LMJyznEtY1j2wdlLX7qMVJoCXbXkFoY8UUhCupP6r6UfeXHdOeg6twOa31IJzgDOLC0WrRaJLLVmSAb4MsHBNZzYF-7btV4B-V4qCF--mGshbelH-NZBBnqaJnWguDJRtluJncoBIdnz36Tv73FT5eZ43RGKy5gbQT90ap1SC1qlWpQ3oklACtjZOQ85YQrPdu3VV-QwX8dAz_Xq6wAfu2xsbRXRGkl2TBpF80MdMQlPlxuBsU5Hm982i5P7GHHuoci9Xxoa0_6Lhk5t2PKEI9dYiBRwpxY15Nl6bYdCw2GiLnVs4cj8uNKi0-NdCQvPMtAuPbPpkZbevvRR_TlWe-k43iFyBbToKkteYTwrpFOvX6SQufddGJe3n2S7qPhh9eimikfk_JV_5qNEZmpr6iyT-poeYWTnXe5dhvioacBoj6J6-kezlR4YYxg6F0FjyvOvU80pxmecjKbKcgSVGmzmADCIl8hstm18QnRgXA1VNybMWLXaZwDCwST2TPStWWfWFvhScQkpx9faxWjf78pxTzZirRLaWohgx62_jRfxj62hrltFuLJnMSjNAG6r9dXcdCa5daYj",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          346
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "aa8b0aaea8c3af682f8fb153376ef511960a913f19f1621c409088eb9f0ef729"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 1059,
+            "prompt_tokens": 8174,
+            "total_tokens": 9233,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 502,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1924,
+              "cached_tokens": 6247,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1924,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 1924,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00083277,
+        "timestamp": 1794795271.1986957
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(x AS TIMESTAMP)\nSELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP(6)), CAST(x AS TIMESTAMP(9)), CAST(x AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP_NTZ), CAST(x AS TIMESTAMP_LTZ(7))\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(x AS TIMESTAMP)\nSELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP(6)), CAST(x AS TIMESTAMP(9)), CAST(x AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP_NTZ), CAST(x AS TIMESTAMP_LTZ(7))\n",
+        "returncode": 0,
+        "timestamp": 1794795272.0129867,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_zC2c8kuTNSKGLcrkfQ1kH3Q4",
+      "role": "tool"
+    },
+    {
+      "content": "**THOUGHT:** The reported examples now produce the expected SQL, and boundary checks show 6 and 9 retained while 3, 5, and 10 are removed for mapped timestamp types. Next I\u2019ll run the Databricks dialect tests and check formatting plus the final diff.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && ls tests/dialects/*databricks* && python -m pytest tests/dialects/test_databricks.py -q\",\"timeout\":180}",
+            "name": "bash"
+          },
+          "id": "call_GPLM4lvsOxkueC9JELEZGADT",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && git diff --check && git diff -- sqlglot/generators/databricks.py\"}",
+            "name": "bash"
+          },
+          "id": "call_sKqx0kytkE9eNRk5u8ItDfKs",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa6708d68c87d09ac666a5e6c8a80d",
+          "encrypted_content": "gAAAAABq-mcKOeL7-mqPr6ipfazQbWckQQkmTtAmaNSvKhAVqlFnmoThOr-xCmzkZCkAOl_xfUxO_L8sN-LrIbKpkVhk6f3eVOjhjwnfSvR5ntSha351UWy_UWngqzz2AI6LeAMSkpJ_m45ulw-S1ufwC5fOWmaN7CGWG-N8YFDcuy7amoPt1KCbbdmDcz3nkZ4dbupeAEFIDBSH-mv7DrVRuS6zKLunERSoLKCpO7q37cvBofr8YOD6_LtHk5cmKmxRAvf_dmASwgkltlGkdz0WjSTElDDJh327HBQz9MapQGgiHHMtMDI5nkw0Pa76cmuv6vz0NpOaT3Lpute5E8j6fkLYpSPiOIo7D5-_B7One1sHlzfyP5zJ1DVtP1G_r7u4i11c6XQMQg7IUUOalBbwtA8UlRtZAVvp2j1SqnspQRzJz1HArqe7lfRtrTuNwZ4UqxGhWZpFuiVWWe1puT2WF29Fxp6CM_2KZ3MZFIRC2eJsYdwGqs_QxIQ_IFV0I_yY_1fsK5Jy7RWoEff76jv0snFxbCdRdj2S0pFhSiprCuXDYmmPauxkQY28BD_h3cfhuq7OCChvAdzBVM9clNPllxdGlAunueTONTsfqsSZonhbDK3AhYcTjjlpDbkdozmsRGj81KLnzGbtdmxPWFPtYGTHGDk700BqiawXMCaEY9CSP3jVNRzWKm0anxJAH47jjkudexLawYAxVMPU6ZdblY29-mt6DyBZGlHNx1dRn-HvWUGZIQqk9Hao3a4E54QT9620k-fWDwjm6bqy0s7WBreSzm2HKlsijyM6BsIzsH1v26U3PtXGWYZEYGC3AUbN6DSyX3o_2F0qVKD6qMqk4foSDiNmRs4peowodK7-egs4Xw_40RZwJv86oF7dsBpfBAAUYZ5wG3hBR8BGnnrYCzJXusM7pXWKWmpHInH7NcXBULurxUD7l4r41YyKVnW9w46TF5xfnwLvsAD8WnrfujQl92eix0METmTk68H2zRkQ-8aJkRps5UCmyYkX9joZZSbp5sE_lq4-BujFDQypBPQWRWXcUEgAHtANQS1Qupr0-KK6eySkt5t5qQKtMc2Ur361gQW3zhnfbmviaS7F4lNuZ9mbHyvzPT3w7oyZhV5fsQrWJQQC_6pBY2Ma53aJjG4gsVdH8JXp6xEjFC7IftUw8FhDIVUuiwreWECXcDKEVH4oqeoNFdSOoI0uDcc3A_uKWnwZFccBoUEZQ5mqnYfiue5sIoPMDHs21coczTb7Lc-dfPHdXI8V4B22qtdaiVpN_GMDDNwD0pLaYJSLJUNquCHRW8d2UdYOvM6_aYcviXmUYrK1-OGbqCXoOHfZcMagS88WRIuVF6Z0srkxR3lzuGPT7y0c0sO5UtiLRx_Czx8t36qtZNjcloeMArnJG_ViO_NimzlPxg48_g3lDAbRZqoMH2xDP827DGMJUnQLQ59_XHUEYwzyMGejWX2a18OSFnenGNcEvHG1YfEWXmUqEVukwcuoBdAlWTGQdmMprrxYezhiS6fVyPfOiv9xNRk4ZYGk8zX9dCdW4ZElVih6LGqgtaJyCewTougMpTbzZSsOZcs4cpXgcLtitYknQnil2gRJgxJsY97m41Ho42Dml3UrCRymsX_ytcybAjuwz-KDkjJB5pTi-Fp9zOSwDtDWfuM1Zq-Hky7yFR8nCFyNgF8tzYqwRBoei7qR3TWKLQPcZ4IIKmwkzKdhuoP-kUkdT3RxuuPdubRYEaYR91lg2ijb7vJYsFjuNFmQpVopmdE9NUv7sqACh9rRG0v6bATJL5MUXWF5DFzdHN7ywTeOo6vN88b9r_7DYjCWPPnb39qBgsZEwwQKfv1C5r7OCZM7qrwRoZvKCCXqYN5s4g0s5OkbiGgNZ26DgZ4kZF-vZXfrUUpATFLX5enN0so-GXtbPL_g1XLnIOxY-4J7VSYtvWEiQ6X1GjAngggSP1VpFW4thsXwzmySeipXI4p8fL0CXh2q",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                250
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            }
+          ],
+          "checksum": "af59bbc2ce93af2f91a9155707e6c8035017219bff6ec4d8e31d8f61d52149fe"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && ls tests/dialects/*databricks* && python -m pytest tests/dialects/test_databricks.py -q",
+            "tool_call_id": "call_GPLM4lvsOxkueC9JELEZGADT"
+          },
+          {
+            "command": "cd /testbed && git diff --check && git diff -- sqlglot/generators/databricks.py",
+            "tool_call_id": "call_sKqx0kytkE9eNRk5u8ItDfKs"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa67081c3087d0a83da8dbc881b195",
+          "created": 1794795272,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** The reported examples now produce the expected SQL, and boundary checks show 6 and 9 retained while 3, 5, and 10 are removed for mapped timestamp types. Next I\u2019ll run the Databricks dialect tests and check formatting plus the final diff.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && ls tests/dialects/*databricks* && python -m pytest tests/dialects/test_databricks.py -q\",\"timeout\":180}",
+                      "name": "bash"
+                    },
+                    "id": "call_GPLM4lvsOxkueC9JELEZGADT",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && git diff --check && git diff -- sqlglot/generators/databricks.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_sKqx0kytkE9eNRk5u8ItDfKs",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa6708d68c87d09ac666a5e6c8a80d",
+                    "encrypted_content": "gAAAAABq-mcKOeL7-mqPr6ipfazQbWckQQkmTtAmaNSvKhAVqlFnmoThOr-xCmzkZCkAOl_xfUxO_L8sN-LrIbKpkVhk6f3eVOjhjwnfSvR5ntSha351UWy_UWngqzz2AI6LeAMSkpJ_m45ulw-S1ufwC5fOWmaN7CGWG-N8YFDcuy7amoPt1KCbbdmDcz3nkZ4dbupeAEFIDBSH-mv7DrVRuS6zKLunERSoLKCpO7q37cvBofr8YOD6_LtHk5cmKmxRAvf_dmASwgkltlGkdz0WjSTElDDJh327HBQz9MapQGgiHHMtMDI5nkw0Pa76cmuv6vz0NpOaT3Lpute5E8j6fkLYpSPiOIo7D5-_B7One1sHlzfyP5zJ1DVtP1G_r7u4i11c6XQMQg7IUUOalBbwtA8UlRtZAVvp2j1SqnspQRzJz1HArqe7lfRtrTuNwZ4UqxGhWZpFuiVWWe1puT2WF29Fxp6CM_2KZ3MZFIRC2eJsYdwGqs_QxIQ_IFV0I_yY_1fsK5Jy7RWoEff76jv0snFxbCdRdj2S0pFhSiprCuXDYmmPauxkQY28BD_h3cfhuq7OCChvAdzBVM9clNPllxdGlAunueTONTsfqsSZonhbDK3AhYcTjjlpDbkdozmsRGj81KLnzGbtdmxPWFPtYGTHGDk700BqiawXMCaEY9CSP3jVNRzWKm0anxJAH47jjkudexLawYAxVMPU6ZdblY29-mt6DyBZGlHNx1dRn-HvWUGZIQqk9Hao3a4E54QT9620k-fWDwjm6bqy0s7WBreSzm2HKlsijyM6BsIzsH1v26U3PtXGWYZEYGC3AUbN6DSyX3o_2F0qVKD6qMqk4foSDiNmRs4peowodK7-egs4Xw_40RZwJv86oF7dsBpfBAAUYZ5wG3hBR8BGnnrYCzJXusM7pXWKWmpHInH7NcXBULurxUD7l4r41YyKVnW9w46TF5xfnwLvsAD8WnrfujQl92eix0METmTk68H2zRkQ-8aJkRps5UCmyYkX9joZZSbp5sE_lq4-BujFDQypBPQWRWXcUEgAHtANQS1Qupr0-KK6eySkt5t5qQKtMc2Ur361gQW3zhnfbmviaS7F4lNuZ9mbHyvzPT3w7oyZhV5fsQrWJQQC_6pBY2Ma53aJjG4gsVdH8JXp6xEjFC7IftUw8FhDIVUuiwreWECXcDKEVH4oqeoNFdSOoI0uDcc3A_uKWnwZFccBoUEZQ5mqnYfiue5sIoPMDHs21coczTb7Lc-dfPHdXI8V4B22qtdaiVpN_GMDDNwD0pLaYJSLJUNquCHRW8d2UdYOvM6_aYcviXmUYrK1-OGbqCXoOHfZcMagS88WRIuVF6Z0srkxR3lzuGPT7y0c0sO5UtiLRx_Czx8t36qtZNjcloeMArnJG_ViO_NimzlPxg48_g3lDAbRZqoMH2xDP827DGMJUnQLQ59_XHUEYwzyMGejWX2a18OSFnenGNcEvHG1YfEWXmUqEVukwcuoBdAlWTGQdmMprrxYezhiS6fVyPfOiv9xNRk4ZYGk8zX9dCdW4ZElVih6LGqgtaJyCewTougMpTbzZSsOZcs4cpXgcLtitYknQnil2gRJgxJsY97m41Ho42Dml3UrCRymsX_ytcybAjuwz-KDkjJB5pTi-Fp9zOSwDtDWfuM1Zq-Hky7yFR8nCFyNgF8tzYqwRBoei7qR3TWKLQPcZ4IIKmwkzKdhuoP-kUkdT3RxuuPdubRYEaYR91lg2ijb7vJYsFjuNFmQpVopmdE9NUv7sqACh9rRG0v6bATJL5MUXWF5DFzdHN7ywTeOo6vN88b9r_7DYjCWPPnb39qBgsZEwwQKfv1C5r7OCZM7qrwRoZvKCCXqYN5s4g0s5OkbiGgNZ26DgZ4kZF-vZXfrUUpATFLX5enN0so-GXtbPL_g1XLnIOxY-4J7VSYtvWEiQ6X1GjAngggSP1VpFW4thsXwzmySeipXI4p8fL0CXh2q",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          250
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      }
+                    ],
+                    "checksum": "af59bbc2ce93af2f91a9155707e6c8035017219bff6ec4d8e31d8f61d52149fe"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 200,
+            "prompt_tokens": 9351,
+            "total_tokens": 9551,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 28,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1177,
+              "cached_tokens": 8171,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1177,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 1177,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.000329135,
+        "timestamp": 1794795275.0013955
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ntests/dialects/test_databricks.py\n.... [ 18%]\n..................                        [100%]\n22 passed, 99 subtests passed in 0.53s\n</output>",
+      "extra": {
+        "raw_output": "tests/dialects/test_databricks.py\n.... [ 18%]\n..................                        [100%]\n22 passed, 99 subtests passed in 0.53s\n",
+        "returncode": 0,
+        "timestamp": 1794795276.3150508,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_GPLM4lvsOxkueC9JELEZGADT",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..e621109 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,20 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\n+            params = expression.expressions\n+            if params:\n+                precision = params[0]\n+                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\n+                if isinstance(precision, exp.Literal) and precision.is_number:\n+                    precision = precision.to_py()\n+                    if precision < 6 or precision > 9:\n+                        expression = expression.copy()\n+                        expression.set(\"expressions\", [])\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..e621109 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,20 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\n+            params = expression.expressions\n+            if params:\n+                precision = params[0]\n+                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\n+                if isinstance(precision, exp.Literal) and precision.is_number:\n+                    precision = precision.to_py()\n+                    if precision < 6 or precision > 9:\n+                        expression = expression.copy()\n+                        expression.set(\"expressions\", [])\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n",
+        "returncode": 0,
+        "timestamp": 1794795276.3167915,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_sKqx0kytkE9eNRk5u8ItDfKs",
+      "role": "tool"
+    },
+    {
+      "content": "**THOUGHT:** The Databricks suite passes (22 tests, 99 subtests), and the diff is limited to the intended generator. I noticed the new method needs the project\u2019s usual line wrapping, so I\u2019ll clean that up and rerun checks before creating the required patch.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\np = Path('sqlglot/generators/databricks.py')\\ns = p.read_text()\\ns = s.replace(\\n'''        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\\n''',\\n'''        if expression.this in (\\n            exp.DType.TIMESTAMP,\\n            exp.DType.TIMESTAMPNTZ,\\n            exp.DType.TIMESTAMPLTZ,\\n        ):\\n'''\\n).replace(\\n'''                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\\n''',\\n'''                precision = (\\n                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\\n                )\\n'''\\n)\\np.write_text(s)\\nPY\\npython -m pytest tests/dialects/test_databricks.py -q && git diff --check && git status --short\"}",
+            "name": "bash"
+          },
+          "id": "call_CJdmoWtUluiIqhImbKVwbhRK",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa670d10e487d089233b79624abbb4",
+          "encrypted_content": "gAAAAABq-mcRgFk9LuGNudr41Vt_X90XpM6QWtddL-apZFqOl0I7lHXkSNTuwseLN2XiF659K8NwN3xA2VN6EnDDvAvcanbNYStEsKvwqTQI5d8phUGrQ_x93a9c6ZEaonnZxYUQD9BvpYQKCrAn4D43wAI89bshV0NH8s_7Q7DHvNoKRymB6aTNW08vjoqyBpe3Wn02WJW6Ye8V2GfS0OXoIQ2cLaimy5c7cM4gJCsn_HdSK7-QAKha23lnoG_YA1R2-FGSHHmP0k4xLu-PRB5Vhue1MkT3VIsgJj-M1M_988JVxZ8RXL6T-qUGxfzSNldHL72bJSCymfMYjZ5o_rYgsCfyqWzbbDI_aBD1gG7KveHhFXflXJFoE56TjtGUIBbjhxLxSZYNtgugnGQZeKeK_mrv0HyYlnmiV3rFvc6FyjtwLBhvoybfDBSfYQ1gXQgpxYBYtWt6vhokIlj5NtNX_SwykWoTIQhzxbvP7M47KxNZJEvgUqHYUTlGKBtwTiDnZbbN3T6OdJIMqiWl7P6ly7ebr8_mYM2AG2ayFCVW1-t5h4j-FCcWGkHpx-AqMJou6kH69tQFBazIfj2D5-9XrxM7XoRzO7xuEuL0QDy-nWa-Nbb5sOscfI6V1tBji5wnXFcvjRLcDN1yIx3CjOpYuV_GdqpqAkBu37WWuXwlF3JoGuM7UdB3n59akkA1EHcp8doosfK3w8dYd72B-Ny9lgCbPiOT641tMLHlkCge71U3FRq-R_kN705LrELKxIcXt5_LRuXJNjyPbIQbnD0OwCwjcPKfg_T-HRmo8kezA5bHguLQNE-aA3od3xuewwvqaWlzk_1OK1j5i7Hv4PeXYW4F1ab2FP-G43nbPBSQgO0LnUv13bCFtKPNbIcHSeKkM4arVxbYTCWQXMdCxWzMRwL37G0sxhcNEXUm-N65X48chViq3zMJVF-2vkrCqTkeWZHU0TLnmd7_wriC9VVt4eZKat8-7dN9tEkHTz5yGZ2jAeEWufElTi3LV5oImduyL5t019HFOZc4Zj7SsDheoAETk_GEg170yX3w1EWH7BObYoA1u-Kqt2Ydg2k_3Q8GcpA8idddpb1bhGzVeWgsghQpeZN7b7tr5ChqsZ3df32HWcFbM-_ekEB15X6DEpzS4P8mMGy1jHSxq-vdF6PS0xPCn8Teyz6i_3WD4GpoU_5xwiNINDdZNkrLe-32S7vh4NmiaYSz3YpJ-zkUsC14jMEH5eeJ9K_Z8T2P3hWtt3NZTW0BDvFvHzZs0uUx0ND1T7y3PBZDyCzmPiz9iMr9e-Sr2K-wZ3ahv2JGtOFofUahmZf8JAgqyaypbTHDnVqKsHukieQGPxgm_G-1b-vuTqCfDEta19Xp_OHN5L8kZTgYXw8mA07KxLyAcw_RYf43eDADLAc00SsmFRdklqsVrx_WOWCyDuMNkMmgmrnTrZ4KKyorKNTY80Q4W5wauSShFHvfqf6R3pIx4NvVePmbHa3K6wQGjkzGzbV6uMKm31v0QjijuOCg4BAW5BsAfIwNGYHjGLlv_ciZ0fmNev5Iv1FJxCwQssbWj5IlN1Acm8SblLX2a89cZwNqQcvjQ6gJVul-dHszuBfNxnb31J1zIcHnHvqurKYwlXHBsWnPLL1XBZLhnosUy2e-KO-p3W8xm2zs_bJRcbRSnu6KAe1Fbu_k8GJpVAl37Hj9DXt2KnzODIF1CuIjcOG7cjonHTiKFBFPI01GvenfqBJ32y2oDjUMCPVseDxjnhJ9Jd0IZ4L_o7FrqGqjvinCZaaL2XRRiWyX3s_wUYoYLw5Tslj-a95yvcgYlErKgIaHuwIVcyLB1VEtXfm_wLwpEiCmoJeO123s9jHJcpzXE4QZqjbn8EeCvu-SGf0us6G2UbRpfja04S_q-WKOjnDFvwlwwwPhzEWmtDqg1GvJ-2nRDRSHooBrJzxw3u7xv9CqIIaDUwucoikYljIATnhvScmpKvZKRFQUZTQyRXKikP6rkgqS_lf5FWqbQRyYEZt5HKCZJY_pIaXBwlm5dA31ryBzM-xkSXxC1niZzmPROohMFCkPrQTiRJnSp3O1tG9f7YLy6-q8NuJpts6d7HkkB3QQsH5bfNMxFfKJcaEqQ3tHRHZImbkBXI80LdMoXhjLc5p3PX5F6J1qcEvCKNtUnuq70rUsckCxn9BxFjmlw9EArLpQcUy0sDrWjgodIc2Lnb8QZcp2sustZPveAvPBK-ulCpkKkiPnCmggZJQeDO8_B8L3a6Pl4OfinTNPg1hl6YwA6nvCEBx46BF-ydaJKIAM9Gu1_PILQzSSMnIWyOtPMVhbmcU373EVCAiiY-5CD2WYHfqxzI5r3wbH32HVLnwXe97FJp5nl5xadbHrEb34saTS0gznoC8MLneQxcO5vfINeGeTaYKy3LUzWd1JPUn_rEY_mn5I0cidM7UOmvTHazWmODJcltVmOIbIdfLwS_Vagnox0OyJoCb-_RC1W6IzLv4z7lc1WMEqn-eD6kUdaZNh7fIt63dRwC77al1xw5A27u0tzeEq9_PrR74ECviA6fdKqqxBb5pfYd1YVdbyLv1u-XrLZ_FwiuedHw9QW-rOxzSrEnzlql295jbicKL4w4DO7mSMT6Nx49GeKYg9vvMSkmVRsNESWxdVS9zIejgIwQNaLV4hanT_REAOSludGViQgkeyCjjksphf91US9Bhbe6IRS30bsNO72DCMkDb6OKI3Rdj4L7TbY4kaVaPOgsnxwnB0wfck0Nay2UEOGP1MiAiOswe9qUZg58awD8SXpOXSU90bUgZVznBfiBAvBB7c-IZo_yQv2JtBx1Iid6-l3ZMjDW8zrnJN0_8lQJtk4NrNsUnNsXic7bi2VJvHHURn1f3Y6vYv99B3owGSWy25VYHrxjkr-6ELKgaqUx4Cw6BxP0IF9oUEx_NjcHWfjJUIbPxdbvlSN0QzGbMAf_nkDr5Swq6l-HOQKCrsbg5mrZw2nehWlPlGR5_0eEwAdZWqTHOZozSklHA4n5qKYS6M0woXCTaLULMZUR7vxmkBSyVqgj_faPi345h8tM2_J308dndh8sB-cuidtHBDVmRoeiHllDqDcPgihD0Rl9GaqIl_PAQ-SDoIphEQ7xWkuHNq8v21PSOsriTtov2G9OC1KFri9yqn9Y_9Ek9WJhY2ug8KOMhjkAXIu_-04arvb5VSeIgsef0ncbxVVUhoNGCpHEeLttcXk-CGEGoVc8vlGFweogFNOeMtf23tWXBjknBA-Zx6478Fu-5rovI5lEfJQTApCp3Es2d6YthD1z2F-J5tw_A5hVn4yeWVjiWl_wktVCAHec9GyspMPIo5GpzbsM0eziPWZL0MRTGAgFMyWbFGSIt-JmlIyqFXLfOyjzlyYyC1SkvdH0MLDu_9vBpkMcO4vBdjWAvcz0bCVzmZZbFsRfVWttm0208brQtFtZOuhJUDgvRw4J3scstYmRXESbxkJ-MDJhsCuVbwQSk9AfLMTrIsA8IYf3sRgcDVafuy74DDAGGioeLlAnB2Xx040fVAj1EJOycFjTSmLrPPRf6R50PDz4pXU6XoSnJDX1ZbZ79qrjfrPC9c0KLBvORf6qvxnpkps5fCg-jM84N9FzKCUYCs5kQ=",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                257
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "eeed961f93265f995fe0078867e06f5912adef44515a847739f2c509e918fe63"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nfrom pathlib import Path\np = Path('sqlglot/generators/databricks.py')\ns = p.read_text()\ns = s.replace(\n'''        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\n''',\n'''        if expression.this in (\n            exp.DType.TIMESTAMP,\n            exp.DType.TIMESTAMPNTZ,\n            exp.DType.TIMESTAMPLTZ,\n        ):\n'''\n).replace(\n'''                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\n''',\n'''                precision = (\n                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\n                )\n'''\n)\np.write_text(s)\nPY\npython -m pytest tests/dialects/test_databricks.py -q && git diff --check && git status --short",
+            "tool_call_id": "call_CJdmoWtUluiIqhImbKVwbhRK"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa670c6bc087d0a15304b57a0d6145",
+          "created": 1794795276,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** The Databricks suite passes (22 tests, 99 subtests), and the diff is limited to the intended generator. I noticed the new method needs the project\u2019s usual line wrapping, so I\u2019ll clean that up and rerun checks before creating the required patch.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\np = Path('sqlglot/generators/databricks.py')\\ns = p.read_text()\\ns = s.replace(\\n'''        if expression.this in (exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ):\\n''',\\n'''        if expression.this in (\\n            exp.DType.TIMESTAMP,\\n            exp.DType.TIMESTAMPNTZ,\\n            exp.DType.TIMESTAMPLTZ,\\n        ):\\n'''\\n).replace(\\n'''                precision = precision.this if isinstance(precision, exp.DataTypeParam) else precision\\n''',\\n'''                precision = (\\n                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\\n                )\\n'''\\n)\\np.write_text(s)\\nPY\\npython -m pytest tests/dialects/test_databricks.py -q && git diff --check && git status --short\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_CJdmoWtUluiIqhImbKVwbhRK",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa670d10e487d089233b79624abbb4",
+                    "encrypted_content": "gAAAAABq-mcRgFk9LuGNudr41Vt_X90XpM6QWtddL-apZFqOl0I7lHXkSNTuwseLN2XiF659K8NwN3xA2VN6EnDDvAvcanbNYStEsKvwqTQI5d8phUGrQ_x93a9c6ZEaonnZxYUQD9BvpYQKCrAn4D43wAI89bshV0NH8s_7Q7DHvNoKRymB6aTNW08vjoqyBpe3Wn02WJW6Ye8V2GfS0OXoIQ2cLaimy5c7cM4gJCsn_HdSK7-QAKha23lnoG_YA1R2-FGSHHmP0k4xLu-PRB5Vhue1MkT3VIsgJj-M1M_988JVxZ8RXL6T-qUGxfzSNldHL72bJSCymfMYjZ5o_rYgsCfyqWzbbDI_aBD1gG7KveHhFXflXJFoE56TjtGUIBbjhxLxSZYNtgugnGQZeKeK_mrv0HyYlnmiV3rFvc6FyjtwLBhvoybfDBSfYQ1gXQgpxYBYtWt6vhokIlj5NtNX_SwykWoTIQhzxbvP7M47KxNZJEvgUqHYUTlGKBtwTiDnZbbN3T6OdJIMqiWl7P6ly7ebr8_mYM2AG2ayFCVW1-t5h4j-FCcWGkHpx-AqMJou6kH69tQFBazIfj2D5-9XrxM7XoRzO7xuEuL0QDy-nWa-Nbb5sOscfI6V1tBji5wnXFcvjRLcDN1yIx3CjOpYuV_GdqpqAkBu37WWuXwlF3JoGuM7UdB3n59akkA1EHcp8doosfK3w8dYd72B-Ny9lgCbPiOT641tMLHlkCge71U3FRq-R_kN705LrELKxIcXt5_LRuXJNjyPbIQbnD0OwCwjcPKfg_T-HRmo8kezA5bHguLQNE-aA3od3xuewwvqaWlzk_1OK1j5i7Hv4PeXYW4F1ab2FP-G43nbPBSQgO0LnUv13bCFtKPNbIcHSeKkM4arVxbYTCWQXMdCxWzMRwL37G0sxhcNEXUm-N65X48chViq3zMJVF-2vkrCqTkeWZHU0TLnmd7_wriC9VVt4eZKat8-7dN9tEkHTz5yGZ2jAeEWufElTi3LV5oImduyL5t019HFOZc4Zj7SsDheoAETk_GEg170yX3w1EWH7BObYoA1u-Kqt2Ydg2k_3Q8GcpA8idddpb1bhGzVeWgsghQpeZN7b7tr5ChqsZ3df32HWcFbM-_ekEB15X6DEpzS4P8mMGy1jHSxq-vdF6PS0xPCn8Teyz6i_3WD4GpoU_5xwiNINDdZNkrLe-32S7vh4NmiaYSz3YpJ-zkUsC14jMEH5eeJ9K_Z8T2P3hWtt3NZTW0BDvFvHzZs0uUx0ND1T7y3PBZDyCzmPiz9iMr9e-Sr2K-wZ3ahv2JGtOFofUahmZf8JAgqyaypbTHDnVqKsHukieQGPxgm_G-1b-vuTqCfDEta19Xp_OHN5L8kZTgYXw8mA07KxLyAcw_RYf43eDADLAc00SsmFRdklqsVrx_WOWCyDuMNkMmgmrnTrZ4KKyorKNTY80Q4W5wauSShFHvfqf6R3pIx4NvVePmbHa3K6wQGjkzGzbV6uMKm31v0QjijuOCg4BAW5BsAfIwNGYHjGLlv_ciZ0fmNev5Iv1FJxCwQssbWj5IlN1Acm8SblLX2a89cZwNqQcvjQ6gJVul-dHszuBfNxnb31J1zIcHnHvqurKYwlXHBsWnPLL1XBZLhnosUy2e-KO-p3W8xm2zs_bJRcbRSnu6KAe1Fbu_k8GJpVAl37Hj9DXt2KnzODIF1CuIjcOG7cjonHTiKFBFPI01GvenfqBJ32y2oDjUMCPVseDxjnhJ9Jd0IZ4L_o7FrqGqjvinCZaaL2XRRiWyX3s_wUYoYLw5Tslj-a95yvcgYlErKgIaHuwIVcyLB1VEtXfm_wLwpEiCmoJeO123s9jHJcpzXE4QZqjbn8EeCvu-SGf0us6G2UbRpfja04S_q-WKOjnDFvwlwwwPhzEWmtDqg1GvJ-2nRDRSHooBrJzxw3u7xv9CqIIaDUwucoikYljIATnhvScmpKvZKRFQUZTQyRXKikP6rkgqS_lf5FWqbQRyYEZt5HKCZJY_pIaXBwlm5dA31ryBzM-xkSXxC1niZzmPROohMFCkPrQTiRJnSp3O1tG9f7YLy6-q8NuJpts6d7HkkB3QQsH5bfNMxFfKJcaEqQ3tHRHZImbkBXI80LdMoXhjLc5p3PX5F6J1qcEvCKNtUnuq70rUsckCxn9BxFjmlw9EArLpQcUy0sDrWjgodIc2Lnb8QZcp2sustZPveAvPBK-ulCpkKkiPnCmggZJQeDO8_B8L3a6Pl4OfinTNPg1hl6YwA6nvCEBx46BF-ydaJKIAM9Gu1_PILQzSSMnIWyOtPMVhbmcU373EVCAiiY-5CD2WYHfqxzI5r3wbH32HVLnwXe97FJp5nl5xadbHrEb34saTS0gznoC8MLneQxcO5vfINeGeTaYKy3LUzWd1JPUn_rEY_mn5I0cidM7UOmvTHazWmODJcltVmOIbIdfLwS_Vagnox0OyJoCb-_RC1W6IzLv4z7lc1WMEqn-eD6kUdaZNh7fIt63dRwC77al1xw5A27u0tzeEq9_PrR74ECviA6fdKqqxBb5pfYd1YVdbyLv1u-XrLZ_FwiuedHw9QW-rOxzSrEnzlql295jbicKL4w4DO7mSMT6Nx49GeKYg9vvMSkmVRsNESWxdVS9zIejgIwQNaLV4hanT_REAOSludGViQgkeyCjjksphf91US9Bhbe6IRS30bsNO72DCMkDb6OKI3Rdj4L7TbY4kaVaPOgsnxwnB0wfck0Nay2UEOGP1MiAiOswe9qUZg58awD8SXpOXSU90bUgZVznBfiBAvBB7c-IZo_yQv2JtBx1Iid6-l3ZMjDW8zrnJN0_8lQJtk4NrNsUnNsXic7bi2VJvHHURn1f3Y6vYv99B3owGSWy25VYHrxjkr-6ELKgaqUx4Cw6BxP0IF9oUEx_NjcHWfjJUIbPxdbvlSN0QzGbMAf_nkDr5Swq6l-HOQKCrsbg5mrZw2nehWlPlGR5_0eEwAdZWqTHOZozSklHA4n5qKYS6M0woXCTaLULMZUR7vxmkBSyVqgj_faPi345h8tM2_J308dndh8sB-cuidtHBDVmRoeiHllDqDcPgihD0Rl9GaqIl_PAQ-SDoIphEQ7xWkuHNq8v21PSOsriTtov2G9OC1KFri9yqn9Y_9Ek9WJhY2ug8KOMhjkAXIu_-04arvb5VSeIgsef0ncbxVVUhoNGCpHEeLttcXk-CGEGoVc8vlGFweogFNOeMtf23tWXBjknBA-Zx6478Fu-5rovI5lEfJQTApCp3Es2d6YthD1z2F-J5tw_A5hVn4yeWVjiWl_wktVCAHec9GyspMPIo5GpzbsM0eziPWZL0MRTGAgFMyWbFGSIt-JmlIyqFXLfOyjzlyYyC1SkvdH0MLDu_9vBpkMcO4vBdjWAvcz0bCVzmZZbFsRfVWttm0208brQtFtZOuhJUDgvRw4J3scstYmRXESbxkJ-MDJhsCuVbwQSk9AfLMTrIsA8IYf3sRgcDVafuy74DDAGGioeLlAnB2Xx040fVAj1EJOycFjTSmLrPPRf6R50PDz4pXU6XoSnJDX1ZbZ79qrjfrPC9c0KLBvORf6qvxnpkps5fCg-jM84N9FzKCUYCs5kQ=",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          257
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "eeed961f93265f995fe0078867e06f5912adef44515a847739f2c509e918fe63"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 447,
+            "prompt_tokens": 9907,
+            "total_tokens": 10354,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 149,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 556,
+              "cached_tokens": 9348,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 556,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 556,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00038678,
+        "timestamp": 1794795281.5921504
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n.... [ 18%]\n..................                        [100%]\n22 passed, 99 subtests passed in 0.53s\n M sqlglot/generators/databricks.py\n</output>",
+      "extra": {
+        "raw_output": ".... [ 18%]\n..................                        [100%]\n22 passed, 99 subtests passed in 0.53s\n M sqlglot/generators/databricks.py\n",
+        "returncode": 0,
+        "timestamp": 1794795282.8571427,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_CJdmoWtUluiIqhImbKVwbhRK",
+      "role": "tool"
+    },
+    {
+      "content": "**THOUGHT:** Formatting is clean and the focused Databricks tests still pass. I\u2019ll now create `patch.txt` containing only the modified source file, then inspect it separately as required.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/generators/databricks.py > patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_1zWaXtdhXbbnk4s1NhUTJ41X",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa67139d5c87d0a757fbd3992b7f66",
+          "encrypted_content": "gAAAAABq-mcVgMxdAy1K9tK6AWxfiyXcxrw6XEpPECSmCOngILy_6GuflxkjRCK1vOtGuTLBAR7HpimEB8R18v5hFXNK02LzKxhHAKH52GrZmygMXq_7PKjxJgy5uYiiYHQpZyZrrxCbxouCdNPUH2Y0E46QsJGQXtkeT_zwZOhFbaGF9AWslUucWsfYPyHUkc3u_FfoWJb5WU29d5VZijkz1iVYepYPEJK_pfdVyVKyk_j-wCjJ6dQWtY-mpDhULQSmPVneXrSOfIzxH7lLI_H8x18hStKS30absGtmwZaS_4G9f69eBGoRhIixFoBaXVh72ZNaXNpyfK_WoUYReC0SXqQHoIuPvI1cWbIeHGKRMDrQFiipqQolQHqjMdMnjjf2rDnJftIpehUhCtPwwa7TGwjH2oUBo6eaAZ0K2JrLa95tCYedLMHIBUqAMIb_xPFbNuMyjtw2iG6_jFTesvXptMWx-ZvcYp4WDNIEXp2AXCKrsdVLdYyTSS98tvLXLrMBGs-XGdTGoridoSt5IxEPXGIRNj5yZuniaSvmELqhBnv4LHr_97A5NSgg1vqh7fZgK4setweOzvwKSmvCqPUg4MY9vNBnFyYUfvqNJBYZC2No1hUQmDkKrrOnU5cwykOHAjij2hnzrajfUMODkYGMRfHQzYG04o2TCyMFxj-8JMPRTqo_opzyHHqhVGbVoJDu0LMdTf7ghEhK3ccj93IRsUdVj_DGa1BRyVGDBz8Wc5XJ6y5cLomliozjDUdtKXqucEH3HdOVPaxbngy830V7Hf74e8WX_gwRwA2EUAWYkaBqMsiZCbgcrUmOMl0MvvEOA32e75rl1gafq6uIwd2E0b-b87sgxtRaq7hEtRxv35Pk391EwGkiiFP_SNRBUA_3pBQx2KGOKlbGYUxJAeYBBVxYId3WnspzHVPjyoANxrcxJFszs6uQdM9qyL5x9QV4TkzzqzI6s0HowVeQOZO-4j9Pysktdk4NaY2HOeV5d0f43bMWq1HZNFt9ZUNkh_l5dKeMxdWQmX0EBCCmnqkIB-yQ-KachgwlhDwC52SwTzvgp4YkUD_qTyYqmN80Nr1v9Hkzva1ExlxlwFlSYrNDZqCc0zElgWQaMjBOmQ84C0dQZPCyLJYhw7idjpYvD3aEZDHgWWnarSAZ3U-YTbrCmIS4Zwg1B36nUPtiHfSq-jL9vrg-EHVdNK_u4v2UCYKZ5fAQJ4kc5uy2FgoxYfstR4k-MXN-_m8ITxx-7Fkt5zndy8rHZITqFg2ZwlOmfUYngeA4gDqALn1JGBGDf3eyVxFsGB1VTAr8IELZtQLHGJITvADu41zjoBQWuJiTLPZ4OUffIuIMYu5z-kE7Gc_dLTioZR2FYXR_Pz7EgBR67SHqLb01XKUi__m915g0f7n-FjgPNsQH_678MRxSw2-_qeL_HDuSvjAzHX81tfrcdqyy9dleYP7rHfAWdxjAX99BvAaHcLwJHmTFXPKsW9KsFLyn8OVjgi-QKs6HgtyoyEUDFeW5h7UjBhgjw9E8T1tOTbmLy_I9C9LAhEW3GV1_pmJHkTSf5MKab45fiMJkKDO1Faqlib1ZshNzXysDa0cWjCGYlL4bGCsMAoHQJlqw1KmZGE7Kf7-5qaJR6zfNS6LqlIqTIr_0T1by97g6-9GX18Y2tN-0IHzQcmiyuaLi0gCDKxe-_0-i_NgtYtBebtHL6r-0bbcEhPGZipSNKhJORVm4uSwV0qFumbwS6I8DadCtG-X2mdiL0XYv6JdRrpuqhwi0UdtRE0iL5WX6iHVJeweiT4VO6Ab8Eb7QGqh5Pp5qF5r8gCJ167am-dz-TctukGEN2auKfAsSVNdnGL-NSMB19eejpzdLpG35akbWBbe-M6KEg3ky_70MJWRrqatXmxFCKaAi-F_KeZYR9Hz75wqUMTdBZm5-xur9EoHFw7B5gy2ZOxYqX2wjzDmNW9fjKD7Rct8nlLMzT9JJN6aPd-2BC7rIR21l2EBFjPCZmIpBAM1BhJXS8QkynhR1Gkh9UQp2bS46vSrgH_zOatWTDABBRaThfvnceK0noEM3nQnRyNOdEVBY4cUXDHFSBHfqCvLEumXSwwqVmysGSgI385wAsAzp1LM6_ITMWgO-s1GCmMaKEg==",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                187
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "939dd4800595e113f3361decbd683ae1a570f877f516e160e43408a3a659c4ec"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- sqlglot/generators/databricks.py > patch.txt",
+            "tool_call_id": "call_1zWaXtdhXbbnk4s1NhUTJ41X"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa6712f10087d0ab19e8c7ae2f0d94",
+          "created": 1794795282,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** Formatting is clean and the focused Databricks tests still pass. I\u2019ll now create `patch.txt` containing only the modified source file, then inspect it separately as required.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/generators/databricks.py > patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_1zWaXtdhXbbnk4s1NhUTJ41X",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa67139d5c87d0a757fbd3992b7f66",
+                    "encrypted_content": "gAAAAABq-mcVgMxdAy1K9tK6AWxfiyXcxrw6XEpPECSmCOngILy_6GuflxkjRCK1vOtGuTLBAR7HpimEB8R18v5hFXNK02LzKxhHAKH52GrZmygMXq_7PKjxJgy5uYiiYHQpZyZrrxCbxouCdNPUH2Y0E46QsJGQXtkeT_zwZOhFbaGF9AWslUucWsfYPyHUkc3u_FfoWJb5WU29d5VZijkz1iVYepYPEJK_pfdVyVKyk_j-wCjJ6dQWtY-mpDhULQSmPVneXrSOfIzxH7lLI_H8x18hStKS30absGtmwZaS_4G9f69eBGoRhIixFoBaXVh72ZNaXNpyfK_WoUYReC0SXqQHoIuPvI1cWbIeHGKRMDrQFiipqQolQHqjMdMnjjf2rDnJftIpehUhCtPwwa7TGwjH2oUBo6eaAZ0K2JrLa95tCYedLMHIBUqAMIb_xPFbNuMyjtw2iG6_jFTesvXptMWx-ZvcYp4WDNIEXp2AXCKrsdVLdYyTSS98tvLXLrMBGs-XGdTGoridoSt5IxEPXGIRNj5yZuniaSvmELqhBnv4LHr_97A5NSgg1vqh7fZgK4setweOzvwKSmvCqPUg4MY9vNBnFyYUfvqNJBYZC2No1hUQmDkKrrOnU5cwykOHAjij2hnzrajfUMODkYGMRfHQzYG04o2TCyMFxj-8JMPRTqo_opzyHHqhVGbVoJDu0LMdTf7ghEhK3ccj93IRsUdVj_DGa1BRyVGDBz8Wc5XJ6y5cLomliozjDUdtKXqucEH3HdOVPaxbngy830V7Hf74e8WX_gwRwA2EUAWYkaBqMsiZCbgcrUmOMl0MvvEOA32e75rl1gafq6uIwd2E0b-b87sgxtRaq7hEtRxv35Pk391EwGkiiFP_SNRBUA_3pBQx2KGOKlbGYUxJAeYBBVxYId3WnspzHVPjyoANxrcxJFszs6uQdM9qyL5x9QV4TkzzqzI6s0HowVeQOZO-4j9Pysktdk4NaY2HOeV5d0f43bMWq1HZNFt9ZUNkh_l5dKeMxdWQmX0EBCCmnqkIB-yQ-KachgwlhDwC52SwTzvgp4YkUD_qTyYqmN80Nr1v9Hkzva1ExlxlwFlSYrNDZqCc0zElgWQaMjBOmQ84C0dQZPCyLJYhw7idjpYvD3aEZDHgWWnarSAZ3U-YTbrCmIS4Zwg1B36nUPtiHfSq-jL9vrg-EHVdNK_u4v2UCYKZ5fAQJ4kc5uy2FgoxYfstR4k-MXN-_m8ITxx-7Fkt5zndy8rHZITqFg2ZwlOmfUYngeA4gDqALn1JGBGDf3eyVxFsGB1VTAr8IELZtQLHGJITvADu41zjoBQWuJiTLPZ4OUffIuIMYu5z-kE7Gc_dLTioZR2FYXR_Pz7EgBR67SHqLb01XKUi__m915g0f7n-FjgPNsQH_678MRxSw2-_qeL_HDuSvjAzHX81tfrcdqyy9dleYP7rHfAWdxjAX99BvAaHcLwJHmTFXPKsW9KsFLyn8OVjgi-QKs6HgtyoyEUDFeW5h7UjBhgjw9E8T1tOTbmLy_I9C9LAhEW3GV1_pmJHkTSf5MKab45fiMJkKDO1Faqlib1ZshNzXysDa0cWjCGYlL4bGCsMAoHQJlqw1KmZGE7Kf7-5qaJR6zfNS6LqlIqTIr_0T1by97g6-9GX18Y2tN-0IHzQcmiyuaLi0gCDKxe-_0-i_NgtYtBebtHL6r-0bbcEhPGZipSNKhJORVm4uSwV0qFumbwS6I8DadCtG-X2mdiL0XYv6JdRrpuqhwi0UdtRE0iL5WX6iHVJeweiT4VO6Ab8Eb7QGqh5Pp5qF5r8gCJ167am-dz-TctukGEN2auKfAsSVNdnGL-NSMB19eejpzdLpG35akbWBbe-M6KEg3ky_70MJWRrqatXmxFCKaAi-F_KeZYR9Hz75wqUMTdBZm5-xur9EoHFw7B5gy2ZOxYqX2wjzDmNW9fjKD7Rct8nlLMzT9JJN6aPd-2BC7rIR21l2EBFjPCZmIpBAM1BhJXS8QkynhR1Gkh9UQp2bS46vSrgH_zOatWTDABBRaThfvnceK0noEM3nQnRyNOdEVBY4cUXDHFSBHfqCvLEumXSwwqVmysGSgI385wAsAzp1LM6_ITMWgO-s1GCmMaKEg==",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          187
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "939dd4800595e113f3361decbd683ae1a570f877f516e160e43408a3a659c4ec"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 124,
+            "prompt_tokens": 10420,
+            "total_tokens": 10544,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 37,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 513,
+              "cached_tokens": 9904,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 513,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 513,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.000225465,
+        "timestamp": 1794795285.0716174
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n</output>",
+      "extra": {
+        "raw_output": "",
+        "returncode": 0,
+        "timestamp": 1794795285.2209072,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_1zWaXtdhXbbnk4s1NhUTJ41X",
+      "role": "tool"
+    },
+    {
+      "content": "**THOUGHT:** The patch file has been created. I\u2019m verifying that it contains only the intended source change and uses the expected Git diff headers before submitting.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_SApRhUMrcXceZhRCCDzuEF7u",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa671621b087d0ab87976952de5b2b",
+          "encrypted_content": "gAAAAABq-mcXdE6tSZDKa0cjCyNUywxCpMkRd9gd5XLhpLseeiAy3biz_0lNaK_T7a7aUAoorz11DrvFlzqfPqDnA16sGZTu2QXJ1xpzxSHqbXl1v8eCr65Tcx105lFUEfHSzk1eJqngEDciVWyPozNl_rhVTTISpre5GM2vMcTfmTWtp7SG-q9cw08QJI9RWT-qyVvlKzBzY31UwKzzR_lO3-Ab1iB_t1rYlnv-s6cb4wKrqeCGXJfrDjBptegCUs10dmryzIMIVWCJ_cTmyP4gNVkzezAyMG8KZqa1jKtP29rBMvIkMkNX0DbLJAEvj2unRgBjvB5A0t1Pp_jKsfhcKka-fSlsDVyZUGoENOgb4pbUeaQaZUayqnNP6EwGvfahZUNYEn0u_1O9bHrytJlblA4_RYHay8234jhKEKxCTx3k9BHWZvipWJv9Ebmg8UV8jsNOdrBc-Xx44LefLzypJd4_EnNxoD7y2WLC5e6ggqx9dvLxvM1bldOXsl-Pk0wYb9GMJiZcwpoS81bvF4ogoffi50I4um6vTRZ5eCNuxXeoQ1ex_qYqKDYnQhZUrhV4vpbsvhX3KnPpXpFu1Ak41VmXVpmyrjGxr1aCbGB1aYo377VeLBfZ54e1RqNrjFJG2_UUOKukfgdqAgSTVA2hYAvYjQMjsHhu40JgKTj8tP9xsupvPuqWB2O5k7scnaK7V-oXlkU2cajnWhWiyUXTKifbeqOq9MOqcSnGnuHT15tpU3FDqQWCswprsSyJ_aa8HhqCeabbAHL-YOsc9mrYdyIaLN5WYHg8whkPWHNWJExb2AJCjicHf6H3xVJC-1EnVIVQwaqxjmj7d85I2JEjLpCO_rqMNSgctCQ3ro_6znzBpFp4Npwzpl9cjgERehP0NYmhW7d7QlIeqaf_r9BkfULkt3vh5aUy8vjGXF-iZUvMOzsoJlE4Xa9u-JXPRuN7w8Ntf-aSmChZx-njS4a9ZQSyL7I7OpiT9vooWUEB6ucTtAAg1vGeDKrWFbM3fd-4HavO7TxWc3Y66aK4XGqeSXGiLDVcyHNakvk5cp9j_aCGQi162DBlkF5I1u5XeoiqBgcBvrSjW_zrLxVtdXcbXPK7rKDqDHHqCdZJVMdxB2w_rEP_7Cvsgvb73Fih6NzLcpm7hgZL4BkQqk1hrwfYCm3xM5HYCEGyR52d2OH-niSwmR1X7CmcaBxh6TDFdVR28o0_kg-kDnp_l7lykDgIkIw45W8QA781HPBe-MVw3IdpBX_SWOqXstrFbWeE65xHMHyMZ0BX3flgm27bAuHKMzxZQZAgI3nkAKKyaeo9r3elxrg84iAldtN1MoZLizAENIMK-ipbJMKu1ReMnQdQqv2T3gKWxrJ7WJSf4W5Rfl5k9OJKoh_Gh1XaiXDzMynsjrrKfQtoxLiY4mt9W6gfb6T27ocxlLXSep9tDYUSNwfqsb0iwWYMW_e1dTnjzRK8-W4lbsDKNrq06mVAwmdm9cWzq-jrxBBebnEpUFJg_GHcqtrpQC1KEaU63P2KeveoaUlycvNgqLzS3GKEZP-QWUGWF6HYVGU17AqLVjwR6mWwF_qJSHB3aIUKDu_DXd3HU0KU0X6bBj2UBUyj6EXkp281zlChK60Wa0WQtqsPQiwwhQ7tUyuMt2PcRsUwfnEz1lRx32hv7FcvT_Mf_j-jkCTqr4HAf37G33l66ZXX1_eHp26ZfFqJq0Z1EFEgUS4fS1itbXO_",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                166
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "843a42ee8e4516380b804ce480508648051273c17bc43902b13f1f55170bd4be"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat patch.txt",
+            "tool_call_id": "call_SApRhUMrcXceZhRCCDzuEF7u"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa67154eb887d09a62bf68fdfeab1b",
+          "created": 1794795285,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** The patch file has been created. I\u2019m verifying that it contains only the intended source change and uses the expected Git diff headers before submitting.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_SApRhUMrcXceZhRCCDzuEF7u",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa671621b087d0ab87976952de5b2b",
+                    "encrypted_content": "gAAAAABq-mcXdE6tSZDKa0cjCyNUywxCpMkRd9gd5XLhpLseeiAy3biz_0lNaK_T7a7aUAoorz11DrvFlzqfPqDnA16sGZTu2QXJ1xpzxSHqbXl1v8eCr65Tcx105lFUEfHSzk1eJqngEDciVWyPozNl_rhVTTISpre5GM2vMcTfmTWtp7SG-q9cw08QJI9RWT-qyVvlKzBzY31UwKzzR_lO3-Ab1iB_t1rYlnv-s6cb4wKrqeCGXJfrDjBptegCUs10dmryzIMIVWCJ_cTmyP4gNVkzezAyMG8KZqa1jKtP29rBMvIkMkNX0DbLJAEvj2unRgBjvB5A0t1Pp_jKsfhcKka-fSlsDVyZUGoENOgb4pbUeaQaZUayqnNP6EwGvfahZUNYEn0u_1O9bHrytJlblA4_RYHay8234jhKEKxCTx3k9BHWZvipWJv9Ebmg8UV8jsNOdrBc-Xx44LefLzypJd4_EnNxoD7y2WLC5e6ggqx9dvLxvM1bldOXsl-Pk0wYb9GMJiZcwpoS81bvF4ogoffi50I4um6vTRZ5eCNuxXeoQ1ex_qYqKDYnQhZUrhV4vpbsvhX3KnPpXpFu1Ak41VmXVpmyrjGxr1aCbGB1aYo377VeLBfZ54e1RqNrjFJG2_UUOKukfgdqAgSTVA2hYAvYjQMjsHhu40JgKTj8tP9xsupvPuqWB2O5k7scnaK7V-oXlkU2cajnWhWiyUXTKifbeqOq9MOqcSnGnuHT15tpU3FDqQWCswprsSyJ_aa8HhqCeabbAHL-YOsc9mrYdyIaLN5WYHg8whkPWHNWJExb2AJCjicHf6H3xVJC-1EnVIVQwaqxjmj7d85I2JEjLpCO_rqMNSgctCQ3ro_6znzBpFp4Npwzpl9cjgERehP0NYmhW7d7QlIeqaf_r9BkfULkt3vh5aUy8vjGXF-iZUvMOzsoJlE4Xa9u-JXPRuN7w8Ntf-aSmChZx-njS4a9ZQSyL7I7OpiT9vooWUEB6ucTtAAg1vGeDKrWFbM3fd-4HavO7TxWc3Y66aK4XGqeSXGiLDVcyHNakvk5cp9j_aCGQi162DBlkF5I1u5XeoiqBgcBvrSjW_zrLxVtdXcbXPK7rKDqDHHqCdZJVMdxB2w_rEP_7Cvsgvb73Fih6NzLcpm7hgZL4BkQqk1hrwfYCm3xM5HYCEGyR52d2OH-niSwmR1X7CmcaBxh6TDFdVR28o0_kg-kDnp_l7lykDgIkIw45W8QA781HPBe-MVw3IdpBX_SWOqXstrFbWeE65xHMHyMZ0BX3flgm27bAuHKMzxZQZAgI3nkAKKyaeo9r3elxrg84iAldtN1MoZLizAENIMK-ipbJMKu1ReMnQdQqv2T3gKWxrJ7WJSf4W5Rfl5k9OJKoh_Gh1XaiXDzMynsjrrKfQtoxLiY4mt9W6gfb6T27ocxlLXSep9tDYUSNwfqsb0iwWYMW_e1dTnjzRK8-W4lbsDKNrq06mVAwmdm9cWzq-jrxBBebnEpUFJg_GHcqtrpQC1KEaU63P2KeveoaUlycvNgqLzS3GKEZP-QWUGWF6HYVGU17AqLVjwR6mWwF_qJSHB3aIUKDu_DXd3HU0KU0X6bBj2UBUyj6EXkp281zlChK60Wa0WQtqsPQiwwhQ7tUyuMt2PcRsUwfnEz1lRx32hv7FcvT_Mf_j-jkCTqr4HAf37G33l66ZXX1_eHp26ZfFqJq0Z1EFEgUS4fS1itbXO_",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          166
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "843a42ee8e4516380b804ce480508648051273c17bc43902b13f1f55170bd4be"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 75,
+            "prompt_tokens": 10570,
+            "total_tokens": 10645,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 8,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 150,
+              "cached_tokens": 10417,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 150,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 150,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00016072,
+        "timestamp": 1794795287.3690507
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..242678b 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,26 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.this in (\n+            exp.DType.TIMESTAMP,\n+            exp.DType.TIMESTAMPNTZ,\n+            exp.DType.TIMESTAMPLTZ,\n+        ):\n+            params = expression.expressions\n+            if params:\n+                precision = params[0]\n+                precision = (\n+                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\n+                )\n+                if isinstance(precision, exp.Literal) and precision.is_number:\n+                    precision = precision.to_py()\n+                    if precision < 6 or precision > 9:\n+                        expression = expression.copy()\n+                        expression.set(\"expressions\", [])\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..242678b 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,26 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.this in (\n+            exp.DType.TIMESTAMP,\n+            exp.DType.TIMESTAMPNTZ,\n+            exp.DType.TIMESTAMPLTZ,\n+        ):\n+            params = expression.expressions\n+            if params:\n+                precision = params[0]\n+                precision = (\n+                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\n+                )\n+                if isinstance(precision, exp.Literal) and precision.is_number:\n+                    precision = precision.to_py()\n+                    if precision < 6 or precision > 9:\n+                        expression = expression.copy()\n+                        expression.set(\"expressions\", [])\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n",
+        "returncode": 0,
+        "timestamp": 1794795287.5196817,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_SApRhUMrcXceZhRCCDzuEF7u",
+      "role": "tool"
+    },
+    {
+      "content": "**THOUGHT:** The inspected patch contains only `sqlglot/generators/databricks.py` and the timestamp precision normalization. I\u2019m submitting it now using the required command.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_El7F86HR05kGWVmBhSrHSTTA",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0ec1c00917981d5d006afa671959f487d0ba0f9b168877b8f0",
+          "encrypted_content": "gAAAAABq-mcaU22Ci6lk0EVt46OJqtnDFMRFEth_wZ6zyOxvbFDX9Aygt4va_CGH4JwFGTmb_UDZ3DEWEYjhV4QQsCB_STp_lSuYx8sW4ydMjwDhzKL0GVOuZMAd9b1oxCPOlxERtMOfSFTCra43y4XKFiVY3Rov4XK37mG-yUQX2C2MWq5wSP9RrB-G0_2BerzZzvUeTeba3tDEza-2ZLMcDP9vdPY3iIG7_aNha-Vy4ruijnMjnnqWME8Uar_p1q1AG3zpVfrnlvulSoGGAp8A_ewjhskSOYI3F_zFynod4mgEr9MusbojMaevctQsRCz227HAp0aQxcNsH1HCyTMilm1TZU5gWsScIAa_g026mnDjndQEusfE4KII32Xzu_ZywD2rxzyS6bdV-_WU4q8OGnuMO_L1BkPY8RjWC8tnZWfwmpHISikYyHpEmqJCvJ97ZnOEFy7jX0MORCa8Pqo7Ga2BkxXpwY68yU2Q5fSZu8uNKp8zSmFkRV4hU7IzwCYqvqgAr4_2DDnsuwu-HkBbBcBo_whb3QmVKvmJmdKM-C1XCmPf9KHnr37wvCkc-qZqDaMj9gHv2UfE8VDw3ErmYo0AVjuQF-EtV4s1nGeRcwA-EcDUxyKyhKhYUv5CFvkF5odT-LTJldUdXVE2MIg8TPlatmDCqv88flDKY5HloUGGr-NQ4hDH_GNWOYAvo4UXL92Hp_OJZmly_Bv1weD-f36fM5Ukj_q5zFr3iZJPpTLEkMYJQy7Y66nTzDmVWIAn1d0WGJUUA9RFZWyYOnlxRSz-U63SB0ywnVzTx00Wq42PXbKbuwuWOheRMJ8jdFy3yKO-8lIyMc5p0CnRYXg-Mza2KlLpJactYewFJOEN1ZNxIUngfPx9rs3wrShgjMLjSqG-t11ftcGT0Pob7MMcbL2K0yXKhgpr_o0iIiapocLWmwcRrAZDp5-9but9iw2TBsXHVPSTZgX3POTRNmUVkYAVYIO155HYS1w8DZV7qpmSeIu6c0KnCPa3GjqXBegOyO4gaTKUFMBWyBaffg-LIA6EljQzhncp4tzKCcWJPG53Tnkcv_a9_mVrQ0pH2k06pKnAnkhssb0vm74lbdFHw3IQEdMMbLgoQEKMlhDlrQyFX0wVNCEmHEpoQ7HajV18br5yZMPlGYoSJKn4H_N66O3ytvPk2xGrhb_JenJ0aU6Y39xqzu9cc5Eabf_0oSjpFYVpr_G6xpkr5jy6ylQjpMObrZCoAIB02j-oOpWGqFMelSk02uG63d2A09tLDIslJwXQ_wS0YJS9EQqOxrdneh_jGCRGoX4IhGCuZy1qAzB_VZL0zaOnEdLTIyrqy1880U_NjhnXvKL_x6NZr4JhcYYdVqYyPFvcU89ZgQejIbOAfJkYegIgNPm9nt8c3Z-DNsF6n1s41P_oz66eCJZ4So6p6spOqZmT2hVPaNYnz8ROPI4q3FERINwlJdr1QJqles8ZLj2K7uk5zNpmURuZNeyyzetJdlCsUKnuuU3wQuTn54k-p2trSp7p7LcZBYUaZp_6L-5u_193xImR51spRAfK__tU_1mROgYhuMW_NU8P0irGCj6hz7rbgozAcsNXv8cdLPNZNYqSG2kpcKvnhqgWa5kXsOJ91y2FoTWskYcsB3yoQ758Xs_nRgO8y-XM0ahEqBTLoTRd10x0Z1Vx_XGR_K7I3D9Z6hxNUXUG4KgViPDTSjoxuwj_PVuGLcEv0yh7yeuR",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                174
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "0e800b2f521832ece4025bb793ebdfaf9919d7bfb12a6f47ffbbada88e296dae"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt",
+            "tool_call_id": "call_El7F86HR05kGWVmBhSrHSTTA"
+          }
+        ],
+        "response": {
+          "id": "resp_0ec1c00917981d5d006afa6717a07c87d0ae06fc9e3933839c",
+          "created": 1794795287,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "**THOUGHT:** The inspected patch contains only `sqlglot/generators/databricks.py` and the timestamp precision normalization. I\u2019m submitting it now using the required command.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_El7F86HR05kGWVmBhSrHSTTA",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0ec1c00917981d5d006afa671959f487d0ba0f9b168877b8f0",
+                    "encrypted_content": "gAAAAABq-mcaU22Ci6lk0EVt46OJqtnDFMRFEth_wZ6zyOxvbFDX9Aygt4va_CGH4JwFGTmb_UDZ3DEWEYjhV4QQsCB_STp_lSuYx8sW4ydMjwDhzKL0GVOuZMAd9b1oxCPOlxERtMOfSFTCra43y4XKFiVY3Rov4XK37mG-yUQX2C2MWq5wSP9RrB-G0_2BerzZzvUeTeba3tDEza-2ZLMcDP9vdPY3iIG7_aNha-Vy4ruijnMjnnqWME8Uar_p1q1AG3zpVfrnlvulSoGGAp8A_ewjhskSOYI3F_zFynod4mgEr9MusbojMaevctQsRCz227HAp0aQxcNsH1HCyTMilm1TZU5gWsScIAa_g026mnDjndQEusfE4KII32Xzu_ZywD2rxzyS6bdV-_WU4q8OGnuMO_L1BkPY8RjWC8tnZWfwmpHISikYyHpEmqJCvJ97ZnOEFy7jX0MORCa8Pqo7Ga2BkxXpwY68yU2Q5fSZu8uNKp8zSmFkRV4hU7IzwCYqvqgAr4_2DDnsuwu-HkBbBcBo_whb3QmVKvmJmdKM-C1XCmPf9KHnr37wvCkc-qZqDaMj9gHv2UfE8VDw3ErmYo0AVjuQF-EtV4s1nGeRcwA-EcDUxyKyhKhYUv5CFvkF5odT-LTJldUdXVE2MIg8TPlatmDCqv88flDKY5HloUGGr-NQ4hDH_GNWOYAvo4UXL92Hp_OJZmly_Bv1weD-f36fM5Ukj_q5zFr3iZJPpTLEkMYJQy7Y66nTzDmVWIAn1d0WGJUUA9RFZWyYOnlxRSz-U63SB0ywnVzTx00Wq42PXbKbuwuWOheRMJ8jdFy3yKO-8lIyMc5p0CnRYXg-Mza2KlLpJactYewFJOEN1ZNxIUngfPx9rs3wrShgjMLjSqG-t11ftcGT0Pob7MMcbL2K0yXKhgpr_o0iIiapocLWmwcRrAZDp5-9but9iw2TBsXHVPSTZgX3POTRNmUVkYAVYIO155HYS1w8DZV7qpmSeIu6c0KnCPa3GjqXBegOyO4gaTKUFMBWyBaffg-LIA6EljQzhncp4tzKCcWJPG53Tnkcv_a9_mVrQ0pH2k06pKnAnkhssb0vm74lbdFHw3IQEdMMbLgoQEKMlhDlrQyFX0wVNCEmHEpoQ7HajV18br5yZMPlGYoSJKn4H_N66O3ytvPk2xGrhb_JenJ0aU6Y39xqzu9cc5Eabf_0oSjpFYVpr_G6xpkr5jy6ylQjpMObrZCoAIB02j-oOpWGqFMelSk02uG63d2A09tLDIslJwXQ_wS0YJS9EQqOxrdneh_jGCRGoX4IhGCuZy1qAzB_VZL0zaOnEdLTIyrqy1880U_NjhnXvKL_x6NZr4JhcYYdVqYyPFvcU89ZgQejIbOAfJkYegIgNPm9nt8c3Z-DNsF6n1s41P_oz66eCJZ4So6p6spOqZmT2hVPaNYnz8ROPI4q3FERINwlJdr1QJqles8ZLj2K7uk5zNpmURuZNeyyzetJdlCsUKnuuU3wQuTn54k-p2trSp7p7LcZBYUaZp_6L-5u_193xImR51spRAfK__tU_1mROgYhuMW_NU8P0irGCj6hz7rbgozAcsNXv8cdLPNZNYqSG2kpcKvnhqgWa5kXsOJ91y2FoTWskYcsB3yoQ758Xs_nRgO8y-XM0ahEqBTLoTRd10x0Z1Vx_XGR_K7I3D9Z6hxNUXUG4KgViPDTSjoxuwj_PVuGLcEv0yh7yeuR",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          174
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "0e800b2f521832ece4025bb793ebdfaf9919d7bfb12a6f47ffbbada88e296dae"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 89,
+            "prompt_tokens": 10954,
+            "total_tokens": 11043,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 8,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 384,
+              "cached_tokens": 10567,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 384,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 384,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00019847,
+        "timestamp": 1794795290.4266467
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..242678b 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,26 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.this in (\n+            exp.DType.TIMESTAMP,\n+            exp.DType.TIMESTAMPNTZ,\n+            exp.DType.TIMESTAMPLTZ,\n+        ):\n+            params = expression.expressions\n+            if params:\n+                precision = params[0]\n+                precision = (\n+                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\n+                )\n+                if isinstance(precision, exp.Literal) and precision.is_number:\n+                    precision = precision.to_py()\n+                    if precision < 6 or precision > 9:\n+                        expression = expression.copy()\n+                        expression.set(\"expressions\", [])\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..242678b 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,26 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.this in (\n+            exp.DType.TIMESTAMP,\n+            exp.DType.TIMESTAMPNTZ,\n+            exp.DType.TIMESTAMPLTZ,\n+        ):\n+            params = expression.expressions\n+            if params:\n+                precision = params[0]\n+                precision = (\n+                    precision.this if isinstance(precision, exp.DataTypeParam) else precision\n+                )\n+                if isinstance(precision, exp.Literal) and precision.is_number:\n+                    precision = precision.to_py()\n+                    if precision < 6 or precision > 9:\n+                        expression = expression.copy()\n+                        expression.set(\"expressions\", [])\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1",
+  "instance_id": "sqlglot__pr8905"
+}

@@ -1,0 +1,92 @@
+diff --git a/sqlglot/generators/teradata.py b/sqlglot/generators/teradata.py
+index 849091a..a44f960 100644
+--- a/sqlglot/generators/teradata.py
++++ b/sqlglot/generators/teradata.py
+@@ -96,6 +96,39 @@ class TeradataGenerator(generator.Generator):
+         exp.Quarter: lambda self, e: self.sql(exp.Extract(this="QUARTER", expression=e.this)),
+     }
+ 
++    def window_sql(self, expression: exp.Window) -> str:
++        spec = expression.args.get("spec")
++        aggregate = expression.this.find(exp.AggFunc)
++        if (
++            spec
++            and expression.args.get("order")
++            and aggregate
++            and not isinstance(
++                aggregate,
++                (
++                    exp.CumeDist,
++                    exp.DenseRank,
++                    exp.FirstValue,
++                    exp.Lag,
++                    exp.LastValue,
++                    exp.Lead,
++                    exp.Ntile,
++                    exp.NthValue,
++                    exp.PercentRank,
++                    exp.Rank,
++                ),
++            )
++            and spec.text("kind").upper() == "ROWS"
++            and spec.text("start").upper() == "UNBOUNDED"
++            and spec.text("start_side").upper() == "PRECEDING"
++            and spec.text("end").upper() == "UNBOUNDED"
++            and spec.text("end_side").upper() == "FOLLOWING"
++        ):
++            expression = expression.copy()
++            expression.set("spec", None)
++
++        return super().window_sql(expression)
++
+     def currenttimestamp_sql(self, expression: exp.CurrentTimestamp) -> str:
+         prefix, suffix = ("(", ")") if expression.this else ("", "")
+         return self.func("CURRENT_TIMESTAMP", expression.this, prefix=prefix, suffix=suffix)
+diff --git a/sqlglot/parsers/teradata.py b/sqlglot/parsers/teradata.py
+index 13659b6..46e1472 100644
+--- a/sqlglot/parsers/teradata.py
++++ b/sqlglot/parsers/teradata.py
+@@ -100,6 +100,43 @@ class TeradataParser(parser.Parser):
+         TokenType.DSTAR: exp.Pow,
+     }
+ 
++    def _parse_window(self, this: exp.Expr | None, alias: bool = False) -> exp.Expr | None:
++        window = super()._parse_window(this, alias)
++
++        if (
++            isinstance(window, exp.Window)
++            and window.args.get("order")
++            and not window.args.get("spec")
++            and (aggregate := window.this.find(exp.AggFunc))
++            and not isinstance(
++                aggregate,
++                (
++                    exp.CumeDist,
++                    exp.DenseRank,
++                    exp.FirstValue,
++                    exp.Lag,
++                    exp.LastValue,
++                    exp.Lead,
++                    exp.Ntile,
++                    exp.NthValue,
++                    exp.PercentRank,
++                    exp.Rank,
++                ),
++            )
++        ):
++            window.set(
++                "spec",
++                exp.WindowSpec(
++                    kind="ROWS",
++                    start="UNBOUNDED",
++                    start_side="PRECEDING",
++                    end="UNBOUNDED",
++                    end_side="FOLLOWING",
++                ),
++            )
++
++        return window
++
+     def _parse_translate(self) -> exp.TranslateCharacters:
+         this = self._parse_assignment()
+         self._match(TokenType.USING)

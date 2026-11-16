@@ -1,0 +1,59 @@
+diff --git a/sqlglot/optimizer/qualify.py b/sqlglot/optimizer/qualify.py
+index 07d1395..2ff4fd9 100644
+--- a/sqlglot/optimizer/qualify.py
++++ b/sqlglot/optimizer/qualify.py
+@@ -107,6 +107,8 @@ def qualify(
+         expression = quote_identifiers_func(expression, dialect=dialect, identify=identify)
+ 
+     if validate_qualify_columns:
+-        validate_qualify_columns_func(expression, sql=sql)
++        validate_qualify_columns_func(
++            expression, sql=sql, unnest_column_only=dialect.UNNEST_COLUMN_ONLY
++        )
+ 
+     return expression
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index c88ce8f..e0532c2 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -113,15 +113,35 @@ def qualify_columns(
+     return expression
+ 
+ 
+-def validate_qualify_columns(expression: E, sql: t.Optional[str] = None) -> E:
++def validate_qualify_columns(
++    expression: E, sql: t.Optional[str] = None, unnest_column_only: bool = False
++) -> E:
+     """Raise an `OptimizeError` if any columns aren't qualified"""
+     all_unqualified_columns = []
+     for scope in traverse_scope(expression):
+         if isinstance(scope.expression, exp.Select):
+-            unqualified_columns = scope.unqualified_columns
+-
+-            if scope.external_columns and not scope.is_correlated_subquery and not scope.pivots:
+-                column = scope.external_columns[0]
++            unnest_alias_columns = set()
++            if unnest_column_only:
++                unnest_alias_columns = {
++                    name
++                    for _, source in scope.selected_sources.values()
++                    if isinstance(source, Scope) and isinstance(source.expression, exp.Unnest)
++                    for name in source.expression.alias_column_names
++                }
++
++            unqualified_columns = [
++                column
++                for column in scope.unqualified_columns
++                if column.name not in unnest_alias_columns
++            ]
++            external_columns = [
++                column
++                for column in scope.external_columns
++                if column.name not in unnest_alias_columns
++            ]
++
++            if external_columns and not scope.is_correlated_subquery and not scope.pivots:
++                column = external_columns[0]
+                 for_table = f" for table: '{column.table}'" if column.table else ""
+                 line = column.this.meta.get("line")
+                 col = column.this.meta.get("col")

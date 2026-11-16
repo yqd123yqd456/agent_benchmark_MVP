@@ -1,0 +1,70 @@
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 0e0f965..eb8fda6 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -1839,6 +1839,7 @@ class ColumnDef(Expression):
+         "position": False,
+         "default": False,
+         "output": False,
++        "mode": False,
+     }
+ 
+     @property
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 10ab958..afb0823 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1061,6 +1061,8 @@ class Generator(metaclass=_Generator):
+         kind = self.sql(expression, "kind")
+         constraints = self.expressions(expression, key="constraints", sep=" ", flat=True)
+         exists = "IF NOT EXISTS " if expression.args.get("exists") else ""
++        mode = self.sql(expression, "mode")
++        mode = f"{mode} " if mode else ""
+         kind = f"{sep}{kind}" if kind else ""
+         constraints = f" {constraints}" if constraints else ""
+         position = self.sql(expression, "position")
+@@ -1069,7 +1071,7 @@ class Generator(metaclass=_Generator):
+         if expression.find(exp.ComputedColumnConstraint) and not self.COMPUTED_COLUMN_WITH_TYPE:
+             kind = ""
+ 
+-        return f"{exists}{column}{kind}{constraints}{position}"
++        return f"{mode}{exists}{column}{kind}{constraints}{position}"
+ 
+     def columnconstraint_sql(self, expression: exp.ColumnConstraint) -> str:
+         this = self.sql(expression, "this")
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index ffb37f0..d745579 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6237,8 +6237,30 @@ class Parser(metaclass=_Parser):
+     def _parse_user_defined_function_expression(self) -> t.Optional[exp.Expression]:
+         return self._parse_statement()
+ 
++    FUNCTION_PARAMETER_MODES = ("IN", "OUT", "INOUT", "VARIADIC")
++
+     def _parse_function_parameter(self) -> t.Optional[exp.Expression]:
+-        return self._parse_column_def(this=self._parse_id_var(), computed_column=False)
++        mode = None
++        start = self._index
++
++        # A mode keyword is only a mode if it isn't itself the parameter name, i.e. if it's
++        # not directly followed by a type (e.g. `out INT` declares a parameter named `out`)
++        if self._curr and self._curr.text.upper() in self.FUNCTION_PARAMETER_MODES:
++            mode_token = self._curr
++            self._advance()
++            is_name = self._curr is None or self._curr.token_type in self.TYPE_TOKENS or (
++                self._curr.token_type in (TokenType.COMMA, TokenType.R_PAREN)
++            )
++
++            if is_name:
++                self._retreat(start)
++            else:
++                mode = exp.var(mode_token.text.upper())
++
++        param = self._parse_column_def(this=self._parse_id_var(), computed_column=False)
++        if mode and isinstance(param, exp.ColumnDef):
++            param.set("mode", mode)
++        return param
+ 
+     def _parse_user_defined_function(
+         self, kind: t.Optional[TokenType] = None

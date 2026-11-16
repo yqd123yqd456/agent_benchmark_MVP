@@ -1,0 +1,31 @@
+diff --git a/sqlglot/generators/hive.py b/sqlglot/generators/hive.py
+index fad89c3..b142f9f 100644
+--- a/sqlglot/generators/hive.py
++++ b/sqlglot/generators/hive.py
+@@ -294,6 +294,9 @@ class HiveGenerator(generator.Generator):
+         exp.DiToDate: lambda self, e: (
+             f"TO_DATE(CAST({self.sql(e, 'this')} AS STRING), {HIVE_DATEINT_FORMAT})"
+         ),
++        exp.StabilityProperty: lambda self, e: (
++            "DETERMINISTIC" if e.name == "IMMUTABLE" else "NOT DETERMINISTIC"
++        ),
+         exp.StorageHandlerProperty: lambda self, e: f"STORED BY {self.sql(e, 'this')}",
+         exp.FromBase64: rename_func("UNBASE64"),
+         exp.GenerateSeries: sequence_sql,
+diff --git a/sqlglot/parsers/hive.py b/sqlglot/parsers/hive.py
+index 2ac5f81..8d1d88a 100644
+--- a/sqlglot/parsers/hive.py
++++ b/sqlglot/parsers/hive.py
+@@ -140,6 +140,12 @@ class HiveParser(parser.Parser):
+         "CHANGE": lambda self: self._parse_alter_table_change(),
+     }
+ 
++    def _parse_property(self) -> exp.Expr | list[exp.Expr] | None:
++        if self._match_text_seq("NOT", "DETERMINISTIC"):
++            return self.expression(exp.StabilityProperty(this=exp.Literal.string("VOLATILE")))
++
++        return super()._parse_property()
++
+     def _parse_transform(self) -> exp.Transform | exp.QueryTransform | None:
+         if not self._match(TokenType.L_PAREN, advance=False):
+             self._retreat(self._index - 1)

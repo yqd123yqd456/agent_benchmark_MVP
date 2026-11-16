@@ -1,0 +1,63 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 46524c0..2837e7b 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -351,6 +351,8 @@ class Parser:
+             Set to -1 (default) to disable the check.
+     """
+ 
++    QUOTED_TYPE_NAMES: t.ClassVar[set[str]] = set()
++
+     __slots__ = (
+         "error_level",
+         "error_message_context",
+@@ -6506,19 +6508,26 @@ class Parser:
+                 any_token=False, tokens=(TokenType.VAR,)
+             )
+             if isinstance(identifier, exp.Identifier):
+-                try:
+-                    tokens = self.dialect.tokenize(identifier.name)
+-                except TokenError:
+-                    tokens = None
+-
+-                if tokens and (type_token := tokens[0].token_type) in self.TYPE_TOKENS:
+-                    if len(tokens) > 1:
+-                        return exp.DataType.from_str(identifier.name, dialect=self.dialect)
+-                elif self.dialect.SUPPORTS_USER_DEFINED_TYPES:
++                if (
++                    identifier.quoted
++                    and identifier.name in self.QUOTED_TYPE_NAMES
++                    and self.dialect.SUPPORTS_USER_DEFINED_TYPES
++                ):
+                     this = self._parse_user_defined_type(identifier)
+                 else:
+-                    self._retreat(self._index - 1)
+-                    return None
++                    try:
++                        tokens = self.dialect.tokenize(identifier.name)
++                    except TokenError:
++                        tokens = None
++
++                    if tokens and (type_token := tokens[0].token_type) in self.TYPE_TOKENS:
++                        if len(tokens) > 1:
++                            return exp.DataType.from_str(identifier.name, dialect=self.dialect)
++                    elif self.dialect.SUPPORTS_USER_DEFINED_TYPES:
++                        this = self._parse_user_defined_type(identifier)
++                    else:
++                        self._retreat(self._index - 1)
++                        return None
+             else:
+                 return None
+ 
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index f25fe6a..9a137fa 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -84,6 +84,7 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
+ 
+ 
+ class PostgresParser(parser.Parser):
++    QUOTED_TYPE_NAMES = {"char"}
+     SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT = True
+ 
+     PROPERTY_PARSERS = {

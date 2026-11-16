@@ -1,0 +1,121 @@
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 9870a40..1f7dea1 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -130,6 +130,22 @@ def flatten(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
++def _flatten_concat(expression: exp.Expr) -> t.Iterator[exp.Expr]:
++    """
++    Like `Expr.flatten`, but keeps the parentheses around a NOT operand: NOT binds more loosely
++    than the concatenation operator, so dropping them would change the meaning.
++    """
++    for node in expression.dfs(
++        prune=lambda n: bool(n.parent and type(n) is not expression.__class__)
++    ):
++        if type(node) is expression.__class__:
++            continue
++        if isinstance(node, exp.Paren) and isinstance(node.this, exp.Not):
++            yield node
++        else:
++            yield node.unnest() if not node.is_subquery else node
++
++
+ def simplify_parens(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
+     if not isinstance(expression, exp.Paren):
+         return expression
+@@ -167,6 +183,11 @@ def simplify_parens(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
+         or (
+             not isinstance(this, exp.Binary)
+             and not (isinstance(this, (exp.Not, exp.Is)) and parent_is_predicate)
++            and not (
++                isinstance(this, exp.Not)
++                and isinstance(parent, exp.Binary)
++                and not isinstance(parent, exp.Connector)
++            )
+         )
+         or (isinstance(this, exp.Add) and isinstance(parent, exp.Add))
+         or (isinstance(this, exp.Mul) and isinstance(parent, exp.Mul))
+@@ -315,6 +336,47 @@ def _parenthesize_nested_connector(expression: exp.Expr, parent: exp.Expr | None
+     return expression
+ 
+ 
++def _operator_precedence(expression: exp.Expr) -> int | None:
++    """Relative binding strength of an operator, or None if it is not known."""
++    if isinstance(expression, (exp.Neg, exp.BitwiseNot)):
++        return 6
++    if isinstance(expression, (exp.Mul, exp.Div, exp.IntDiv, exp.Mod)):
++        return 5
++    if isinstance(expression, (exp.Add, exp.Sub)):
++        return 4
++    if isinstance(expression, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE, exp.NullSafeEQ)):
++        return 3
++    if isinstance(expression, exp.Not):
++        return 2
++    if isinstance(expression, exp.And):
++        return 1
++    if isinstance(expression, exp.Or):
++        return 0
++    return None
++
++
++def _parenthesize_replacement(replacement: exp.Expr, parent: exp.Expr | None) -> exp.Expr:
++    """
++    Wraps an expression that is substituted into an operator context in parentheses, unless
++    its operator binds strictly tighter than the parent operator, in which case grouping is kept.
++    """
++    if not isinstance(replacement, (exp.Binary, exp.Unary)) or not isinstance(
++        parent, (exp.Binary, exp.Unary)
++    ):
++        return replacement
++
++    child_precedence = _operator_precedence(replacement)
++    parent_precedence = _operator_precedence(parent)
++    if (
++        child_precedence is not None
++        and parent_precedence is not None
++        and child_precedence > parent_precedence
++    ):
++        return replacement
++
++    return exp.paren(replacement, copy=False)
++
++
+ def always_true(expression: object) -> bool:
+     return (isinstance(expression, exp.Boolean) and expression.this) or (
+         isinstance(expression, exp.Literal) and expression.is_number and not is_zero(expression)
+@@ -1416,7 +1478,7 @@ class Simplifier:
+ 
+         new_args = []
+         for is_string_group, group in itertools.groupby(
+-            expressions or expression.flatten(), lambda e: e.is_string
++            expressions or _flatten_concat(expression), lambda e: e.is_string
+         ):
+             if is_string_group:
+                 new_args.append(exp.Literal.string(sep.join(string.name for string in group)))
+@@ -1445,17 +1507,20 @@ class Simplifier:
+                     cond = cond.replace(this.pop().eq(cond))
+ 
+                 if always_true(cond):
+-                    return case.args["true"]
++                    return _parenthesize_replacement(case.args["true"], expression.parent)
+ 
+                 if always_false(cond):
+                     case.pop()
+                     if not expression.args["ifs"]:
+-                        return expression.args.get("default") or exp.null()
++                        default = expression.args.get("default") or exp.null()
++                        return _parenthesize_replacement(default, expression.parent)
+         elif isinstance(expression, exp.If) and not isinstance(expression.parent, exp.Case):
+             if always_true(expression.this):
+-                return expression.args["true"]
++                return _parenthesize_replacement(expression.args["true"], expression.parent)
+             if always_false(expression.this):
+-                return expression.args.get("false") or exp.null()
++                return _parenthesize_replacement(
++                    expression.args.get("false") or exp.null(), expression.parent
++                )
+ 
+         return expression
+ 

@@ -1,0 +1,113 @@
+diff --git a/sqlglot/generators/teradata.py b/sqlglot/generators/teradata.py
+index 849091a..9d2aec0 100644
+--- a/sqlglot/generators/teradata.py
++++ b/sqlglot/generators/teradata.py
+@@ -12,6 +12,8 @@ from sqlglot.dialects.dialect import (
+ )
+ from collections import defaultdict
+ 
++from sqlglot.parsers.teradata import is_teradata_window_aggregate, is_whole_partition_frame
++
+ 
+ def _date_add_sql(
+     kind: t.Literal["+", "-"],
+@@ -96,6 +98,19 @@ class TeradataGenerator(generator.Generator):
+         exp.Quarter: lambda self, e: self.sql(exp.Extract(this="QUARTER", expression=e.this)),
+     }
+ 
++    def window_sql(self, expression: exp.Window) -> str:
++        # The whole-partition frame is the default for window aggregates with ORDER BY in
++        # Teradata, so it is omitted when generating Teradata SQL
++        if (
++            expression.args.get("order")
++            and is_whole_partition_frame(expression.args.get("spec"))
++            and is_teradata_window_aggregate(expression)
++        ):
++            expression = expression.copy()
++            expression.set("spec", None)
++
++        return super().window_sql(expression)
++
+     def currenttimestamp_sql(self, expression: exp.CurrentTimestamp) -> str:
+         prefix, suffix = ("(", ")") if expression.this else ("", "")
+         return self.func("CURRENT_TIMESTAMP", expression.this, prefix=prefix, suffix=suffix)
+diff --git a/sqlglot/parsers/teradata.py b/sqlglot/parsers/teradata.py
+index 13659b6..f97fa8a 100644
+--- a/sqlglot/parsers/teradata.py
++++ b/sqlglot/parsers/teradata.py
+@@ -7,6 +7,44 @@ from sqlglot.helper import seq_get
+ from sqlglot.tokens import TokenType
+ from sqlglot.trie import new_trie
+ 
++# Aggregate-like functions that are really ranking / navigation functions. These do not
++# take the whole-partition frame that Teradata applies implicitly to window aggregates.
++RANKING_AND_NAVIGATION_FUNCS: tuple[type[exp.Expr], ...] = (
++    exp.CumeDist,
++    exp.DenseRank,
++    exp.FirstValue,
++    exp.Lag,
++    exp.LastValue,
++    exp.Lead,
++    exp.NthValue,
++    exp.Ntile,
++    exp.PercentRank,
++    exp.Rank,
++    exp.RowNumber,
++)
++
++
++def is_teradata_window_aggregate(window: exp.Expr) -> bool:
++    """Whether `window` is a window aggregate, i.e. an aggregate (not ranking/navigation) OVER (...)."""
++    return (
++        isinstance(window, exp.Window)
++        and isinstance(window.this, exp.AggFunc)
++        and not isinstance(window.this, RANKING_AND_NAVIGATION_FUNCS)
++    )
++
++
++def is_whole_partition_frame(spec: exp.Expr | None) -> bool:
++    """Whether `spec` is `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`."""
++    return (
++        isinstance(spec, exp.WindowSpec)
++        and spec.args.get("kind") == "ROWS"
++        and spec.args.get("start") == "UNBOUNDED"
++        and spec.args.get("start_side") == "PRECEDING"
++        and spec.args.get("end") == "UNBOUNDED"
++        and spec.args.get("end_side") == "FOLLOWING"
++        and not spec.args.get("exclude")
++    )
++
+ 
+ class TeradataParser(parser.Parser):
+     TABLESAMPLE_CSV = True
+@@ -17,6 +55,30 @@ class TeradataParser(parser.Parser):
+         TokenType.SEMI,
+     }
+ 
++    def _parse_window(self, this: exp.Expr | None, alias: bool = False) -> exp.Expr | None:
++        window = super()._parse_window(this, alias=alias)
++
++        # In Teradata, a window aggregate with ORDER BY and no frame covers the whole partition,
++        # unlike the ANSI default (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW). Make the
++        # frame explicit so that other dialects generate the correct semantics.
++        if (
++            is_teradata_window_aggregate(window)
++            and window.args.get("order")
++            and not window.args.get("spec")
++        ):
++            window.set(
++                "spec",
++                exp.WindowSpec(
++                    kind="ROWS",
++                    start="UNBOUNDED",
++                    start_side="PRECEDING",
++                    end="UNBOUNDED",
++                    end_side="FOLLOWING",
++                ),
++            )
++
++        return window
++
+     CHARSET_TRANSLATORS: t.ClassVar = {
+         "GRAPHIC_TO_KANJISJIS",
+         "GRAPHIC_TO_LATIN",

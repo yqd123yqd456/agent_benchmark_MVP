@@ -1,0 +1,34 @@
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 589899e..1df84eb 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -70,6 +70,29 @@ class DatabricksGenerator(SparkGenerator):
+         exp.DType.NULL: "VOID",
+     }
+ 
++    TIMESTAMP_TYPE_NAMES = frozenset({"TIMESTAMP", "TIMESTAMP_NTZ", "TIMESTAMP_LTZ"})
++
++    def datatype_sql(self, expression: exp.DataType) -> str:
++        # Databricks only accepts a parameterless TIMESTAMP or a fractional precision in [6, 9]
++        type_value = expression.this
++        if (
++            not expression.args.get("nested")
++            and expression.expressions
++            and isinstance(type_value, exp.DType)
++            and self.TYPE_MAPPING.get(type_value, type_value.value) in self.TIMESTAMP_TYPE_NAMES
++        ):
++            param = expression.expressions[0]
++            value = param.this if isinstance(param, exp.DataTypeParam) else param
++            if (
++                isinstance(value, exp.Literal)
++                and value.is_number
++                and not (6 <= int(value.to_py()) <= 9)
++            ):
++                expression = expression.copy()
++                expression.set("expressions", [])
++
++        return super().datatype_sql(expression)
++
+     def create_sql(self, expression: exp.Create) -> str:
+         body = expression.expression
+         if (

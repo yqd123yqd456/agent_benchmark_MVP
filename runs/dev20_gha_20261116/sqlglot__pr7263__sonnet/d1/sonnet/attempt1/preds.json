@@ -1,0 +1,7 @@
+{
+  "sqlglot__pr7263": {
+    "model_name_or_path": "anthropic/claude-sonnet-5-5",
+    "instance_id": "sqlglot__pr7263",
+    "model_patch": "diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py\nindex 90037e4..192f0cd 100644\n--- a/sqlglot/dialects/duckdb.py\n+++ b/sqlglot/dialects/duckdb.py\n@@ -3850,6 +3850,24 @@ class DuckDB(Dialect):\n             return super().hexstring_sql(expression, binary_function_repr=\"UNHEX\")\n \n         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:\n+            week_unit = expression.args.get(\"unit\")\n+            if isinstance(week_unit, exp.WeekStart):\n+                start_dow = _week_unit_to_dow(week_unit)\n+                if start_dow is not None:\n+                    date = expression.this\n+                    trunc = _build_week_trunc_expression(date, start_dow)\n+                    if start_dow == 1:\n+                        return self.sql(trunc)\n+\n+                    shift_days = 1 if start_dow == 7 else 1 - start_dow\n+                    shifted_back = exp.DateAdd(\n+                        this=trunc,\n+                        expression=exp.Interval(\n+                            this=exp.Literal.string(str(-shift_days)), unit=exp.var(\"DAY\")\n+                        ),\n+                    )\n+                    return self.sql(exp.cast(shifted_back, exp.DType.DATE))\n+\n             unit = unit_to_str(expression)\n             date = expression.this\n             result = self.func(\"DATE_TRUNC\", unit, date)\n"
+  }
+}

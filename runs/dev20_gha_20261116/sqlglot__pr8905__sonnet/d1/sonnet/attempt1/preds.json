@@ -1,0 +1,7 @@
+{
+  "sqlglot__pr8905": {
+    "model_name_or_path": "anthropic/claude-sonnet-5-5",
+    "instance_id": "sqlglot__pr8905",
+    "model_patch": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..47028be 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -70,6 +70,30 @@ class DatabricksGenerator(SparkGenerator):\n         exp.DType.NULL: \"VOID\",\n     }\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        this = expression.this\n+        params = expression.expressions\n+        if (\n+            params\n+            and isinstance(this, exp.DType)\n+            and self.TYPE_MAPPING.get(this, this.value)\n+            in (\"TIMESTAMP\", \"TIMESTAMP_NTZ\", \"TIMESTAMP_LTZ\")\n+        ):\n+            # Databricks only accepts a parameterless TIMESTAMP or a precision from 6 to 9\n+            param = params[0]\n+            value = param.this if isinstance(param, exp.DataTypeParam) else param\n+            if (\n+                len(params) == 1\n+                and isinstance(value, exp.Literal)\n+                and not value.is_string\n+                and value.is_number\n+                and not 6 <= value.to_py() <= 9\n+            ):\n+                expression = expression.copy()\n+                expression.set(\"expressions\", None)\n+\n+        return super().datatype_sql(expression)\n+\n     def create_sql(self, expression: exp.Create) -> str:\n         body = expression.expression\n         if (\n"
+  }
+}

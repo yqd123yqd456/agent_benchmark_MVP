@@ -1,0 +1,74 @@
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 9870a40..1a6617c 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -130,6 +130,24 @@ def flatten(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
++def _parenthesize_branch(original: exp.Expr, branch: exp.Expr) -> exp.Expr:
++    """
++    Wraps a CASE / IF branch in parentheses if it is an operator expression that is about to
++    replace `original` inside another expression. Unnecessary parentheses are removed later on
++    by `simplify_parens`.
++    """
++    if original.parent and isinstance(branch, (exp.Binary, exp.Unary, exp.Between)):
++        return exp.Paren(this=branch.pop() if branch.parent else branch)
++    return branch
++
++
++def _flatten_concat_operands(expression: exp.Expr) -> t.Iterator[exp.Expr]:
++    for node in expression.flatten(unnest=False):
++        unnested = node.unnest()
++        # `NOT` has lower precedence than `||`, so (NOT a) || b must keep its parentheses
++        yield node if isinstance(unnested, exp.Not) else unnested
++
++
+ def simplify_parens(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
+     if not isinstance(expression, exp.Paren):
+         return expression
+@@ -167,6 +185,11 @@ def simplify_parens(expression: exp.Expr, dialect: DialectType) -> exp.Expr:
+         or (
+             not isinstance(this, exp.Binary)
+             and not (isinstance(this, (exp.Not, exp.Is)) and parent_is_predicate)
++            and not (
++                isinstance(this, exp.Not)
++                and isinstance(parent, exp.Binary)
++                and not isinstance(parent, exp.Connector)
++            )
+         )
+         or (isinstance(this, exp.Add) and isinstance(parent, exp.Add))
+         or (isinstance(this, exp.Mul) and isinstance(parent, exp.Mul))
+@@ -1416,7 +1439,7 @@ class Simplifier:
+ 
+         new_args = []
+         for is_string_group, group in itertools.groupby(
+-            expressions or expression.flatten(), lambda e: e.is_string
++            expressions or _flatten_concat_operands(expression), lambda e: e.is_string
+         ):
+             if is_string_group:
+                 new_args.append(exp.Literal.string(sep.join(string.name for string in group)))
+@@ -1445,17 +1468,19 @@ class Simplifier:
+                     cond = cond.replace(this.pop().eq(cond))
+ 
+                 if always_true(cond):
+-                    return case.args["true"]
++                    return _parenthesize_branch(expression, case.args["true"])
+ 
+                 if always_false(cond):
+                     case.pop()
+                     if not expression.args["ifs"]:
+-                        return expression.args.get("default") or exp.null()
++                        default = expression.args.get("default")
++                        return _parenthesize_branch(expression, default) if default else exp.null()
+         elif isinstance(expression, exp.If) and not isinstance(expression.parent, exp.Case):
+             if always_true(expression.this):
+-                return expression.args["true"]
++                return _parenthesize_branch(expression, expression.args["true"])
+             if always_false(expression.this):
+-                return expression.args.get("false") or exp.null()
++                false = expression.args.get("false")
++                return _parenthesize_branch(expression, false) if false else exp.null()
+ 
+         return expression
+ 

@@ -1,0 +1,73 @@
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index b6de124..c11fb3a 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -419,6 +419,40 @@ class Postgres(Dialect):
+         }
+         PROPERTY_PARSERS.pop("INPUT")
+ 
++        FUNCTION_PARAMETER_MODES = {"IN", "OUT", "INOUT", "VARIADIC"}
++
++        def _parse_function_parameter(self) -> t.Optional[exp.Expression]:
++            if not (
++                self._curr
++                and self._curr.token_type != TokenType.IDENTIFIER
++                and self._curr.text.upper() in self.FUNCTION_PARAMETER_MODES
++            ):
++                return super()._parse_function_parameter()
++
++            start = self._index
++            mode = self._curr.text.upper()
++
++            # The parameter name is optional, so `out INT` declares a parameter named "out"
++            parsed = super()._parse_function_parameter()
++            if (
++                isinstance(parsed, exp.ColumnDef)
++                and parsed.args.get("kind")
++                and (
++                    not self._curr
++                    or self._curr.token_type in (TokenType.COMMA, TokenType.R_PAREN)
++                )
++            ):
++                return parsed
++
++            self._retreat(start + 1)
++            param = super()._parse_function_parameter()
++            if isinstance(param, exp.ColumnDef):
++                param.set("mode", exp.var(mode))
++                return param
++
++            self._retreat(start)
++            return super()._parse_function_parameter()
++
+         PLACEHOLDER_PARSERS = {
+             **parser.Parser.PLACEHOLDER_PARSERS,
+             TokenType.PLACEHOLDER: lambda self: self.expression(exp.Placeholder, jdbc=True),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 0e0f965..eb8fda6 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -1839,6 +1839,7 @@ class ColumnDef(Expression):
+         "position": False,
+         "default": False,
+         "output": False,
++        "mode": False,
+     }
+ 
+     @property
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 10ab958..ae6c489 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1069,7 +1069,10 @@ class Generator(metaclass=_Generator):
+         if expression.find(exp.ComputedColumnConstraint) and not self.COMPUTED_COLUMN_WITH_TYPE:
+             kind = ""
+ 
+-        return f"{exists}{column}{kind}{constraints}{position}"
++        mode = self.sql(expression, "mode")
++        mode = f"{mode} " if mode else ""
++
++        return f"{exists}{mode}{column}{kind}{constraints}{position}"
+ 
+     def columnconstraint_sql(self, expression: exp.ColumnConstraint) -> str:
+         this = self.sql(expression, "this")

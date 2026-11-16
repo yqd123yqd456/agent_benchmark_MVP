@@ -1,0 +1,104 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 97667a8..2d80861 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2807,6 +2807,13 @@ class Parser:
+         func_call = self._parse_column()
+         return self.expression(exp.TriggerExecute(this=func_call))
+ 
++    def _match_property_parser(self) -> t.Callable | None:
++        if self._match_text_seq("CHARACTER", "SET"):
++            return self.PROPERTY_PARSERS["CHARACTER SET"]
++        if self._match_texts(self.PROPERTY_PARSERS):
++            return self.PROPERTY_PARSERS[self._prev.text.upper()]
++        return None
++
+     def _parse_property_before(self) -> exp.Expr | list[exp.Expr] | None:
+         # only used for teradata currently
+         self._match(TokenType.COMMA)
+@@ -2823,8 +2830,8 @@ class Parser:
+             "maximum": self._match_texts(("MAX", "MAXIMUM")),
+         }
+ 
+-        if self._match_texts(self.PROPERTY_PARSERS):
+-            parser = self.PROPERTY_PARSERS[self._prev.text.upper()]
++        parser = self._match_property_parser()
++        if parser:
+             try:
+                 return parser(self, **{k: v for k, v in kwargs.items() if v})
+             except TypeError:
+@@ -2836,11 +2843,12 @@ class Parser:
+         return self._parse_wrapped_csv(self._parse_property)
+ 
+     def _parse_property(self) -> exp.Expr | list[exp.Expr] | None:
+-        if self._match_texts(self.PROPERTY_PARSERS):
+-            return self.PROPERTY_PARSERS[self._prev.text.upper()](self)
++        parser = self._match_property_parser()
++        if parser:
++            return parser(self)
+ 
+-        if self._match(TokenType.DEFAULT) and self._match_texts(self.PROPERTY_PARSERS):
+-            return self.PROPERTY_PARSERS[self._prev.text.upper()](self, default=True)
++        if self._match(TokenType.DEFAULT) and (parser := self._match_property_parser()):
++            return parser(self, default=True)
+ 
+         if self._match_text_seq("COMPOUND", "SORTKEY"):
+             return self._parse_sortkey(compound=True)
+@@ -7225,10 +7233,11 @@ class Parser:
+         # as a property.
+         properties = []
+         while True:
+-            if self._match_texts(self.PROPERTY_PARSERS):
+-                prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self)
+-            elif self._match(TokenType.DEFAULT) and self._match_texts(self.PROPERTY_PARSERS):
+-                prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self, default=True)
++            parser = self._match_property_parser()
++            if parser:
++                prop = parser(self)
++            elif self._match(TokenType.DEFAULT) and (parser := self._match_property_parser()):
++                prop = parser(self, default=True)
+             else:
+                 break
+             for p in ensure_list(prop):
+@@ -7586,8 +7595,16 @@ class Parser:
+             and self._next.text.upper() in self.PROCEDURE_OPTIONS
+         )
+ 
+-        if not procedure_option_follows and self._match_texts(self.CONSTRAINT_PARSERS):
+-            constraint = self.CONSTRAINT_PARSERS[self._prev.text.upper()](self)
++        charset = self._match_text_seq("CHARACTER", "SET")
++        if not procedure_option_follows and (
++            charset or self._match_texts(self.CONSTRAINT_PARSERS)
++        ):
++            parser = (
++                self.CONSTRAINT_PARSERS["CHARACTER SET"]
++                if charset
++                else self.CONSTRAINT_PARSERS[self._prev.text.upper()]
++            )
++            constraint = parser(self)
+             if not constraint:
+                 self._retreat(self._index - 1)
+                 return None
+@@ -8030,7 +8047,9 @@ class Parser:
+             self.raise_error("Expected TYPE after CAST")
+         elif isinstance(to, exp.Identifier):
+             to = exp.DataType.from_str(to.name, dialect=self.dialect, udt=True)
+-        elif to.this == exp.DType.CHAR and self._match(TokenType.CHARACTER_SET):
++        elif to.this == exp.DType.CHAR and (
++            self._match_text_seq("CHARACTER", "SET") or self._match(TokenType.CHARACTER_SET)
++        ):
+             to = exp.DType.CHARACTER_SET.into_expr(kind=self._parse_var_or_string())
+ 
+         return self.build_cast(
+diff --git a/sqlglot/tokens.py b/sqlglot/tokens.py
+index ba0dfec..e25ddf4 100644
+--- a/sqlglot/tokens.py
++++ b/sqlglot/tokens.py
+@@ -244,7 +244,6 @@ class Tokenizer(_TokenizerBase):
+         "CACHE": TokenType.CACHE,
+         "UNCACHE": TokenType.UNCACHE,
+         "CASE": TokenType.CASE,
+-        "CHARACTER SET": TokenType.CHARACTER_SET,
+         "CLUSTER BY": TokenType.CLUSTER_BY,
+         "COLLATE": TokenType.COLLATE,
+         "COLUMN": TokenType.COLUMN,

@@ -1,0 +1,32 @@
+diff --git a/sqlglot/generators/exasol.py b/sqlglot/generators/exasol.py
+index cd44625..e212a6f 100644
+--- a/sqlglot/generators/exasol.py
++++ b/sqlglot/generators/exasol.py
+@@ -55,9 +55,25 @@ def _add_local_prefix_for_aliases(expression: exp.Expr) -> exp.Expr:
+ 
+         def prefix_local(node: exp.Expr, visible_aliases: dict[str, bool]) -> exp.Expr:
+             if isinstance(node, exp.Column) and not node.table:
+-                if node.name in visible_aliases:
++                name = node.name
++                if name in visible_aliases:
++                    match: str | None = name
++                elif not bool(node.this.args.get("quoted")):
++                    # Unquoted identifiers are case-insensitive
++                    match = next(
++                        (
++                            a
++                            for a, quoted in visible_aliases.items()
++                            if not quoted and a.upper() == name.upper()
++                        ),
++                        None,
++                    )
++                else:
++                    match = None
++
++                if match is not None:
+                     return exp.Column(
+-                        this=exp.to_identifier(node.name, quoted=visible_aliases[node.name]),
++                        this=exp.to_identifier(match, quoted=visible_aliases[match]),
+                         table=exp.to_identifier("LOCAL", quoted=False),
+                     )
+             return node

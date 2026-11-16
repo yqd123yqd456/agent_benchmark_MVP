@@ -1,0 +1,42 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 90037e4..59376d1 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -3850,8 +3850,36 @@ class DuckDB(Dialect):
+             return super().hexstring_sql(expression, binary_function_repr="UNHEX")
+ 
+         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
+-            unit = unit_to_str(expression)
+             date = expression.this
++            week_start = _week_unit_to_dow(expression.unit)
++
++            if isinstance(expression.unit, exp.WeekStart) and week_start:
++                if week_start == 1:
++                    unit = exp.Literal.string("WEEK")
++                    result = self.func("DATE_TRUNC", unit, date)
++                else:
++                    shift_days = 1 if week_start == 7 else 1 - week_start
++                    shifted_date = exp.DateAdd(
++                        this=date,
++                        expression=exp.Interval(
++                            this=exp.Literal.string(str(shift_days)), unit=exp.var("DAY")
++                        ),
++                    )
++                    truncated_date = exp.DateTrunc(unit=exp.var("WEEK"), this=shifted_date)
++                    result_shift_days = -shift_days
++                    result_date = exp.DateAdd(
++                        this=truncated_date,
++                        expression=exp.Interval(
++                            this=exp.Literal.string(str(result_shift_days)), unit=exp.var("DAY")
++                        ),
++                    )
++                    result = self.sql(
++                        exp.Cast(this=result_date, to=exp.DataType(this=exp.DType.DATE))
++                    )
++
++                return result
++
++            unit = unit_to_str(expression)
+             result = self.func("DATE_TRUNC", unit, date)
+ 
+             if (
