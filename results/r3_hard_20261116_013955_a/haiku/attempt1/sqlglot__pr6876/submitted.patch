@@ -1,0 +1,58 @@
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index b6de124..abac4f9 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -413,6 +413,28 @@ class Postgres(Dialect):
+     class Parser(parser.Parser):
+         SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT = True
+ 
++        FUNCTION_PARAMETER_MODES = {"IN", "OUT", "INOUT", "VARIADIC"}
++
++        def _parse_function_parameter(self) -> t.Optional[exp.Expression]:
++            index = self._index
++            mode = None
++            if self._curr and self._curr.token_type != TokenType.STRING:
++                text = self._curr.text.upper()
++                if text in self.FUNCTION_PARAMETER_MODES:
++                    mode = self._curr.text.upper()
++                    self._advance()
++
++            param = self._parse_column_def(this=self._parse_id_var(), computed_column=False)
++
++            # A mode keyword directly followed by a type (e.g. `out INT`) is a parameter name, not a mode
++            if mode is not None and not (isinstance(param, exp.ColumnDef) and param.args.get("kind")):
++                self._retreat(index)
++                return super()._parse_function_parameter()
++
++            if mode is not None and isinstance(param, exp.ColumnDef):
++                param.set("mode", exp.var(mode))
++            return param
++
+         PROPERTY_PARSERS = {
+             **parser.Parser.PROPERTY_PARSERS,
+             "SET": lambda self: self.expression(exp.SetConfigProperty, this=self._parse_set()),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 0e0f965..e37f26e 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -1834,6 +1834,7 @@ class ColumnDef(Expression):
+     arg_types = {
+         "this": True,
+         "kind": False,
++        "mode": False,
+         "constraints": False,
+         "exists": False,
+         "position": False,
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 10ab958..7870986 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1058,6 +1058,8 @@ class Generator(metaclass=_Generator):
+ 
+     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+         column = self.sql(expression, "this")
++        mode = self.sql(expression, "mode")
++        column = f"{mode} {column}" if mode else column
+         kind = self.sql(expression, "kind")
+         constraints = self.expressions(expression, key="constraints", sep=" ", flat=True)
+         exists = "IF NOT EXISTS " if expression.args.get("exists") else ""

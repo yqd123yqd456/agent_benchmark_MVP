@@ -1,0 +1,52 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 90037e4..c39ab66 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -836,6 +836,29 @@ def _build_week_trunc_expression(date_expr: exp.Expr, start_dow: int) -> exp.Exp
+     return exp.DateTrunc(unit=exp.var("WEEK"), this=shifted_date)
+ 
+ 
++def _build_week_start_trunc(date_expr: exp.Expr, start_dow: int) -> exp.Expr:
++    """
++    Build a DuckDB expression equivalent to BigQuery's DATE_TRUNC(date, WEEK(<day>)).
++
++    The date is shifted so that DuckDB's Monday-aligned DATE_TRUNC('WEEK', ...) lands on the
++    desired start day, then shifted back. WEEK(MONDAY) needs no shift and is emitted as-is.
++    """
++    shift_days = 1 if start_dow == 7 else 1 - start_dow
++    if shift_days == 0:
++        return exp.DateTrunc(unit=exp.var("WEEK"), this=date_expr)
++
++    shifted = exp.DateAdd(
++        this=date_expr,
++        expression=exp.Interval(this=exp.Literal.string(str(shift_days)), unit=exp.var("DAY")),
++    )
++    truncated = exp.DateTrunc(unit=exp.var("WEEK"), this=shifted)
++    restored = exp.Add(
++        this=truncated,
++        expression=exp.Interval(this=exp.Literal.string(str(-shift_days)), unit=exp.var("DAY")),
++    )
++    return exp.cast(restored, exp.DType.DATE)
++
++
+ def _date_diff_sql(self: DuckDB.Generator, expression: exp.DateDiff) -> str:
+     unit = expression.unit
+ 
+@@ -3850,8 +3873,16 @@ class DuckDB(Dialect):
+             return super().hexstring_sql(expression, binary_function_repr="UNHEX")
+ 
+         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
+-            unit = unit_to_str(expression)
++            unit = expression.unit
+             date = expression.this
++
++            # BigQuery's DATE_TRUNC(date, WEEK(<day>)) truncates to the most recent <day> on or
++            # before the date, whereas DuckDB's DATE_TRUNC('WEEK', ...) always aligns to Monday
++            week_start_dow = _week_unit_to_dow(unit) if isinstance(unit, exp.WeekStart) else None
++            if week_start_dow is not None and date:
++                return self.sql(_build_week_start_trunc(date, week_start_dow))
++
++            unit = unit_to_str(expression)
+             result = self.func("DATE_TRUNC", unit, date)
+ 
+             if (

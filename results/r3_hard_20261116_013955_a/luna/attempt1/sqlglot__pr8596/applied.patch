@@ -1,0 +1,118 @@
+diff --git a/sqlglot/generators/teradata.py b/sqlglot/generators/teradata.py
+index 849091a..360bafa 100644
+--- a/sqlglot/generators/teradata.py
++++ b/sqlglot/generators/teradata.py
+@@ -96,6 +96,24 @@ class TeradataGenerator(generator.Generator):
+         exp.Quarter: lambda self, e: self.sql(exp.Extract(this="QUARTER", expression=e.this)),
+     }
+ 
++    def window_sql(self, expression: exp.Window) -> str:
++        spec = expression.args.get("spec")
++        if (
++            spec
++            and expression.args.get("order")
++            and spec.args.get("kind", "").upper() == "ROWS"
++            and spec.args.get("start") == "UNBOUNDED"
++            and spec.args.get("start_side", "").upper() == "PRECEDING"
++            and spec.args.get("end") == "UNBOUNDED"
++            and spec.args.get("end_side", "").upper() == "FOLLOWING"
++            and spec.args.get("exclude") is None
++            and _is_teradata_window_aggregate(expression.this)
++        ):
++            expression = expression.copy()
++            expression.set("spec", None)
++
++        return super().window_sql(expression)
++
+     def currenttimestamp_sql(self, expression: exp.CurrentTimestamp) -> str:
+         prefix, suffix = ("(", ")") if expression.this else ("", "")
+         return self.func("CURRENT_TIMESTAMP", expression.this, prefix=prefix, suffix=suffix)
+@@ -180,3 +198,26 @@ class TeradataGenerator(generator.Generator):
+             return f"({multiplier} * {super().interval_sql(exp.Interval(this=expression.this, unit=exp.var('DAY')))})"
+ 
+         return super().interval_sql(expression)
++
++
++_TERADATA_WINDOW_ONLY_FUNCS = (
++    exp.CumeDist,
++    exp.DenseRank,
++    exp.FirstValue,
++    exp.Lag,
++    exp.LastValue,
++    exp.Lead,
++    exp.Ntile,
++    exp.NthValue,
++    exp.PercentRank,
++    exp.Rank,
++)
++
++
++def _is_teradata_window_aggregate(expression: exp.Expr) -> bool:
++    while isinstance(expression, (exp.Filter, exp.IgnoreNulls, exp.RespectNulls)):
++        expression = expression.this
++
++    return isinstance(expression, exp.AggFunc) and not isinstance(
++        expression, _TERADATA_WINDOW_ONLY_FUNCS
++    )
+diff --git a/sqlglot/parsers/teradata.py b/sqlglot/parsers/teradata.py
+index 13659b6..3d380ff 100644
+--- a/sqlglot/parsers/teradata.py
++++ b/sqlglot/parsers/teradata.py
+@@ -63,6 +63,30 @@ class TeradataParser(parser.Parser):
+         TokenType.LOCK: lambda self: self._parse_locking_statement(),
+     }
+ 
++    def _parse_window(self, this: exp.Expr | None, alias: bool = False) -> exp.Expr | None:
++        window = super()._parse_window(this, alias=alias)
++
++        if (
++            isinstance(window, exp.Window)
++            and window.args.get("order")
++            and window.args.get("spec") is None
++            and _is_teradata_window_aggregate(window.this)
++        ):
++            window.set(
++                "spec",
++                self.expression(
++                    exp.WindowSpec(
++                        kind="ROWS",
++                        start="UNBOUNDED",
++                        start_side="PRECEDING",
++                        end="UNBOUNDED",
++                        end_side="FOLLOWING",
++                    )
++                ),
++            )
++
++        return window
++
+     def _parse_locking_statement(self) -> exp.LockingStatement:
+         # Reuse exp.LockingProperty parsing for the lock kind, type etc
+         locking_property = self._parse_locking()
+@@ -206,3 +230,26 @@ class TeradataParser(parser.Parser):
+             this = self.expression(exp.FormatPhrase(this=this, format=fmt_string))
+ 
+         return this
++
++
++_TERADATA_WINDOW_ONLY_FUNCS = (
++    exp.CumeDist,
++    exp.DenseRank,
++    exp.FirstValue,
++    exp.Lag,
++    exp.LastValue,
++    exp.Lead,
++    exp.Ntile,
++    exp.NthValue,
++    exp.PercentRank,
++    exp.Rank,
++)
++
++
++def _is_teradata_window_aggregate(expression: exp.Expr) -> bool:
++    while isinstance(expression, (exp.Filter, exp.IgnoreNulls, exp.RespectNulls)):
++        expression = expression.this
++
++    return isinstance(expression, exp.AggFunc) and not isinstance(
++        expression, _TERADATA_WINDOW_ONLY_FUNCS
++    )

@@ -1,0 +1,69 @@
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index b6de124..572e0e6 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -413,6 +413,37 @@ class Postgres(Dialect):
+     class Parser(parser.Parser):
+         SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT = True
+ 
++        def _parse_function_parameter(self) -> t.Optional[exp.Expression]:
++            arg_mode = None
++            current = self._curr
++            next_token = self._next
++            type_token = seq_get(self._tokens, self._index + 2)
++
++            if (
++                current
++                and current.text.upper() in {"IN", "OUT", "INOUT", "VARIADIC"}
++                and next_token
++                and type_token
++                and type_token.token_type
++                not in {
++                    TokenType.COMMA,
++                    TokenType.R_PAREN,
++                    TokenType.L_PAREN,
++                    TokenType.L_BRACKET,
++                    TokenType.DEFAULT,
++                    TokenType.EQ,
++                }
++            ):
++                arg_mode = current.text.upper()
++                self._advance()
++
++            parameter = self._parse_column_def(
++                this=self._parse_id_var(), computed_column=False
++            )
++            if parameter and arg_mode:
++                parameter.set("arg_mode", arg_mode)
++            return parameter
++
+         PROPERTY_PARSERS = {
+             **parser.Parser.PROPERTY_PARSERS,
+             "SET": lambda self: self.expression(exp.SetConfigProperty, this=self._parse_set()),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 0e0f965..a56fd59 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -1839,6 +1839,7 @@ class ColumnDef(Expression):
+         "position": False,
+         "default": False,
+         "output": False,
++        "arg_mode": False,
+     }
+ 
+     @property
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 10ab958..94d0fc6 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1057,7 +1057,9 @@ class Generator(metaclass=_Generator):
+         return f"{position}{this}"
+ 
+     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+-        column = self.sql(expression, "this")
++        arg_mode = expression.args.get("arg_mode")
++        arg_mode = f"{arg_mode} " if arg_mode else ""
++        column = f"{arg_mode}{self.sql(expression, 'this')}"
+         kind = self.sql(expression, "kind")
+         constraints = self.expressions(expression, key="constraints", sep=" ", flat=True)
+         exists = "IF NOT EXISTS " if expression.args.get("exists") else ""
