@@ -1,0 +1,55 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index bbb4515c5..e7e690678 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -1598,6 +1598,7 @@ def build_date_delta(
+ 
+ def build_date_delta_with_interval(
+     expression_class: Type[E],
++    default_unit: str | None = None,
+ ) -> t.Callable[[BuilderArgs], E | None]:
+     def _builder(args: BuilderArgs) -> E | None:
+         if len(args) < 2:
+@@ -1606,7 +1607,13 @@ def build_date_delta_with_interval(
+         interval = args[1]
+ 
+         if not isinstance(interval, exp.Interval):
+-            raise ParseError(f"INTERVAL expression expected but got '{interval}'")
++            if default_unit is None:
++                raise ParseError(f"INTERVAL expression expected but got '{interval}'")
++            return expression_class(
++                this=args[0],
++                expression=interval,
++                unit=exp.Literal.string(default_unit),
++            )
+ 
+         return expression_class(this=args[0], expression=interval.this, unit=unit_to_str(interval))
+ 
+diff --git a/sqlglot/parsers/doris.py b/sqlglot/parsers/doris.py
+index 215731e13..03367205c 100644
+--- a/sqlglot/parsers/doris.py
++++ b/sqlglot/parsers/doris.py
+@@ -2,6 +2,7 @@ from __future__ import annotations
+ 
+ 
+ from sqlglot import exp
++from sqlglot.dialects.dialect import build_date_delta_with_interval
+ from sqlglot.helper import seq_get
+ from sqlglot.parsers.mysql import MySQLParser
+ from sqlglot.tokens import TokenType
+@@ -26,11 +27,15 @@ def _build_date_trunc(args: list[exp.Expr]) -> exp.Expr:
+ class DorisParser(MySQLParser):
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
++        "ADDDATE": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+         "COLLECT_SET": exp.ArrayUniqueAgg.from_arg_list,
++        "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
++        "DATE_SUB": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
+         "DATE_TRUNC": _build_date_trunc,
+         "L2_DISTANCE": exp.EuclideanDistance.from_arg_list,
+         "MONTHS_ADD": exp.AddMonths.from_arg_list,
+         "REGEXP": exp.RegexpLike.from_arg_list,
++        "SUBDATE": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
+         "TO_DATE": exp.TsOrDsToDate.from_arg_list,
+     }
+ 
