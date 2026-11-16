@@ -4,6 +4,11 @@ A benchmark of real bug-fix tasks mined from merged pull requests of
 [tobymao/sqlglot](https://github.com/tobymao/sqlglot), run with
 [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) and graded automatically in Docker.
 
+> **Submission material:** start at [`submission/README.md`](submission/README.md) (guide),
+> [`submission/REPORT.md`](submission/REPORT.md) (report) and
+> [`submission/ACCEPTANCE.md`](submission/ACCEPTANCE.md) (status). The text below is the earlier
+> development README and describes the state on 2026-11-15.
+
 **Status (2026-11-15):** small-scale validation only. Five development tasks are built and
 validated; the grader self-check passes. A real two-task Luna/Haiku pilot completed four
 resolved runs; this is not a formal benchmark result. See

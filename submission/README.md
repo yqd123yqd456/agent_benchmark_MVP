@@ -120,6 +120,7 @@ the five commands above to update the tables.
 | `sqlglot_bench_evidence.zip` | Trajectories, patches, per-test results, logs, validation runs |
 | `sqlglot_bench_ai_chat_logs.zip` | Development chat logs (`submission/scripts/export_chat_logs.py`) |
 
-The archives are larger than 10 MB and are shared through a Google Drive link.
+Sizes on 2026-11-16: main 5.1 MB, evidence 55.4 MB, chat logs 22.1 MB. The main archive fits the
+10 MB limit; the other two are shared through a Google Drive link.
 
 Drive link: **not uploaded yet** (to be added by the project owner).
