@@ -1,0 +1,96 @@
+diff --git a/sqlglot/expressions/ddl.py b/sqlglot/expressions/ddl.py
+index 0cdba74..68e179f 100644
+--- a/sqlglot/expressions/ddl.py
++++ b/sqlglot/expressions/ddl.py
+@@ -340,6 +340,8 @@ class Drop(Expression):
+         "cluster": False,
+         "concurrently": False,
+         "sync": False,
++        "iceberg": False,
++        "restrict": False,
+     }
+ 
+     @property
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index fe31fc5..510a420 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -438,6 +438,9 @@ class Generator:
+     # Whether the CREATE TABLE LIKE statement is supported
+     SUPPORTS_CREATE_TABLE_LIKE = True
+ 
++    # Whether the ICEBERG keyword is supported in DROP ICEBERG TABLE statements
++    DROP_ICEBERG_SUPPORTED = True
++
+     # Whether the LikeProperty needs to be specified inside of the schema clause
+     LIKE_PROPERTY_INSIDE_SCHEMA = False
+ 
+@@ -1678,11 +1681,17 @@ class Generator:
+         on_cluster = f" {on_cluster}" if on_cluster else ""
+         temporary = " TEMPORARY" if expression.args.get("temporary") else ""
+         materialized = " MATERIALIZED" if expression.args.get("materialized") else ""
++        iceberg = (
++            "ICEBERG "
++            if expression.args.get("iceberg") and self.DROP_ICEBERG_SUPPORTED
++            else ""
++        )
+         cascade = " CASCADE" if expression.args.get("cascade") else ""
++        restrict = " RESTRICT" if expression.args.get("restrict") else ""
+         constraints = " CONSTRAINTS" if expression.args.get("constraints") else ""
+         purge = " PURGE" if expression.args.get("purge") else ""
+         sync = " SYNC" if expression.args.get("sync") else ""
+-        return f"DROP{temporary}{materialized} {kind}{concurrently_sql}{exists_sql}{this}{on_cluster}{expressions}{cascade}{constraints}{purge}{sync}"
++        return f"DROP{temporary}{materialized} {iceberg}{kind}{concurrently_sql}{exists_sql}{this}{on_cluster}{expressions}{cascade}{restrict}{constraints}{purge}{sync}"
+ 
+     def set_operation(self, expression: exp.SetOperation) -> str:
+         op_type = type(expression)
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 4874c92..c0befca 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1461,6 +1461,7 @@ class DuckDBGenerator(generator.Generator):
+     SEMI_ANTI_JOIN_WITH_SIDE = False
+     TABLESAMPLE_KEYWORDS = "USING SAMPLE"
+     TABLESAMPLE_SEED_KEYWORD = "REPEATABLE"
++    DROP_ICEBERG_SUPPORTED = False
+     LAST_DAY_SUPPORTS_DATE_PART = False
+     JSON_KEY_VALUE_PAIR_SEP = ","
+     IGNORE_NULLS_IN_FUNC = True
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 8195450..a0eb362 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2264,7 +2264,11 @@ class Parser:
+         temporary = self._match(TokenType.TEMPORARY)
+         materialized = self._match_text_seq("MATERIALIZED")
+ 
+-        kind = self._match_set(self.CREATABLES) and self._prev.text.upper()
++        iceberg = self._match_text_seq("ICEBERG", "TABLE")
++        if iceberg:
++            kind = "TABLE"
++        else:
++            kind = self._match_set(self.CREATABLES) and self._prev.text.upper()
+         if not kind:
+             return self._parse_as_command(start)
+ 
+@@ -2283,6 +2287,9 @@ class Parser:
+         else:
+             expressions = None
+ 
++        cascade = self._match_text_seq("CASCADE")
++        restrict = not cascade and self._match_text_seq("RESTRICT")
++
+         return self.expression(
+             exp.Drop(
+                 exists=if_exists,
+@@ -2291,7 +2298,9 @@ class Parser:
+                 kind=self.dialect.CREATABLE_KIND_MAPPING.get(kind) or kind,
+                 temporary=temporary,
+                 materialized=materialized,
+-                cascade=self._match_text_seq("CASCADE"),
++                iceberg=iceberg,
++                cascade=cascade,
++                restrict=restrict,
+                 constraints=self._match_text_seq("CONSTRAINTS"),
+                 purge=self._match_text_seq("PURGE"),
+                 cluster=cluster,

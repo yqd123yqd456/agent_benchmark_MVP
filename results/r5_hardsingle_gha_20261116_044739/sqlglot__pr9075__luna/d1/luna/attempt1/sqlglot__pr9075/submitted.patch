@@ -1,0 +1,96 @@
+diff --git a/sqlglot/expressions/aggregate.py b/sqlglot/expressions/aggregate.py
+index 6bf6369..b73ec85 100644
+--- a/sqlglot/expressions/aggregate.py
++++ b/sqlglot/expressions/aggregate.py
+@@ -327,3 +327,9 @@ class Variance(Expression, AggFunc):
+ 
+ class VariancePop(Expression, AggFunc):
+     _sql_names = ["VARIANCE_POP", "VAR_POP"]
++
++
++class OracleVariance(Expression, AggFunc):
++    """Oracle VARIANCE, which returns 0 for a single non-NULL value."""
++
++    _sql_names = ["VARIANCE"]
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 0b57afd..637f754 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -89,6 +89,29 @@ def _build_dispatch(
+     return dispatch
+ 
+ 
++def _oracle_variance_sql(self: Generator, expression: exp.OracleVariance) -> str:
++    """Emulate Oracle VARIANCE using sample variance on dialects without it."""
++    if expression.find_ancestor(exp.Window):
++        self.unsupported("Oracle VARIANCE as a window function cannot be transpiled")
++        return self.sql(exp.Variance(this=expression.this.copy()))
++
++    argument = expression.this.copy()
++    return self.sql(
++        exp.Case(
++            ifs=[
++                exp.If(
++                    this=exp.EQ(
++                        this=exp.Count(this=argument.copy()),
++                        expression=exp.Literal.number(1),
++                    ),
++                    true=exp.Literal.number(0),
++                )
++            ],
++            default=exp.Variance(this=argument),
++        )
++    )
++
++
+ class Generator:
+     """
+     Generator converts a given syntax tree to the corresponding SQL string.
+@@ -143,6 +166,7 @@ class Generator:
+         exp.AutoRefreshProperty: lambda self, e: f"AUTO REFRESH {self.sql(e, 'this')}",
+         exp.BackupProperty: lambda self, e: f"BACKUP {self.sql(e, 'this')}",
+         exp.BinaryColumnConstraint: lambda *_: "BINARY",
++        exp.OracleVariance: lambda self, e: _oracle_variance_sql(self, e),
+         exp.CaseSpecificColumnConstraint: lambda _, e: (
+             f"{'NOT ' if e.args.get('not_') else ''}CASESPECIFIC"
+         ),
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index a4da652..ca8ff43 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -14,6 +14,12 @@ from sqlglot.dialects.dialect import (
+ )
+ 
+ 
++def _variance_samp_sql(self: OracleGenerator, expression: exp.Variance) -> str:
++    if isinstance(expression.this, exp.Distinct):
++        self.unsupported("Oracle VAR_SAMP does not support DISTINCT")
++    return rename_func("VAR_SAMP")(self, expression)
++
++
+ def _trim_sql(self: OracleGenerator, expression: exp.Trim) -> str:
+     position = expression.args.get("position")
+ 
+@@ -114,6 +120,8 @@ class OracleGenerator(generator.Generator):
+         ),
+         exp.UtcTimestamp: rename_func("UTC_TIMESTAMP"),
+         exp.UtcTime: rename_func("UTC_TIME"),
++        exp.OracleVariance: rename_func("VARIANCE"),
++        exp.Variance: _variance_samp_sql,
+         exp.VariancePop: rename_func("VAR_POP"),
+         exp.Systimestamp: lambda self, e: "SYSTIMESTAMP",
+         exp.TableSpaceProperty: lambda self, e: f"TABLESPACE {self.sql(e, 'this')}",
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 7bd3cd8..6540033 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -92,6 +92,9 @@ class OracleParser(parser.Parser):
+ 
+     FUNCTION_PARSERS = {
+         **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "CONVERT"},
++        "VARIANCE": lambda self: self._parse_distinct_arg_function(exp.OracleVariance),
++        "VAR_SAMP": lambda self: self._parse_distinct_arg_function(exp.Variance),
++        "VARIANCE_SAMP": lambda self: self._parse_distinct_arg_function(exp.Variance),
+         "JSON_ARRAY": lambda self: self._parse_oracle_json_array(),
+         "JSON_ARRAYAGG": lambda self: self._parse_oracle_json_arrayagg(),
+         "JSON_EXISTS": lambda self: self._parse_json_exists(),

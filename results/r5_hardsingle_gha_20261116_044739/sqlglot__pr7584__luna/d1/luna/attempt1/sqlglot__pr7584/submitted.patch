@@ -1,0 +1,40 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index ccf22dd..9ff165d 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1667,6 +1667,12 @@ class Generator:
+                 else type_value
+             )
+ 
++            # Mappings can include default parameters (e.g. DECIMAL(38, 5)).
++            # Explicit source parameters replace these defaults rather than being
++            # appended to them.
++            if expression.expressions and type_value in self.TYPE_MAPPING:
++                type_sql = type_sql.partition("(")[0]
++
+         if interior:
+             if expr_nested:
+                 nested = f"{self.STRUCT_DELIMITER[0]}{interior}{self.STRUCT_DELIMITER[1]}"
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index f40beac..f1f42f6 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1745,6 +1745,18 @@ class DuckDBGenerator(generator.Generator):
+         exp.DType.BIGDECIMAL: "DECIMAL(38, 5)",
+     }
+ 
++    def datatype_sql(self, expression: exp.DataType) -> str:
++        if expression.is_type(exp.DType.BIGDECIMAL) and expression.expressions:
++            # DuckDB supports at most 38 digits for both DECIMAL precision and scale.
++            # Cap only literal parameters; leave non-literal expressions unchanged.
++            expression = expression.copy()
++            for param in expression.expressions:
++                value = param.this if isinstance(param, exp.DataTypeParam) else None
++                if isinstance(value, exp.Literal) and value.is_int and value.to_py() > 38:
++                    param.set("this", exp.Literal.number(38))
++
++        return super().datatype_sql(expression)
++
+     # https://github.com/duckdb/duckdb/blob/ff7f24fd8e3128d94371827523dae85ebaf58713/third_party/libpg_query/grammar/keywords/reserved_keywords.list#L1-L77
+     RESERVED_KEYWORDS = {
+         "array",

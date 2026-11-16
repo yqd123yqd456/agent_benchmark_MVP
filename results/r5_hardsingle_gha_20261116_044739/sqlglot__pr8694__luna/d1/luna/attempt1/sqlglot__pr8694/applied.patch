@@ -1,0 +1,97 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 4c1c41a..f9c892a 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -416,39 +416,46 @@ class TypeAnnotator:
+ 
+         return {}
+ 
++    def _build_struct_type(
++        self, fields: dict[str, exp.DataType | exp.DType]
++    ) -> exp.DataType | exp.DType:
++        if not fields or any(
++            not kind
++            or (
++                kind.is_type(exp.DType.UNKNOWN)
++                if isinstance(kind, exp.DataType)
++                else kind == exp.DType.UNKNOWN
++            )
++            for kind in fields.values()
++        ):
++            return exp.DType.UNKNOWN
++
++        return exp.DataType(
++            this=exp.DType.STRUCT,
++            expressions=[
++                exp.ColumnDef(
++                    this=exp.to_identifier(name),
++                    kind=kind if isinstance(kind, exp.DataType) else kind.into_expr(),
++                )
++                for name, kind in fields.items()
++            ],
++            nested=True,
++        )
++
+     def annotate_scope(self, scope: Scope) -> None:
+-        if isinstance(self.schema, MappingSchema):
+-            for table_column in scope.table_columns:
+-                source = scope.sources.get(table_column.name)
+-
+-                schema: dict[str, exp.DataType | exp.DType] | None
+-                if any(pivot.alias == table_column.name for pivot in scope.pivots):
+-                    schema = self._get_scope_source_selects(scope, table_column.name)
+-                elif isinstance(source, exp.Table):
+-                    schema = self.schema.find(
+-                        source, raise_on_missing=False, ensure_data_types=True
+-                    )
+-                else:
+-                    schema = None
+-
+-                if isinstance(schema, dict) and schema:
+-                    struct_type = exp.DataType(
+-                        this=exp.DType.STRUCT,
+-                        expressions=[
+-                            exp.ColumnDef(this=exp.to_identifier(str(c)), kind=kind)
+-                            for c, kind in schema.items()
+-                        ],
+-                        nested=True,
+-                    )
+-                    self._set_type(table_column, struct_type)
+-                elif (
+-                    isinstance(source, Scope)
+-                    and isinstance(source.expression, exp.Query)
+-                    and (
+-                        source.expression.meta_get("query_type") or exp.DType.UNKNOWN.into_expr()
+-                    ).is_type(exp.DType.STRUCT)
+-                ):
+-                    self._set_type(table_column, source.expression.meta["query_type"])
++        for table_column in scope.table_columns:
++            source = scope.sources.get(table_column.name)
++
++            schema: dict[str, exp.DataType | exp.DType] | None = None
++            if any(pivot.alias == table_column.name for pivot in scope.pivots):
++                schema = self._get_scope_source_selects(scope, table_column.name)
++            elif isinstance(source, Scope):
++                schema = self._get_source_scope_selects(source)
++            elif isinstance(source, exp.Table) and isinstance(self.schema, MappingSchema):
++                schema = self.schema.find(source, raise_on_missing=False, ensure_data_types=True)
++
++            if isinstance(schema, dict):
++                self._set_type(table_column, self._build_struct_type(schema))
+ 
+         # Iterate through all the expressions of the current scope in post-order, and annotate
+         self._annotate_expression(scope.expression, scope)
+@@ -1059,6 +1066,13 @@ class TypeAnnotator:
+ 
+         if isinstance(query, exp.Query):
+             selects = query.selects
++            if query.args.get("kind") == "STRUCT":
++                fields = {
++                    select.output_name: select.type or exp.DType.UNKNOWN for select in selects
++                }
++                self._set_type(expression, self._build_struct_type(fields))
++                return expression
++
+             if len(selects) == 1:
+                 self._set_type(expression, selects[0].type)
+                 return expression

@@ -1,0 +1,40 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index beb00a8..ac5e28b 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1337,7 +1337,34 @@ class DuckDB(Dialect):
+             exp.DataType: _datatype_sql,
+             exp.Date: _date_sql,
+             exp.DateAdd: _date_delta_to_binary_interval_op(),
+-            exp.DateFromParts: rename_func("MAKE_DATE"),
++            exp.DateFromParts: lambda self, e: self.sql(
++                exp.cast(
++                    exp.Add(
++                        this=exp.Add(
++                            this=exp.func("MAKE_DATE", e.args["year"], exp.Literal.number(1), exp.Literal.number(1)),
++                            expression=exp.Interval(
++                                this=exp.Sub(
++                                    this=exp.Paren(this=e.args["month"])
++                                    if isinstance(e.args["month"], exp.Binary)
++                                    else e.args["month"],
++                                    expression=exp.Literal.number(1),
++                                ),
++                                unit=exp.var("MONTH"),
++                            ),
++                        ),
++                        expression=exp.Interval(
++                            this=exp.Sub(
++                                this=exp.Paren(this=e.args["day"])
++                                if isinstance(e.args["day"], exp.Binary)
++                                else e.args["day"],
++                                expression=exp.Literal.number(1),
++                            ),
++                            unit=exp.var("DAY"),
++                        ),
++                    ),
++                    exp.DataType.Type.DATE,
++                )
++            ),
+             exp.DateSub: _date_delta_to_binary_interval_op(),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,

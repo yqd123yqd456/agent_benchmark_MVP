@@ -1,0 +1,50 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2b9f6ea..b9f16d7 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2466,7 +2466,7 @@ class Parser:
+             return self._parse_whileblock()
+ 
+         expression = self._parse_expression()
+-        expression = self._parse_set_operations(expression) if expression else self._parse_select()
++        expression = self._parse_set_operations(expression) if expression else self._parse_table_select() or self._parse_select()
+ 
+         if isinstance(expression, exp.Subquery) and self._match(TokenType.PIPE_GT, advance=False):
+             expression = self._parse_pipe_syntax_query(expression)
+@@ -4134,6 +4134,26 @@ class Parser:
+ 
+         return query
+ 
++    def _parse_table_select(self) -> exp.Expr | None:
++        if not self._match(TokenType.TABLE):
++            return None
++
++        comments = self._prev_comments
++        only = self._match(TokenType.ONLY)
++        table = self._parse_table_parts(is_db_reference=True)
++        self._match(TokenType.STAR)
++
++        if not table:
++            return None
++
++        if only:
++            table.set("only", True)
++
++        select = self.expression(exp.Select, comments=comments)
++        select.set("expressions", [exp.Star()])
++        select.set("from_", self.expression(exp.From, this=table))
++        return select
++
+     def _parse_select_query(
+         self,
+         nested: bool = False,
+@@ -4188,6 +4208,9 @@ class Parser:
+                 comments=from_.comments,
+             )
+ 
++        if table_select := self._parse_table_select():
++            return table_select
++
+         if self._match(TokenType.SELECT):
+             comments = self._prev_comments
+ 

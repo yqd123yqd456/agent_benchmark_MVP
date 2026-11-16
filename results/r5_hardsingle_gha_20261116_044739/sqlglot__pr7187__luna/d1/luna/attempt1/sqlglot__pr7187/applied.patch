@@ -1,0 +1,41 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 4edff0b..ea2ca03 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -3764,6 +3764,10 @@ class DuckDB(Dialect):
+             this = expression.this
+ 
+             if isinstance(this, self.IGNORE_RESPECT_NULLS_WINDOW_FUNCTIONS):
++                # When an in-call ORDER BY is present, DuckDB places the modifier after it.
++                if isinstance(this.args.get("this"), exp.Order):
++                    return f"{self.sql(this)[:-1]} IGNORE NULLS)"
++
+                 # DuckDB should render IGNORE NULLS only for the general-purpose
+                 # window functions that accept it e.g. FIRST_VALUE(... IGNORE NULLS) OVER (...)
+                 return super().ignorenulls_sql(expression)
+@@ -3778,6 +3782,10 @@ class DuckDB(Dialect):
+ 
+         def respectnulls_sql(self, expression: exp.RespectNulls) -> str:
+             if isinstance(expression.this, self.IGNORE_RESPECT_NULLS_WINDOW_FUNCTIONS):
++                this = expression.this
++                if isinstance(this.args.get("this"), exp.Order):
++                    return f"{self.sql(this)[:-1]} RESPECT NULLS)"
++
+                 # DuckDB should render RESPECT NULLS only for the general-purpose
+                 # window functions that accept it e.g. FIRST_VALUE(... RESPECT NULLS) OVER (...)
+                 return super().respectnulls_sql(expression)
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index de6475b..63160e0 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6501,7 +6501,9 @@ class Parser(metaclass=_Parser):
+             this = self._parse_select_or_expression(alias=alias)
+ 
+         return self._parse_limit(
+-            self._parse_order(self._parse_having_max(self._parse_respect_or_ignore_nulls(this)))
++            self._parse_respect_or_ignore_nulls(
++                self._parse_order(self._parse_having_max(self._parse_respect_or_ignore_nulls(this)))
++            )
+         )
+ 
+     def _parse_schema(self, this: t.Optional[exp.Expr] = None) -> t.Optional[exp.Expr]:

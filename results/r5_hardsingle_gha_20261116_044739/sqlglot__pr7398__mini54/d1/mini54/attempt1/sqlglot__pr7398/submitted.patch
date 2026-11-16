@@ -1,0 +1,76 @@
+diff --git a/sqlglot/expressions/ddl.py b/sqlglot/expressions/ddl.py
+index 0cdba74..756a709 100644
+--- a/sqlglot/expressions/ddl.py
++++ b/sqlglot/expressions/ddl.py
+@@ -335,6 +335,8 @@ class Drop(Expression):
+         "temporary": False,
+         "materialized": False,
+         "cascade": False,
++        "restrict": False,
++        "iceberg": False,
+         "constraints": False,
+         "purge": False,
+         "cluster": False,
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index fe31fc5..ad7abff 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1678,11 +1678,12 @@ class Generator:
+         on_cluster = f" {on_cluster}" if on_cluster else ""
+         temporary = " TEMPORARY" if expression.args.get("temporary") else ""
+         materialized = " MATERIALIZED" if expression.args.get("materialized") else ""
+-        cascade = " CASCADE" if expression.args.get("cascade") else ""
++        iceberg = " ICEBERG" if expression.args.get("iceberg") and kind == "TABLE" else ""
++        option = " RESTRICT" if expression.args.get("restrict") else " CASCADE" if expression.args.get("cascade") else ""
+         constraints = " CONSTRAINTS" if expression.args.get("constraints") else ""
+         purge = " PURGE" if expression.args.get("purge") else ""
+         sync = " SYNC" if expression.args.get("sync") else ""
+-        return f"DROP{temporary}{materialized} {kind}{concurrently_sql}{exists_sql}{this}{on_cluster}{expressions}{cascade}{constraints}{purge}{sync}"
++        return f"DROP{temporary}{materialized}{iceberg} {kind}{concurrently_sql}{exists_sql}{this}{on_cluster}{expressions}{option}{constraints}{purge}{sync}"
+ 
+     def set_operation(self, expression: exp.SetOperation) -> str:
+         op_type = type(expression)
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 8195450..c5e87b7 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2263,9 +2263,10 @@ class Parser:
+         start = self._prev
+         temporary = self._match(TokenType.TEMPORARY)
+         materialized = self._match_text_seq("MATERIALIZED")
++        iceberg = self._match_text_seq("ICEBERG")
+ 
+         kind = self._match_set(self.CREATABLES) and self._prev.text.upper()
+-        if not kind:
++        if not kind or (iceberg and kind != "TABLE"):
+             return self._parse_as_command(start)
+ 
+         concurrently = self._match_text_seq("CONCURRENTLY")
+@@ -2283,6 +2284,16 @@ class Parser:
+         else:
+             expressions = None
+ 
++        if self._match_text_seq("CASCADE"):
++            cascade = True
++            restrict = False
++        elif self._match_text_seq("RESTRICT"):
++            cascade = False
++            restrict = True
++        else:
++            cascade = False
++            restrict = False
++
+         return self.expression(
+             exp.Drop(
+                 exists=if_exists,
+@@ -2291,7 +2302,9 @@ class Parser:
+                 kind=self.dialect.CREATABLE_KIND_MAPPING.get(kind) or kind,
+                 temporary=temporary,
+                 materialized=materialized,
+-                cascade=self._match_text_seq("CASCADE"),
++                iceberg=iceberg,
++                cascade=cascade,
++                restrict=restrict,
+                 constraints=self._match_text_seq("CONSTRAINTS"),
+                 purge=self._match_text_seq("PURGE"),
+                 cluster=cluster,

@@ -1,0 +1,114 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index 2b8b494..00dd63f 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -676,9 +676,29 @@ class ClickHouse(Dialect):
+         def _parse_types(
+             self, check_func: bool = False, schema: bool = False, allow_identifiers: bool = True
+         ) -> t.Optional[exp.Expression]:
+-            dtype = super()._parse_types(
+-                check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+-            )
++            # https://clickhouse.com/docs/sql-reference/data-types/newjson
++            if (
++                self._curr
++                and self._curr.token_type == TokenType.JSON
++                and self._next
++                and self._next.token_type == TokenType.L_PAREN
++            ):
++                index = self._index
++                self._advance(2)
++                arguments = self._parse_csv(self._parse_json_type_argument)
++                if self._match(TokenType.R_PAREN):
++                    dtype: t.Optional[exp.Expression] = exp.DataType(
++                        this=exp.DataType.Type.JSON, expressions=arguments, nested=False
++                    )
++                else:
++                    self._retreat(index)
++                    dtype = super()._parse_types(
++                        check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++                    )
++            else:
++                dtype = super()._parse_types(
++                    check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++                )
+             if isinstance(dtype, exp.DataType) and dtype.args.get("nullable") is not True:
+                 # Mark every type as non-nullable which is ClickHouse's default, unless it's
+                 # already marked as nullable. This marker helps us transpile types from other
+@@ -689,6 +709,47 @@ class ClickHouse(Dialect):
+ 
+             return dtype
+ 
++        def _parse_json_type_argument(self) -> t.Optional[exp.Expression]:
++            index = self._index
++            if self._match_text_seq("SKIP"):
++                if self._match_text_seq("REGEXP"):
++                    regexp = self._parse_string()
++                    if regexp:
++                        return self.expression(exp.JSONSkipPath, this=regexp, regexp=True)
++                else:
++                    path = self._parse_json_type_path()
++                    if path:
++                        return self.expression(exp.JSONSkipPath, this=path)
++
++                self._retreat(index)
++                return None
++
++            path = self._parse_json_type_path()
++            if not path:
++                return None
++
++            # A setting, e.g. `max_dynamic_paths = 2`
++            if self._match(TokenType.EQ):
++                return self.expression(exp.EQ, this=path, expression=self._parse_bitwise())
++
++            # A path type hint, e.g. `a.b UInt32`
++            dtype = self._parse_types()
++            if not dtype:
++                self._retreat(index)
++                return None
++
++            return self.expression(exp.ColumnDef, this=path, kind=dtype)
++
++        def _parse_json_type_path(self) -> t.Optional[exp.Expression]:
++            path = self._parse_id_var(any_token=True)
++            while path and self._match(TokenType.DOT):
++                part = self._parse_id_var(any_token=True)
++                if not part:
++                    return None
++                path = self.expression(exp.Dot, this=path, expression=part)
++
++            return path
++
+         def _parse_extract(self) -> exp.Extract | exp.Anonymous:
+             index = self._index
+             this = self._parse_bitwise()
+@@ -1498,6 +1559,11 @@ class ClickHouse(Dialect):
+         def projectiondef_sql(self, expression: exp.ProjectionDef) -> str:
+             return f"PROJECTION {self.sql(expression.this)} {self.wrap(expression.expression)}"
+ 
++        def jsonskippath_sql(self, expression: exp.JSONSkipPath) -> str:
++            if expression.args.get("regexp"):
++                return f"SKIP REGEXP {self.sql(expression, 'this')}"
++            return f"SKIP {self.sql(expression, 'this')}"
++
+         def nestedjsonselect_sql(self, expression: exp.NestedJSONSelect) -> str:
+             return f"{self.sql(expression, 'this')}.^{self.sql(expression, 'expression')}"
+ 
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index f27a586..e10a899 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -4113,6 +4113,12 @@ class DataTypeParam(Expression):
+         return self.this.name
+ 
+ 
++# An argument of the JSON data type that excludes a path (or paths matching a regex) from being stored,
++# e.g. ClickHouse's `JSON(SKIP a.b)` or `JSON(SKIP REGEXP 'col[0-9]+')`
++class JSONSkipPath(Expression):
++    arg_types = {"this": True, "regexp": False}
++
++
+ # The `nullable` arg is helpful when transpiling types from other dialects to ClickHouse, which
+ # assumes non-nullable types by default. Values `None` and `True` mean the type is nullable.
+ class DataType(Expression):

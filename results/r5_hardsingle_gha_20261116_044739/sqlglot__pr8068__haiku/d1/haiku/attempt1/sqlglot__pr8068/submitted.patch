@@ -1,0 +1,90 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 2e446af..a6c9810 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -2119,6 +2119,10 @@ class IfBlock(Expression):
+     arg_types = {"this": True, "true": True, "false": False}
+ 
+ 
++class CaseBlock(Expression):
++    arg_types = {"this": False, "ifs": True, "default": False}
++
++
+ class WhileBlock(Expression):
+     arg_types = {"this": True, "body": True}
+ 
+diff --git a/sqlglot/generators/trino.py b/sqlglot/generators/trino.py
+index 69ee4e3..a1ddae8 100644
+--- a/sqlglot/generators/trino.py
++++ b/sqlglot/generators/trino.py
+@@ -82,6 +82,21 @@ class TrinoGenerator(PrestoGenerator):
+ 
+         return f"{' '.join(branches)} END IF"
+ 
++    def caseblock_sql(self, expression: exp.CaseBlock) -> str:
++        operand = self.sql(expression, "this")
++        operand = f" {operand}" if operand else ""
++
++        branches = [
++            f"WHEN {self.sql(node, 'this')} THEN {self.sql(node, 'true')};"
++            for node in expression.args.get("ifs", [])
++        ]
++
++        default = expression.args.get("default")
++        if default is not None:
++            branches.append(f"ELSE {self.sql(default)};")
++
++        return f"CASE{operand} {' '.join(branches)} END CASE"
++
+     def jsonextract_sql(self, expression: exp.JSONExtract) -> str:
+         if not expression.args.get("json_query"):
+             return super().jsonextract_sql(expression)
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index 27a3f1d..0b34f28 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -174,10 +174,44 @@ class TrinoParser(PrestoParser):
+         self._match_text_seq("IF")
+         return this
+ 
++    def _parse_routine_case(self) -> exp.CaseBlock:
++        # https://trino.io/docs/current/udf/sql/case.html
++        # Statement form only; the expression form is parsed by the regular CASE parser
++        operand = None if self._match_text_seq("WHEN", advance=False) else self._parse_disjunction()
++
++        # Each branch body stops on (and consumes) the following WHEN/ELSE/END, so the
++        # next keyword is read from _prev rather than matched again
++        ifs: list[exp.Expr] = []
++        if not self._match_text_seq("WHEN"):
++            self.raise_error("Expected WHEN in CASE statement")
++
++        while True:
++            condition = self._parse_disjunction()
++            self._match_text_seq("THEN")
++            true = self.expression(
++                exp.Block(expressions=self._parse_routine_statements("WHEN", "ELSE", "END"))
++            )
++            ifs.append(self.expression(exp.IfBlock(this=condition, true=true)))
++
++            if self._prev.text.upper() != "WHEN":
++                break
++
++        default = None
++        if self._prev.text.upper() == "ELSE":
++            default = self.expression(
++                exp.Block(expressions=self._parse_routine_statements("END"))
++            )
++
++        self._match_text_seq("CASE")
++        return self.expression(exp.CaseBlock(this=operand, ifs=ifs, default=default))
++
+     def _parse_routine_statement(self) -> exp.Expr | None:
+         if self._match(TokenType.BEGIN, advance=False):
+             return self._parse_routine_block()
+ 
++        if self._match_text_seq("CASE"):
++            return self._parse_routine_case()
++
+         if self._match_text_seq("RETURN"):
+             return self.expression(exp.Return(this=self._parse_disjunction()))
+ 

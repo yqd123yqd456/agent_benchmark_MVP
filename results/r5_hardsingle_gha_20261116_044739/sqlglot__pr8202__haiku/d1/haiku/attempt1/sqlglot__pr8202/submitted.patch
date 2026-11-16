@@ -1,0 +1,187 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index db0f883..444284f 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -499,6 +499,11 @@ class Dialect(metaclass=_Dialect):
+         ) SELECT c FROM y;
+     """
+ 
++    SUPPORTS_POSITIONAL_COLUMN_REFS = False
++    """
++    Whether `<source>.$N` refers to the N-th (1-based) column of `<source>`, e.g. Snowflake.
++    """
++
+     COPY_PARAMS_ARE_CSV = True
+     """
+     Whether COPY statement parameters are separated by comma or whitespace
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index b531f1c..bb38736 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -22,6 +22,7 @@ class Snowflake(Dialect):
+     TIME_FORMAT = "'YYYY-MM-DD HH24:MI:SS'"
+     SUPPORTS_USER_DEFINED_TYPES = False
+     PREFER_CTE_ALIAS_COLUMN = True
++    SUPPORTS_POSITIONAL_COLUMN_REFS = True
+     TABLESAMPLE_SIZE_IS_PERCENT = True
+     COPY_PARAMS_ARE_CSV = False
+     ARRAY_AGG_INCLUDES_NULLS = None
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..8a7504e 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -22,7 +22,7 @@ from sqlglot.schema import Schema, ensure_schema
+ 
+ if t.TYPE_CHECKING:
+     from sqlglot._typing import E
+-    from collections.abc import Iterable
++    from collections.abc import Iterable, Sequence
+ 
+ 
+ def qualify_columns(
+@@ -90,6 +90,11 @@ def qualify_columns(
+             )
+ 
+         _convert_columns_to_dots(scope, resolver)
++        _qualify_positional_references(
++            scope,
++            resolver,
++            allow_partial_qualification=allow_partial_qualification,
++        )
+         _qualify_columns(
+             scope,
+             resolver,
+@@ -651,6 +656,10 @@ def _qualify_columns(
+         column_table = column.table
+         column_name = column.name
+ 
++        if _positional_reference_position(column, resolver.dialect) is not None:
++            # Unresolved positional references are kept as they are
++            continue
++
+         if column_table and column_table in scope.sources:
+             column_source = scope.sources[column_table]
+             source_columns = resolver.get_source_columns(column_table)
+@@ -724,6 +733,105 @@ def _qualify_columns(
+             produced.update(available)
+ 
+ 
++def _positional_reference_position(column: exp.Column, dialect: Dialect) -> int | None:
++    """
++    If `column` is a `<source>.$N` positional reference (e.g. Snowflake's `t.$1`), returns N.
++    """
++    if not dialect.SUPPORTS_POSITIONAL_COLUMN_REFS or not column.table:
++        return None
++
++    param = column.this
++    if (
++        isinstance(param, exp.Parameter)
++        and isinstance(param.this, exp.Literal)
++        and param.this.is_int
++    ):
++        return int(param.this.this)
++
++    return None
++
++
++def _qualify_positional_references(
++    scope: Scope, resolver: Resolver, allow_partial_qualification: bool
++) -> None:
++    """
++    Replaces `<source>.$N` references with the N-th (1-based) column of `<source>`, when that
++    column can be determined unambiguously. Otherwise, the reference is left positional.
++    """
++    dialect = resolver.dialect
++    if not dialect.SUPPORTS_POSITIONAL_COLUMN_REFS:
++        return
++
++    for column in scope.columns:
++        position = _positional_reference_position(column, dialect)
++        if position is None:
++            continue
++
++        table_name = column.table
++        node = scope.selected_sources.get(table_name, (None, None))[0]
++
++        # A pivoted source's output is a different relation than the one it was pivoted from,
++        # so its positional references are resolved against the (last) pivot's alias instead
++        if isinstance(node, exp.Table) and (pivots := node.args.get("pivots")):
++            if pivot_alias := pivots[-1].args.get("alias"):
++                column.set("table", pivot_alias.this.copy())
++            continue
++
++        if table_name not in scope.sources:
++            continue
++
++        source = scope.sources[table_name]
++        source_columns = resolver.get_source_columns(table_name, only_visible=True)
++
++        if isinstance(source, exp.Table):
++            # Columns are only known in full if the schema describes the table; otherwise,
++            # aliases (if any) are all we know of
++            is_complete = bool(resolver.schema.column_names(source, only_visible=True))
++        elif isinstance(source, Scope):
++            is_complete = bool(source_columns) and "*" not in source_columns
++        else:
++            continue
++
++        if not is_complete:
++            continue
++
++        if not 1 <= position <= len(source_columns):
++            if allow_partial_qualification:
++                continue
++            raise OptimizeError(
++                f"Positional reference ${position} is out of range for source '{table_name}'"
++            )
++
++        name = source_columns[position - 1]
++        if source_columns.count(name) > 1:
++            continue
++
++        column.set(
++            "this", _positional_column_identifier(source, name, position - 1, source_columns)
++        )
++
++
++def _positional_column_identifier(
++    source: Scope | exp.Expr, name: str, index: int, source_columns: Sequence[str]
++) -> exp.Identifier:
++    """Identifier of the column at `index`, keeping the quoting of the column it refers to."""
++    if isinstance(source, Scope) and isinstance(source.expression, exp.Select):
++        selects = source.expression.selects
++        if len(selects) == len(source_columns):
++            projection = selects[index]
++            identifier = (
++                projection.args.get("alias")
++                if isinstance(projection, exp.Alias)
++                else projection.this
++                if isinstance(projection, exp.Column)
++                else None
++            )
++            if isinstance(identifier, exp.Identifier):
++                return identifier.copy()
++
++    return exp.to_identifier(name)
++
++
+ def _expand_struct_stars_no_parens(
+     expression: exp.Dot,
+ ) -> list[exp.Alias]:
+@@ -1200,9 +1308,14 @@ def pushdown_cte_alias_columns(scope: Scope) -> None:
+     for cte in scope.ctes:
+         if cte.alias_column_names and isinstance(cte.this, exp.Select):
+             new_expressions = []
+-            for _alias, projection in zip(cte.alias_column_names, cte.this.expressions):
++            # The alias identifiers are kept (rather than their names) so their quoting is preserved
++            alias_columns = [
++                c.copy() if isinstance(c, exp.Identifier) else exp.to_identifier(c.name)
++                for c in cte.args["alias"].args["columns"]
++            ]
++            for _alias, projection in zip(alias_columns, cte.this.expressions):
+                 if isinstance(projection, exp.Alias):
+-                    projection.set("alias", exp.to_identifier(_alias))
++                    projection.set("alias", _alias)
+                 else:
+                     projection = alias(projection, alias=_alias)
+                 new_expressions.append(projection)

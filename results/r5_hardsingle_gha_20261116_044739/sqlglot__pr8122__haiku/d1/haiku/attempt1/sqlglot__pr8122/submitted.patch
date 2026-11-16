@@ -1,0 +1,68 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 2ee73f7..08a8128 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -2124,7 +2124,7 @@ class CaseStatement(Expression):
+ 
+ 
+ class WhileBlock(Expression):
+-    arg_types = {"this": True, "body": True}
++    arg_types = {"this": True, "body": True, "label": False}
+ 
+ 
+ class EndStatement(Expression):
+diff --git a/sqlglot/generators/trino.py b/sqlglot/generators/trino.py
+index 53294da..3e7a18c 100644
+--- a/sqlglot/generators/trino.py
++++ b/sqlglot/generators/trino.py
+@@ -98,6 +98,15 @@ class TrinoGenerator(PrestoGenerator):
+         branches.append("END CASE")
+         return " ".join(branches)
+ 
++    def whileblock_sql(self, expression: exp.WhileBlock) -> str:
++        # Mirrors the single-line IF/CASE style: every body statement is `;`-terminated
++        label = self.sql(expression, "label")
++        label = f"{label}: " if label else ""
++        condition = self.sql(expression, "this")
++        body_expr = expression.args["body"]
++        body = "".join(f"{self.sql(stmt)}; " for stmt in body_expr.expressions)
++        return f"{label}WHILE {condition} DO {body}END WHILE"
++
+     def jsonextract_sql(self, expression: exp.JSONExtract) -> str:
+         if not expression.args.get("json_query"):
+             return super().jsonextract_sql(expression)
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index bd2de84..7d5b6b8 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -199,10 +199,30 @@ class TrinoParser(PrestoParser):
+         self._match_text_seq("CASE")
+         return self.expression(exp.CaseStatement(this=this, ifs=ifs, default=default))
+ 
++    def _parse_routine_while(self, label: exp.Expr | None = None) -> exp.WhileBlock:
++        # https://trino.io/docs/current/udf/sql/while.html
++        condition = self._parse_disjunction()
++        self._match_text_seq("DO")
++        body = self.expression(exp.Block(expressions=self._parse_routine_statements("END")))
++        self._match_text_seq("WHILE")
++
++        return self.expression(exp.WhileBlock(this=condition, body=body, label=label))
++
+     def _parse_routine_statement(self) -> exp.Expr | None:
+         if self._match(TokenType.BEGIN, advance=False):
+             return self._parse_routine_block()
+ 
++        # Optional loop label, e.g. `abc: WHILE ...`
++        if self._curr and self._next and self._next.token_type == TokenType.COLON:
++            label = self._parse_id_var()
++            self._match(TokenType.COLON)
++            if not self._match_text_seq("WHILE"):
++                self.raise_error("Expected WHILE after label")
++            return self._parse_routine_while(label)
++
++        if self._match_text_seq("WHILE"):
++            return self._parse_routine_while()
++
+         if self._match_text_seq("RETURN"):
+             return self.expression(exp.Return(this=self._parse_disjunction()))
+ 

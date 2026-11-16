@@ -1,0 +1,53 @@
+diff --git a/sqlglot/expressions/core.py b/sqlglot/expressions/core.py
+index 6cb0ee8..ec92adb 100644
+--- a/sqlglot/expressions/core.py
++++ b/sqlglot/expressions/core.py
+@@ -295,6 +295,48 @@ class Expr:
+     def error_messages(self, args: t.Optional[Sequence[object]] = None) -> list[str]:
+         raise NotImplementedError
+ 
++    def pipe(self, func: t.Callable[..., T], *args: t.Any, **kwargs: t.Any) -> T:
++        """
++        Calls `func` with this expression as its first argument, followed by any additional
++        positional and keyword arguments, and returns the result.
++
++        This enables fluent chaining of user-defined functions, e.g.:
++
++            >>> from sqlglot import exp
++            >>> def add_val(expr, val): return expr + val
++            >>> exp.column("age").pipe(add_val, 5).sql()
++            'age + 5'
++
++        Args:
++            func: the function to call. It receives this expression as its first argument.
++            *args: additional positional arguments forwarded to `func`.
++            **kwargs: additional keyword arguments forwarded to `func`.
++
++        Returns:
++            Whatever `func` returns.
++        """
++        return func(self, *args, **kwargs)
++
++    def apply(self: E, func: t.Callable[..., t.Any], *args: t.Any, **kwargs: t.Any) -> E:
++        """
++        Calls `func` with this expression as its first argument, followed by any additional
++        positional and keyword arguments, for its side effects. The return value of `func` is
++        ignored.
++
++        Unlike `pipe`, this method returns this expression itself, which allows chaining
++        side-effecting steps (e.g. logging or inspection) without breaking the chain.
++
++        Args:
++            func: the function to call. It receives this expression as its first argument.
++            *args: additional positional arguments forwarded to `func`.
++            **kwargs: additional keyword arguments forwarded to `func`.
++
++        Returns:
++            This expression (the same object, not a copy).
++        """
++        func(self, *args, **kwargs)
++        return self
++
+     def dump(self) -> list[dict[str, t.Any]]:
+         """
+         Dump this Expr to a JSON-serializable dict.

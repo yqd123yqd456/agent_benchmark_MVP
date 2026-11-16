@@ -1,0 +1,58 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 2a84f88..e15eb5d 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -557,6 +557,30 @@ def _array_contains_sql(self: DuckDB.Generator, expression: exp.ArrayContains) -
+     return func
+ 
+ 
++def _array_distinct_sql(self: DuckDB.Generator, expression: exp.ArrayDistinct) -> str:
++    # DuckDB's LIST_DISTINCT drops NULLs, while Snowflake's ARRAY_DISTINCT keeps one NULL
++    # if the array contains any. Detect NULLs by comparing the length with the non-NULL count.
++    arr = expression.this
++    lambda_id = exp.to_identifier("_u")
++    non_null = exp.ArrayFilter(
++        this=arr.copy(),
++        expression=exp.Lambda(
++            this=exp.Is(this=lambda_id, expression=exp.null()).not_(), expressions=[lambda_id]
++        ),
++    )
++    distinct_non_null = exp.func("LIST_DISTINCT", non_null)
++    with_null = exp.func("LIST_APPEND", distinct_non_null, exp.null())
++    has_null = exp.NEQ(
++        this=exp.ArraySize(this=arr.copy()), expression=exp.func("LIST_COUNT", arr.copy())
++    )
++    return self.sql(
++        exp.Case(
++            ifs=[exp.If(this=has_null, true=with_null)],
++            default=exp.func("LIST_DISTINCT", arr.copy()),
++        )
++    )
++
++
+ def _build_sort_array_desc(args: t.List) -> exp.Expression:
+     return exp.SortArray(this=seq_get(args, 0), asc=exp.false())
+ 
+@@ -1912,6 +1936,7 @@ class DuckDB(Dialect):
+             ),
+             exp.ArrayAppend: array_append_sql("LIST_APPEND"),
+             exp.ArrayCompact: array_compact_sql,
++            exp.ArrayDistinct: _array_distinct_sql,
+             exp.ArrayConstructCompact: lambda self, e: self.sql(
+                 exp.ArrayCompact(this=exp.Array(expressions=e.expressions))
+             ),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index ae5e0b1..7aa2f3d 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -6143,6 +6143,10 @@ class ArrayCompact(Func):
+     pass
+ 
+ 
++class ArrayDistinct(Func):
++    arg_types = {"this": True, "check_null": False}
++
++
+ class ArrayInsert(Func):
+     arg_types = {"this": True, "position": True, "expression": True, "offset": False}
+ 

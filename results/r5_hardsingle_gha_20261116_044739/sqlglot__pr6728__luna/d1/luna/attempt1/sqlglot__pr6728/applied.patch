@@ -1,0 +1,47 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..002ebf8 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -88,6 +88,33 @@ WEEK_START_DAY_TO_DOW = {
+     "SUNDAY": 7,
+ }
+ 
++
++def _next_previous_day_sql(self: DuckDB.Generator, expression: exp.Expression) -> str:
++    date_sql = self.sql(expression, "this")
++    day = expression.expression
++
++    if isinstance(day, exp.Literal) and day.is_string:
++        day_name = day.this.upper()
++        target = next(
++            (str(dow) for name, dow in WEEK_START_DAY_TO_DOW.items() if name.startswith(day_name)),
++            "NULL",
++        )
++    else:
++        day_sql = self.sql(day)
++        target = " ".join(
++            f"WHEN STARTS_WITH(UPPER({day_sql}), '{name[:2]}') THEN {dow}"
++            for name, dow in WEEK_START_DAY_TO_DOW.items()
++        )
++        target = f"CASE {target} END"
++
++    if isinstance(expression, exp.NextDay):
++        days = f"(((({target} - ISODOW({date_sql})) + 6) % 7) + 1)"
++        return f"CAST({date_sql} + INTERVAL {days} DAY AS DATE)"
++
++    days = f"((((ISODOW({date_sql}) - {target}) + 6) % 7) + 1)"
++    return f"CAST({date_sql} - INTERVAL {days} DAY AS DATE)"
++
++
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
+@@ -1426,6 +1453,8 @@ class DuckDB(Dialect):
+             exp.DayOfMonth: rename_func("DAYOFMONTH"),
+             exp.DayOfWeek: rename_func("DAYOFWEEK"),
+             exp.DayOfWeekIso: rename_func("ISODOW"),
++            exp.NextDay: _next_previous_day_sql,
++            exp.PreviousDay: _next_previous_day_sql,
+             exp.DayOfYear: rename_func("DAYOFYEAR"),
+             exp.Dayname: lambda self, e: (
+                 self.func("STRFTIME", e.this, exp.Literal.string("%a"))

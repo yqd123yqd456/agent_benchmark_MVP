@@ -1,0 +1,113 @@
+diff --git a/sqlglot/expressions/functions.py b/sqlglot/expressions/functions.py
+index 4f52069..26db82e 100644
+--- a/sqlglot/expressions/functions.py
++++ b/sqlglot/expressions/functions.py
+@@ -329,6 +329,10 @@ class GenerateEmbedding(Expression, Func):
+     arg_types = {"this": True, "expression": True, "params_struct": False, "is_text": False}
+ 
+ 
++class BigQueryGenerate(Expression, Func):
++    arg_types = {"this": True, "expression": True, "params_struct": False, "function_name": True}
++
++
+ class MLForecast(Expression, Func):
+     arg_types = {"this": True, "expression": False, "params_struct": False}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index b342ed1..164d0f9 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -4655,6 +4655,21 @@ class Generator:
+ 
+         return self.func(name, model, expr_sql, parameters)
+ 
++    def bigquerygenerate_sql(self, expression: exp.BigQueryGenerate) -> str:
++        model = f"MODEL {self.sql(expression, 'this')}"
++        input_expression = expression.expression
++        input_sql = self.sql(expression, "expression")
++        if isinstance(input_expression, exp.Table):
++            input_sql = f"TABLE {input_sql}"
++
++        return self.func(
++            expression.args["function_name"],
++            model,
++            input_sql,
++            self.sql(expression, "params_struct") or None,
++            normalize=False,
++        )
++
+     def predict_sql(self, expression: exp.Predict) -> str:
+         return self._ml_sql(expression, "PREDICT")
+ 
+diff --git a/sqlglot/parsers/bigquery.py b/sqlglot/parsers/bigquery.py
+index 27944c1..87433ab 100644
+--- a/sqlglot/parsers/bigquery.py
++++ b/sqlglot/parsers/bigquery.py
+@@ -282,6 +282,11 @@ class BigQueryParser(parser.Parser):
+         "FEATURES_AT_TIME": lambda self: self._parse_features_at_time(),
+         "GENERATE_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding),
+         "GENERATE_TEXT_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding, is_text=True),
++        "GENERATE_TEXT": lambda self: self._parse_bigquery_generate(),
++        "GENERATE_TABLE": lambda self: self._parse_bigquery_generate(),
++        "GENERATE_BOOL": lambda self: self._parse_bigquery_generate(),
++        "GENERATE_INT": lambda self: self._parse_bigquery_generate(),
++        "GENERATE_DOUBLE": lambda self: self._parse_bigquery_generate(),
+         "VECTOR_SEARCH": lambda self: self._parse_vector_search(),
+         "FORECAST": lambda self: self._parse_forecast(),
+     }
+@@ -573,6 +578,55 @@ class BigQueryParser(parser.Parser):
+ 
+         return expr
+ 
++    def _parse_function(
++        self,
++        functions: dict[str, t.Callable] | None = None,
++        anonymous: bool = False,
++        optional_parens: bool = True,
++        any_token: bool = False,
++    ) -> exp.Expr | None:
++        # Qualified function calls in projections are parsed as anonymous fields.
++        # These functions require their custom MODEL argument parser in either context.
++        if anonymous and self._curr.text.upper() in {
++            "GENERATE_TEXT",
++            "GENERATE_TABLE",
++            "GENERATE_BOOL",
++            "GENERATE_INT",
++            "GENERATE_DOUBLE",
++        }:
++            anonymous = False
++
++        return super()._parse_function(
++            functions=functions,
++            anonymous=anonymous,
++            optional_parens=optional_parens,
++            any_token=any_token,
++        )
++
++    def _parse_bigquery_generate(self) -> exp.BigQueryGenerate:
++        function = seq_get(self._tokens, self._index - 2)
++        function_name = function.text if function else "GENERATE_TEXT"
++
++        self._match_text_seq("MODEL")
++        model = self._parse_table()
++
++        self._match(TokenType.COMMA)
++        is_table = self._match_text_seq("TABLE")
++        input_expression = self._parse_table() if is_table else self._parse_bitwise()
++
++        params_struct = None
++        if self._match(TokenType.COMMA):
++            params_struct = self._parse_bitwise()
++
++        return self.expression(
++            exp.BigQueryGenerate(
++                this=model,
++                expression=input_expression,
++                params_struct=params_struct,
++                function_name=function_name,
++            )
++        )
++
+     def _parse_ml(self, expr_type: type[E], **kwargs: t.Any) -> E:
+         self._match_text_seq("MODEL")
+         this = self._parse_table()

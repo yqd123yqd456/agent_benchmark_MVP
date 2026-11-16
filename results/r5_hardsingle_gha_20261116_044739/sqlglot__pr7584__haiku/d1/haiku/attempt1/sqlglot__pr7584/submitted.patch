@@ -1,0 +1,58 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index ccf22dd..19ecb35 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1666,6 +1666,10 @@ class Generator:
+                 if isinstance(type_value, exp.DType)
+                 else type_value
+             )
++            # A mapped type may carry default parameters (e.g. "DECIMAL(38, 5)"). Those defaults
++            # only apply when the source type has no parameters of its own.
++            if expression.expressions and isinstance(type_sql, str) and "(" in type_sql:
++                type_sql = type_sql.split("(", 1)[0].rstrip()
+ 
+         if interior:
+             if expr_nested:
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index f40beac..9399a7e 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1722,6 +1722,8 @@ class DuckDBGenerator(generator.Generator):
+         exp.JSONPathWildcard,
+     }
+ 
++    DECIMAL_MAX_PARAM = 38
++
+     TYPE_MAPPING = {
+         **generator.Generator.TYPE_MAPPING,
+         exp.DType.BINARY: "BLOB",
+@@ -2181,6 +2183,29 @@ class DuckDBGenerator(generator.Generator):
+             exp.replace_placeholders(self.ARRAY_BAG_TEMPLATE, arr1=arr1, arr2=arr2, cond=cond)
+         )
+ 
++    def datatype_sql(self, expression: exp.DataType) -> str:
++        # DuckDB's DECIMAL supports a maximum precision and scale of 38
++        if expression.this in (exp.DType.DECIMAL, exp.DType.BIGDECIMAL, exp.DType.DECFLOAT):
++            capped = False
++            params = []
++            for param in expression.expressions:
++                value = param.this
++                if isinstance(value, exp.Literal) and not value.is_string:
++                    number = int(value.this)
++                    if number > self.DECIMAL_MAX_PARAM:
++                        capped = True
++                        value = exp.Literal.number(self.DECIMAL_MAX_PARAM)
++                params.append(value)
++            if capped:
++                self.unsupported(
++                    f"DECIMAL precision and scale are capped at {self.DECIMAL_MAX_PARAM} in DuckDB"
++                )
++                expression = expression.copy()
++                for param, value in zip(expression.expressions, params):
++                    param.set("this", value)
++
++        return super().datatype_sql(expression)
++
+     def timeslice_sql(self, expression: exp.TimeSlice) -> str:
+         """
+         Transform Snowflake's TIME_SLICE to DuckDB's time_bucket.

@@ -1,0 +1,82 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index b9e0d31..ca27d0f 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -442,6 +442,39 @@ def _array_insert_sql(self: DuckDB.Generator, expression: exp.ArrayInsert) -> st
+     )
+ 
+ 
++def _array_slice_sql(self: DuckDB.Generator, expression: exp.ArraySlice) -> str:
++    """
++    Snowflake's ARRAY_SLICE uses 0-based positions with an exclusive end, while DuckDB's
++    ARRAY_SLICE uses 1-based positions with an inclusive end. Only slices that originate
++    from a 0-based dialect (i.e. are marked with `zero_based`) are adjusted.
++    """
++    if not expression.args.get("zero_based"):
++        return self.function_fallback_sql(expression)
++
++    start = expression.args.get("start")
++    end = expression.args.get("end")
++
++    if start is not None:
++        start = exp.case().when(
++            exp.GTE(this=start.copy(), expression=exp.Literal.number(0)),
++            exp.Add(this=start.copy(), expression=exp.Literal.number(1)),
++        ).else_(start.copy())
++
++    if end is not None:
++        end = exp.case().when(
++            exp.LT(this=end.copy(), expression=exp.Literal.number(0)),
++            exp.Sub(this=end.copy(), expression=exp.Literal.number(1)),
++        ).else_(end.copy())
++
++    return self.func(
++        "ARRAY_SLICE",
++        expression.this,
++        start,
++        end,
++        expression.args.get("step"),
++    )
++
++
+ def _array_remove_at_sql(self: DuckDB.Generator, expression: exp.ArrayRemoveAt) -> str:
+     """
+     Transpile ARRAY_REMOVE_AT to DuckDB using LIST_CONCAT and slicing.
+@@ -1927,6 +1960,7 @@ class DuckDB(Dialect):
+                 else self.func("ARRAY_POSITION", e.this, e.expression)
+             ),
+             exp.ArrayRemoveAt: _array_remove_at_sql,
++            exp.ArraySlice: _array_slice_sql,
+             exp.ArrayRemove: remove_from_array_using_filter,
+             exp.ArraySort: _array_sort_sql,
+             exp.ArrayPrepend: array_append_sql("LIST_PREPEND", swap_params=True),
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index cf2d13e..8aac10e 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -860,6 +860,12 @@ class Snowflake(Dialect):
+                 expression=seq_get(args, 0),
+                 zero_based=True,
+             ),
++            "ARRAY_SLICE": lambda args: exp.ArraySlice(
++                this=seq_get(args, 0),
++                start=seq_get(args, 1),
++                end=seq_get(args, 2),
++                zero_based=True,
++            ),
+             "ARRAY_SORT": exp.SortArray.from_arg_list,
+             "ARRAY_FLATTEN": exp.Flatten.from_arg_list,
+             "BITAND": _build_bitwise(exp.BitwiseAnd, "BITAND"),
+diff --git a/sqlglot/expressions/array.py b/sqlglot/expressions/array.py
+index 9f77cb2..628b779 100644
+--- a/sqlglot/expressions/array.py
++++ b/sqlglot/expressions/array.py
+@@ -84,7 +84,7 @@ class ArrayReverse(Expression, Func):
+ 
+ 
+ class ArraySlice(Expression, Func):
+-    arg_types = {"this": True, "start": True, "end": False, "step": False}
++    arg_types = {"this": True, "start": True, "end": False, "step": False, "zero_based": False}
+ 
+ 
+ class ArraySort(Expression, Func):

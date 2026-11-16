@@ -1,0 +1,104 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..229daae 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -58,6 +58,7 @@ class StarRocks(MySQL):
+             **MySQL.Parser.PROPERTY_PARSERS,
+             "PARTITION BY": lambda self: self._parse_partition_by_opt_range(),
+             "PROPERTIES": lambda self: self._parse_wrapped_properties(),
++            "ROLLUP": lambda self: self._parse_rollup(),
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
+         }
+ 
+@@ -147,6 +148,7 @@ class StarRocks(MySQL):
+             exp.PrimaryKey: exp.Properties.Location.POST_SCHEMA,
+             exp.UniqueKeyProperty: exp.Properties.Location.POST_SCHEMA,
+             exp.PartitionByRangeProperty: exp.Properties.Location.POST_SCHEMA,
++            exp.RollupProperty: exp.Properties.Location.POST_SCHEMA,
+         }
+ 
+         TRANSFORMS = {
+@@ -330,6 +332,20 @@ class StarRocks(MySQL):
+             "with",
+         }
+ 
++        def rollupproperty_sql(self, expression: exp.RollupProperty) -> str:
++            return f"ROLLUP ({self.expressions(expression, flat=True)})"
++
++        def rollupindex_sql(self, expression: exp.RollupIndex) -> str:
++            columns = self.expressions(expression, flat=True)
++            result = f"{self.sql(expression, 'this')}({columns})"
++            from_ = self.sql(expression, "from_")
++            if from_:
++                result += f" FROM {from_}"
++            properties = expression.args.get("properties")
++            if properties:
++                result += f" PROPERTIES ({self.expressions(sqls=properties)})"
++            return result
++
+         def create_sql(self, expression: exp.Create) -> str:
+             # Starrocks' primary key is defined outside of the schema, so we need to move it there
+             schema = expression.this
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 4b0f037..b4c8334 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -2936,6 +2936,14 @@ class DistributedByProperty(Property):
+     arg_types = {"expressions": False, "kind": True, "buckets": False, "order": False}
+ 
+ 
++class RollupIndex(Expression):
++    arg_types = {"this": True, "expressions": True, "from_": False, "properties": False}
++
++
++class RollupProperty(Property):
++    arg_types = {"expressions": True}
++
++
+ class DistStyleProperty(Property):
+     arg_types = {"this": True}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 78dd6c0..5af66f8 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -631,6 +631,7 @@ class Generator(metaclass=_Generator):
+         exp.PrimaryKey: exp.Properties.Location.POST_SCHEMA,
+         exp.Property: exp.Properties.Location.POST_WITH,
+         exp.RemoteWithConnectionModelProperty: exp.Properties.Location.POST_SCHEMA,
++        exp.RollupProperty: exp.Properties.Location.UNSUPPORTED,
+         exp.ReturnsProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.RowFormatProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.RowFormatDelimitedProperty: exp.Properties.Location.POST_SCHEMA,
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 6bd480c..31334f2 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2332,6 +2332,27 @@ class Parser(metaclass=_Parser):
+     def _parse_wrapped_properties(self) -> t.List[exp.Expression]:
+         return self._parse_wrapped_csv(self._parse_property)
+ 
++    def _parse_rollup(self) -> exp.RollupProperty:
++        return self.expression(
++            exp.RollupProperty,
++            expressions=self._parse_wrapped_csv(self._parse_rollup_index),
++        )
++
++    def _parse_rollup_index(self) -> exp.RollupIndex:
++        name = self._parse_id_var()
++        columns = self._parse_wrapped_id_vars()
++        from_ = self._match_text_seq("FROM") and self._parse_id_var()
++        properties = (
++            self._parse_wrapped_properties() if self._match_text_seq("PROPERTIES") else None
++        )
++        return self.expression(
++            exp.RollupIndex,
++            this=name,
++            expressions=columns,
++            from_=from_,
++            properties=properties,
++        )
++
+     def _parse_property(self) -> t.Optional[exp.Expression]:
+         if self._match_texts(self.PROPERTY_PARSERS):
+             return self.PROPERTY_PARSERS[self._prev.text.upper()](self)
