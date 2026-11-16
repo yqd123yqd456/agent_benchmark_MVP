@@ -1,0 +1,122 @@
+diff --git a/sqlglot/optimizer/eliminate_ctes.py b/sqlglot/optimizer/eliminate_ctes.py
+index 6821b4c3b..0cba00487 100644
+-ZZ_not_in_file -- a/sqlglot/optimizer/eliminate_ctes.py
++++ b/sqlglot/optimizer/eliminate_ctes.py
+@@ -2,6 +2,7 @@ from __future__ import annotations
+ 
+ import typing as t
+ 
++from sqlglot.optimizer.journal import Journal, record
+ from sqlglot.optimizer.scope import Scope, build_scope
+ 
+ 
+@@ -9,7 +10,7 @@ if t.TYPE_CHECKING:
+     from sqlglot._typing import E
+ 
+ 
+-def eliminate_ctes(expression: E) -> E:
++def eliminate_ctes(expression: E, journal: Journal | None = None) -> E:
+     """
+     Remove unused CTEs from an expression.
+ 
+@@ -39,10 +40,14 @@ def eliminate_ctes(expression: E) -> E:
+                     if not cte_node:
+                         continue
+                     with_node = cte_node.parent
++                    if journal is not None and with_node:
++                        record(journal, with_node, "expressions")
+                     cte_node.pop()
+ 
+                     # Pop the entire WITH clause if this is the last CTE
+                     if with_node and len(with_node.expressions) <= 0:
++                        if journal is not None and with_node.parent:
++                            record(journal, with_node.parent, "with_")
+                         with_node.pop()
+ 
+                     # Decrement the ref count for all sources this CTE selects from
+diff --git a/sqlglot/optimizer/journal.py b/sqlglot/optimizer/journal.py
+new file mode 100644
+index 000000000..2500015b1
+--- /dev/null
++++ b/sqlglot/optimizer/journal.py
+@@ -0,0 +1,32 @@
++from __future__ import annotations
++
++import typing as t
++
++from sqlglot import exp
++
++# One recorded argument mutation: (node, arg_key, value before the mutation).
++JournalEntry = tuple[exp.Expr, str, t.Any]
++Journal = list[JournalEntry]
++
++
++def record(journal: Journal, node: exp.Expr, arg_key: str) -> None:
++    """Records the current value of `node.args[arg_key]` so `revert` can restore it.
++
++    Must be called before the argument is mutated. List values are copied shallowly,
++    so the caller may freely mutate or replace the list afterwards.
++    """
++    value = node.args.get(arg_key)
++    journal.append((node, arg_key, list(value) if type(value) is list else value))
++
++
++def revert(journal: Journal) -> None:
++    """Restores every recorded argument, newest first, and empties the journal.
++
++    `set` reattaches the restored expressions (their `parent`, `arg_key` and `index`),
++    so rules that only detach or reorder nodes leave the tree exactly as it was before
++    they ran. Rules that replace nodes with new ones can't be reverted this way.
++    """
++    for node, arg_key, value in reversed(journal):
++        node.set(arg_key, value)
++
++    journal.clear()
+diff --git a/sqlglot/optimizer/pushdown_projections.py b/sqlglot/optimizer/pushdown_projections.py
+index c8d29501b..b1f56525c 100644
+--- a/sqlglot/optimizer/pushdown_projections.py
++++ b/sqlglot/optimizer/pushdown_projections.py
+@@ -4,6 +4,7 @@ import typing as t
+ from collections import defaultdict
+ 
+ from sqlglot import alias, exp
++from sqlglot.optimizer.journal import Journal, record
+ from sqlglot.optimizer.qualify_columns import Resolver
+ from sqlglot.optimizer.scope import Scope, find_in_scope, traverse_scope
+ from sqlglot.schema import ensure_schema
+@@ -48,6 +49,7 @@ def pushdown_projections(
+     schema: dict[str, object] | Schema | None = None,
+     remove_unused_selections: bool = True,
+     dialect: DialectType = None,
++    journal: Journal | None = None,
+ ) -> E:
+     """
+     Rewrite sqlglot AST to remove unused columns projections.
+@@ -121,7 +123,7 @@ def pushdown_projections(
+ 
+         if isinstance(scope.expression, exp.Select):
+             if remove_unused_selections:
+-                _remove_unused_selections(scope, parent_selections, schema, alias_count)
++                _remove_unused_selections(scope, parent_selections, schema, alias_count, journal)
+ 
+             if scope.scans_all_subscope_columns:
+                 continue
+@@ -152,7 +154,7 @@ def pushdown_projections(
+     return expression
+ 
+ 
+-def _remove_unused_selections(scope, parent_selections, schema, alias_count):
++def _remove_unused_selections(scope, parent_selections, schema, alias_count, journal=None):
+     order = scope.expression.args.get("order")
+ 
+     if order:
+@@ -202,6 +204,9 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count):
+     if not new_selections:
+         new_selections.append(default_selection(is_agg))
+ 
++    if journal is not None and removed:
++        record(journal, scope.expression, "expressions")
++
+     scope.expression.select(*new_selections, append=False, copy=False)
+ 
+     if removed:

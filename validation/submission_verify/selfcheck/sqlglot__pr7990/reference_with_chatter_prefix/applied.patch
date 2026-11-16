@@ -1,0 +1,264 @@
+diff --git a/sqlglot/expressions/properties.py b/sqlglot/expressions/properties.py
+index 9f8cc3205..830ae0572 100644
+--- a/sqlglot/expressions/properties.py
++++ b/sqlglot/expressions/properties.py
+@@ -42,7 +42,15 @@ class AutoIncrementProperty(Property):
+ 
+ 
+ class AutoRefreshProperty(Property):
+-    arg_types = {"this": True}
++    arg_types = {
++        "this": False,
++        "cadence": False,
++        "offset": False,
++        "randomize": False,
++        "expressions": False,
++        "settings": False,
++        "append": False,
++    }
+ 
+ 
+ class BackupProperty(Property):
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 2b7747753..728448bad 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -334,6 +334,10 @@ class Generator:
+     # Whether the plural form of date parts like day (i.e. "days") is supported in INTERVALs
+     INTERVAL_ALLOWS_PLURAL_FORM = True
+ 
++    # Whether intervals in a REFRESH schedule (AutoRefreshProperty) are generated without the
++    # INTERVAL keyword, e.g. ClickHouse's REFRESH EVERY 30 SECOND
++    AUTO_REFRESH_BARE_INTERVALS = False
++
+     # Whether limit and fetch are supported (possible values: "ALL", "LIMIT", "FETCH")
+     LIMIT_FETCH = "ALL"
+ 
+@@ -3919,6 +3923,11 @@ class Generator:
+         return f"(SELECT {self.sql(unnest)})"
+ 
+     def interval_sql(self, expression: exp.Interval) -> str:
++        include_keyword = not self.AUTO_REFRESH_BARE_INTERVALS or not isinstance(
++            expression.find_ancestor(exp.AutoRefreshProperty, exp.Select),
++            exp.AutoRefreshProperty,
++        )
++        interval_keyword = "INTERVAL" if include_keyword else ""
+         unit_expression = expression.args.get("unit")
+         unit = self.sql(unit_expression) if unit_expression else ""
+         if not self.INTERVAL_ALLOWS_PLURAL_FORM:
+@@ -3928,17 +3937,22 @@ class Generator:
+         if self.SINGLE_STRING_INTERVAL:
+             this = expression.this.name if expression.this else ""
+             if this:
++                interval_keyword = f"{interval_keyword} " if interval_keyword else ""
+                 if unit_expression and isinstance(unit_expression, exp.IntervalSpan):
+-                    return f"INTERVAL '{this}'{unit}"
+-                return f"INTERVAL '{this}{unit}'"
+-            return f"INTERVAL{unit}"
++                    return f"{interval_keyword}'{this}'{unit}"
++                return f"{interval_keyword}'{this}{unit}'"
++            return f"{interval_keyword}{unit}"
+ 
+         this = self.sql(expression, "this")
+         if this:
+-            unwrapped = isinstance(expression.this, self.UNWRAPPED_INTERVAL_VALUES)
+-            this = f" {this}" if unwrapped else f" ({this})"
++            if not include_keyword and expression.this.is_string:
++                this = expression.this.name
++            if not isinstance(expression.this, self.UNWRAPPED_INTERVAL_VALUES):
++                this = f"({this})"
++            if include_keyword:
++                this = f" {this}"
+ 
+-        return f"INTERVAL{this}{unit}"
++        return f"{interval_keyword}{this}{unit}"
+ 
+     def return_sql(self, expression: exp.Return) -> str:
+         return f"RETURN {self.sql(expression, 'this')}"
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 7e7bfa72a..5da13ae29 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -187,6 +187,7 @@ class ClickHouseGenerator(generator.Generator):
+     SET_OP_MODIFIERS = False
+     ARRAY_SIZE_NAME = "LENGTH"
+     WRAP_DERIVED_VALUES = False
++    AUTO_REFRESH_BARE_INTERVALS = True
+ 
+     STRING_TYPE_MAPPING: t.ClassVar = {
+         exp.DType.BLOB: "String",
+@@ -274,7 +275,7 @@ class ClickHouseGenerator(generator.Generator):
+     }
+ 
+     TRANSFORMS = {
+-        **generator.Generator.TRANSFORMS,
++        **{k: v for k, v in generator.Generator.TRANSFORMS.items() if k != exp.AutoRefreshProperty},
+         exp.AnyValue: rename_func("any"),
+         exp.ApproxDistinct: rename_func("uniq"),
+         exp.ArrayDistinct: rename_func("arrayDistinct"),
+@@ -386,6 +387,7 @@ class ClickHouseGenerator(generator.Generator):
+ 
+     PROPERTIES_LOCATION = {
+         **generator.Generator.PROPERTIES_LOCATION,
++        exp.AutoRefreshProperty: exp.Properties.Location.POST_NAME,
+         exp.DefinerProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.OnCluster: exp.Properties.Location.POST_NAME,
+         exp.PartitionedByProperty: exp.Properties.Location.POST_SCHEMA,
+@@ -578,6 +580,29 @@ class ClickHouseGenerator(generator.Generator):
+     def oncluster_sql(self, expression: exp.OnCluster) -> str:
+         return f"ON CLUSTER {self.sql(expression, 'this')}"
+ 
++    def _refresh_interval_sql(self, expression: exp.Expr) -> str:
++        if isinstance(expression, exp.Add):
++            return f"{self._refresh_interval_sql(expression.this)} {self._refresh_interval_sql(expression.expression)}"
++        return self.sql(expression.assert_is(exp.Interval))
++
++    def autorefreshproperty_sql(self, expression: exp.AutoRefreshProperty) -> str:
++        cadence = self.sql(expression, "cadence")
++        interval = expression.this
++        schedule = (
++            f" {cadence} {self._refresh_interval_sql(interval)}" if cadence and interval else ""
++        )
++        offset = expression.args.get("offset")
++        offset = f" OFFSET {self._refresh_interval_sql(offset)}" if offset else ""
++        randomize = expression.args.get("randomize")
++        randomize = f" RANDOMIZE FOR {self._refresh_interval_sql(randomize)}" if randomize else ""
++        dependencies = self.expressions(expression, flat=True)
++        dependencies = f" DEPENDS ON {dependencies}" if dependencies else ""
++        settings = self.sql(expression, "settings")
++        settings = f" {settings}" if settings else ""
++        append = " APPEND" if expression.args.get("append") else ""
++
++        return f"REFRESH{schedule}{offset}{randomize}{dependencies}{settings}{append}"
++
+     def createable_sql(self, expression: exp.Create, locations: defaultdict) -> str:
+         if expression.kind in self.ON_CLUSTER_TARGETS and locations.get(
+             exp.Properties.Location.POST_NAME
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 091f6b7be..2bf3591b0 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6074,7 +6074,9 @@ class Parser:
+             exp.Escape(this=this, expression=self._parse_string() or self._parse_null())
+         )
+ 
+-    def _parse_interval_span(self, this: exp.Expr) -> exp.Interval:
++    def _parse_interval_span(
++        self, this: exp.Expr, parse_function_unit: bool = True
++    ) -> exp.Interval:
+         # handle day-time format interval span with omitted units:
+         #   INTERVAL '<number days> hh[:][mm[:ss[.ff]]]' <maybe `unit TO unit`>
+         interval_span_units_omitted = None
+@@ -6099,7 +6101,7 @@ class Parser:
+         if interval_span_units_omitted:
+             unit = None
+         else:
+-            unit = self._parse_function()
++            unit = self._parse_function() if parse_function_unit else None
+             if not unit and (
+                 self._curr.token_type == TokenType.VAR
+                 or self._curr.text.upper() in self.dialect.VALID_INTERVAL_UNITS
+@@ -6132,7 +6134,9 @@ class Parser:
+ 
+         return self.expression(exp.Interval(this=this, unit=unit))
+ 
+-    def _parse_interval(self, require_interval: bool = True) -> exp.Add | exp.Interval | None:
++    def _parse_interval(
++        self, require_interval: bool = True, parse_function_unit: bool = True
++    ) -> exp.Add | exp.Interval | None:
+         index = self._index
+ 
+         if not self._match(TokenType.INTERVAL) and require_interval:
+@@ -6153,14 +6157,19 @@ class Parser:
+             self._retreat(index)
+             return None
+ 
+-        interval = self._parse_interval_span(this)
++        interval = self._parse_interval_span(this, parse_function_unit=parse_function_unit)
+ 
+         index = self._index
+         self._match(TokenType.PLUS)
+ 
+         # Convert INTERVAL 'val_1' unit_1 [+] ... [+] 'val_n' unit_n into a sum of intervals
+         if self._match_set((TokenType.STRING, TokenType.NUMBER), advance=False):
+-            return self.expression(exp.Add(this=interval, expression=self._parse_interval(False)))
++            return self.expression(
++                exp.Add(
++                    this=interval,
++                    expression=self._parse_interval(False, parse_function_unit=parse_function_unit),
++                )
++            )
+ 
+         self._retreat(index)
+         return interval
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index c1f592c89..9a9dd60e8 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -390,6 +390,7 @@ class ClickHouseParser(parser.Parser):
+     PROPERTY_PARSERS = {
+         **{k: v for k, v in parser.Parser.PROPERTY_PARSERS.items() if k != "DYNAMIC"},
+         "ENGINE": lambda self: self._parse_engine_property(),
++        "REFRESH": lambda self: self._parse_auto_refresh_property(),
+         "UUID": lambda self: self.expression(exp.UuidProperty(this=self._parse_string())),
+     }
+ 
+@@ -815,6 +816,58 @@ class ClickHouseParser(parser.Parser):
+                 self._retreat(index)
+         return None
+ 
++    def _parse_auto_refresh_property(self) -> exp.AutoRefreshProperty | None:
++        index = self._index - 1
++        cadence = self._prev.text.upper() if self._match_texts(("EVERY", "AFTER")) else None
++        interval = (
++            self._parse_interval(require_interval=False, parse_function_unit=False)
++            if cadence
++            else None
++        )
++
++        if cadence and not interval:
++            self._retreat(index)
++            return None
++
++        offset = None
++        if self._match_text_seq("OFFSET"):
++            offset = self._parse_interval(require_interval=False, parse_function_unit=False)
++            if not offset:
++                self._retreat(index)
++                return None
++
++        randomize = None
++        if self._match_text_seq("RANDOMIZE", "FOR"):
++            randomize = self._parse_interval(require_interval=False, parse_function_unit=False)
++            if not randomize:
++                self._retreat(index)
++                return None
++
++        dependencies = None
++        if self._match_text_seq("DEPENDS", "ON"):
++            dependencies = self._parse_csv(lambda: self._parse_table_parts(schema=True))
++            if not dependencies:
++                self._retreat(index)
++                return None
++
++        if not cadence and not dependencies:
++            self._retreat(index)
++            return None
++
++        settings = self._parse_settings_property() if self._match_text_seq("SETTINGS") else None
++
++        return self.expression(
++            exp.AutoRefreshProperty(
++                this=interval,
++                cadence=cadence,
++                offset=offset,
++                randomize=randomize,
++                expressions=dependencies,
++                settings=settings,
++                append=self._match_text_seq("APPEND"),
++            )
++        )
++
+     def _parse_index_constraint(self, kind: str | None = None) -> exp.IndexColumnConstraint:
+         # INDEX name1 expr TYPE type1(args) GRANULARITY value
+         this = self._parse_id_var()
