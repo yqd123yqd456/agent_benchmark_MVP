@@ -1,0 +1,44 @@
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 4b382e9..82d4bdf 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -434,6 +434,29 @@ def extract_interval(expression: exp.Expr) -> relativedelta | None:
+         return None
+ 
+ 
++def _is_exact_interval_move(op: type[exp.Expr], date_literal_expr: exp.Expr, interval_expr: exp.Expr) -> bool:
++    """
++    Whether moving `interval_expr` across a comparison is exact, i.e. `x <op> interval = literal` has
++    exactly one solution for x. Month-based intervals clamp to the end of the month, so they are not
++    always invertible. Other units are always exact.
++    """
++    if interval_expr.text("unit").lower() not in ("month", "quarter", "year"):
++        return True
++
++    value = extract_date(date_literal_expr)
++    delta = extract_interval(interval_expr)
++    if value is None or delta is None:
++        return True
++
++    if op in (exp.Add, exp.DateAdd, exp.DatetimeAdd):
++        apply, invert = (lambda d: d + delta), (lambda d: d - delta)
++    else:
++        apply, invert = (lambda d: d - delta), (lambda d: d + delta)
++
++    moved = invert(value)
++    return apply(moved) == value and apply(moved + timedelta(days=1)) != value
++
++
+ def extract_type(*expressions: exp.Expr):
+     target_type = None
+     for expression in expressions:
+@@ -1185,6 +1208,9 @@ class Simplifier:
+             else:
+                 return expression
+ 
++            if not _is_exact_interval_move(l.__class__, r, b):
++                return expression
++
+             return expression.__class__(
+                 this=a, expression=self.INVERSE_OPS[l.__class__](this=r, expression=b)
+             )
