@@ -270,8 +270,8 @@ def cmd_plan(a) -> int:
           f"Sum of budgets of the runs to start: ${budget:.2f}. Keys (presence only): {keys}\n")
     print("| shard | tasks (tier) | slots in order |\n|---|---|---|")
     for sh in shards:
-        print(f"| {sh['shard']} | " + ", ".join(f"{t['id'][9:]} ({t.get('tier')})" for t in sh["tasks"]) + " | "
-              + " ".join(f"{s['instance_id'][11:]}/{s['condition']}" + ("" if s["action"] == "agent" else f"[{s['action']}]")
+        print(f"| {sh['shard']} | " + ", ".join(f"{t['id'].replace('sqlglot__', '')} ({t.get('tier')})" for t in sh["tasks"]) + " | "
+              + " ".join(f"{s['instance_id'].replace('sqlglot__', '').replace('pr', '', 1)}/{s['condition']}" + ("" if s["action"] == "agent" else f"[{s['action']}]")
                          for s in sh["slots"]) + " |")
     for p in problems:
         print(f"\nPROBLEM: {p}")
@@ -369,6 +369,17 @@ def base_freeze(name: str) -> list[str]:
     return sorted({l.strip() for l in out.splitlines() if "==" in l}) if rc == 0 else []
 
 
+def build_selector(iid: str) -> list[str]:
+    """build_task.py arguments that select the task: a window of PRs (sqlglot__wA_B) or a single PR (sqlglot__prN)."""
+    m = re.fullmatch(r"sqlglot__w(\d+)_(\d+)", iid)
+    if m:
+        return ["--window", m.group(1), m.group(2)]
+    m = re.fullmatch(r"sqlglot__pr(\d+)", iid)
+    if not m:
+        raise Infra(f"unsupported instance id {iid}")
+    return ["--pr", m.group(1)]
+
+
 def ensure_task(iid: str, state: dict, manifest: dict, log_dir: Path) -> dict:
     """Base image and task image for one task, built at most once per shard and verified by content."""
     if iid in state["tasks"] and "error" not in state["tasks"][iid]:
@@ -402,7 +413,7 @@ def ensure_task(iid: str, state: dict, manifest: dict, log_dir: Path) -> dict:
         raise Infra(info["error"])
     state["bases"][base] = {"image_id": image_id(base), "freeze_sha256": info["base_freeze_sha256"]}
     t = time.time()
-    rc, out = run([sys.executable, "tasks/build_task.py", "--repo-dir", ".cache/sqlglot", "--pr", iid.split("pr")[-1],
+    rc, out = run([sys.executable, "tasks/build_task.py", "--repo-dir", ".cache/sqlglot", *build_selector(iid),
                    "--image-only"], log_dir / "build_task.log")
     info["task_image_seconds"] = round(time.time() - t, 1)
     built = next((json.loads(l) for l in out.splitlines() if l.startswith("{") and "image_id" in l), None)

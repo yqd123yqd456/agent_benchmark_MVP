@@ -135,9 +135,9 @@ jobs:
     needs: [plan, precheck]
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' && (needs.precheck.result == 'success' || needs.precheck.result == 'skipped')
     runs-on: ubuntu-24.04
-    # At most 9 runs per shard. One run is capped at slot_timeout_seconds (35 min: 15 min agent wall time,
-    # one in-flight command, 15 min grading timeout); 9 x 35 min + preparation stays below the 6 h runner limit.
-    # A typical run takes a few minutes, so a typical shard is expected to finish well within an hour.
+    # At most 9 runs per shard, each capped at the manifest's slot_timeout_seconds. The manifest must keep
+    # (runs per shard) x slot_timeout_seconds + preparation below the 6 h limit of hosted runners:
+    # single-PR rounds use 9 x 35 min; the composite round uses 1 task per shard, 3 x 60 min.
     timeout-minutes: 350
     name: ${{ matrix.label }}
     strategy:
@@ -262,8 +262,10 @@ jobs:
         run: |
           D="logs/actions/$RUN_ID/_shards/$TAG/$(printf 'shard-%02d' ${{ matrix.shard }})/grader"
           rc=0
+          LIMITS=$(python3 -c "import json; l=json.load(open('.shard_state.json'))['limits']; print('--workers', l['eval_workers'], '--cpus', l['eval_cpus'], '--memory', l['eval_memory'])")
+          echo "grader limits: $LIMITS"
           for iid in $(python3 -c "import json; print(' '.join(t['id'] for t in json.load(open('$MANIFEST'))['instances']))"); do
-            python3 scripts/actions_selfcheck.py --instance-id "$iid" --out-dir "$D" --workers 2 --cpus 2 --memory 4g || rc=1
+            python3 scripts/actions_selfcheck.py --instance-id "$iid" --out-dir "$D" $LIMITS || rc=1
           done
           exit $rc
       - id: shardfin
