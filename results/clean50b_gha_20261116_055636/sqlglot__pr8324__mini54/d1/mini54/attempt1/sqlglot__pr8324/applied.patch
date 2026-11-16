@@ -1,0 +1,38 @@
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 4b382e9..461486a 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -540,6 +540,20 @@ def date_ceil(d: date, unit: str, dialect: Dialect) -> date:
+     return floor + interval(unit)
+ 
+ 
++def _is_exact_date_interval_move(
++    op: type[exp.Expr], literal: date, unit: str, n: int
++) -> bool:
++    if unit not in {"month", "quarter", "year"}:
++        return True
++
++    delta = interval(unit, n)
++    moved = literal - delta if op in (exp.Add, exp.DateAdd, exp.DatetimeAdd) else literal + delta
++    round_trip = moved + delta if op in (exp.Add, exp.DateAdd, exp.DatetimeAdd) else moved - delta
++    next_value = (moved + timedelta(days=1)) + delta if op in (exp.Add, exp.DateAdd, exp.DatetimeAdd) else (moved + timedelta(days=1)) - delta
++
++    return round_trip == literal and next_value != literal
++
++
+ def boolean_literal(condition: bool | exp.Predicate) -> exp.Boolean:
+     return exp.true() if condition else exp.false()
+ 
+@@ -1174,6 +1188,12 @@ class Simplifier:
+                 l = t.cast(exp.Binary, l)
+                 a, b = l.left, l.right
+ 
++            if _is_date_literal(r) and isinstance(b, exp.Interval):
++                unit = b.text("unit").lower()
++                n = int(b.this.to_py())
++                if not _is_exact_date_interval_move(l.__class__, extract_date(r), unit, n):
++                    return expression
++
+             if not a_predicate(a) and b_predicate(b):
+                 pass
+             elif not a_predicate(b) and b_predicate(a):

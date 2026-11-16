@@ -1,0 +1,38 @@
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index e840af2..8551fdd 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -375,12 +375,29 @@ class Resolver:
+         if column.table:
+             table_name = column.table
+         else:
+-            # use the parent scope's resolver to disambiguate the column
++            # Resolve against non-lateral sources only. A lateral's columns can depend on
++            # the type of this expression, so including it here would recurse infinitely.
+             parent_resolver = Resolver(scope, self.schema, self._infer_schema)
+-            table_identifier = parent_resolver.get_table(column)
+-            if not table_identifier:
++            source_columns = {
++                source_name: parent_resolver.get_source_columns(source_name)
++                for source_name, (_, source) in scope.selected_sources.items()
++                if not isinstance(source, Scope) or not isinstance(source.expression, exp.Lateral)
++            }
++            table_name = parent_resolver._get_unambiguous_columns(source_columns).get(
++                column.name
++            )
++
++            if not table_name and self._infer_schema:
++                sources_without_schema = [
++                    source_name
++                    for source_name, columns in source_columns.items()
++                    if not columns or "*" in columns
++                ]
++                if len(sources_without_schema) == 1:
++                    table_name = sources_without_schema[0]
++
++            if not table_name:
+                 return None
+-            table_name = table_identifier.name
+ 
+         source = scope.sources.get(table_name)
+         return self._get_column_type_from_scope(source, column) if source else None

@@ -1,0 +1,7 @@
+{
+  "sqlglot__pr8158": {
+    "model_name_or_path": "openai/gpt-5.4-mini",
+    "instance_id": "sqlglot__pr8158",
+    "model_patch": "diff --git a/sqlglot/executor/context.py b/sqlglot/executor/context.py\nindex 314c9bb..754649c 100644\n--- a/sqlglot/executor/context.py\n+++ b/sqlglot/executor/context.py\n@@ -78,7 +78,17 @@ class Context:\n     def sort(self, key) -> None:\n         def sort_key(row: tuple) -> tuple:\n             self.set_row(row)\n-            return tuple((t is None, t) for t in self.eval_tuple(key))\n+            result = []\n+\n+            for value in self.eval_tuple(key):\n+                if isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], int):\n+                    result.append(value)\n+                elif value is None:\n+                    result.append((1, None))\n+                else:\n+                    result.append((0, value))\n+\n+            return tuple(result)\n \n         self.table.rows.sort(key=sort_key)\n \ndiff --git a/sqlglot/executor/env.py b/sqlglot/executor/env.py\nindex 658481a..50b17a6 100644\n--- a/sqlglot/executor/env.py\n+++ b/sqlglot/executor/env.py\n@@ -180,9 +180,13 @@ def cast(this, to):\n \n \n def ordered(this, desc, nulls_first):\n+    if this is None:\n+        return (0 if nulls_first else 1, 0)\n+\n     if desc:\n-        return reverse_key(this)\n-    return this\n+        return (1 if nulls_first else 0, reverse_key(this))\n+\n+    return (0 if nulls_first else 1, this)\n \n \n def _like(this, e, flags=0):\n"
+  }
+}

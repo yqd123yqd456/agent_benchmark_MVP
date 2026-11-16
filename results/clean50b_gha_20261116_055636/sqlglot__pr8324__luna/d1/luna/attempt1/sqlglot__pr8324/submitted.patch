@@ -1,0 +1,44 @@
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 4b382e9..b562585 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -434,6 +434,29 @@ def extract_interval(expression: exp.Expr) -> relativedelta | None:
+         return None
+ 
+ 
++def _is_exact_month_interval_move(
++    operation: exp.Expr, literal: exp.Expr, interval_expression: exp.Expr
++) -> bool:
++    unit = interval_expression.text("unit").lower().rstrip("s")
++    if unit not in ("month", "quarter", "year"):
++        return True
++
++    value = extract_date(literal)
++    delta = extract_interval(interval_expression)
++    if value is None or delta is None:
++        return False
++
++    is_add = isinstance(operation, (exp.Add, exp.DateAdd, exp.DatetimeAdd))
++    try:
++        moved = value - delta if is_add else value + delta
++        apply_operation = (lambda date: date + delta) if is_add else (lambda date: date - delta)
++        return apply_operation(moved) == value and apply_operation(
++            moved + timedelta(days=1)
++        ) != value
++    except (OverflowError, ValueError):
++        return False
++
++
+ def extract_type(*expressions: exp.Expr):
+     target_type = None
+     for expression in expressions:
+@@ -1185,6 +1208,9 @@ class Simplifier:
+             else:
+                 return expression
+ 
++            if not _is_exact_month_interval_move(l, r, b):
++                return expression
++
+             return expression.__class__(
+                 this=a, expression=self.INVERSE_OPS[l.__class__](this=r, expression=b)
+             )

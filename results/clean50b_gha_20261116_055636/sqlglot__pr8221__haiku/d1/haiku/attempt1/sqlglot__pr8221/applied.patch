@@ -1,0 +1,51 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 95055a0..f8b9e87 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -246,7 +246,9 @@ class PythonExecutor:
+         return self.context({step.name: self._project_and_filter(context, step, table_iter)})
+ 
+     def _project_and_filter(self, context, step, table_iter):
+-        sink = self.table(step.projections if step.projections else context.columns)
++        # A static scan (no FROM) has no tables, so it has no columns to pass through
++        columns = step.projections or (context.columns if context.tables else [])
++        sink = self.table(columns)
+         condition = self.generate(step.condition)
+         projections = self.generate_tuple(step.projections)
+ 
+@@ -265,7 +267,9 @@ class PythonExecutor:
+         return sink
+ 
+     def static(self):
+-        return self.context({}), [RowReader(())]
++        reader = RowReader(())
++        reader.row = ()
++        return self.context({}), [reader]
+ 
+     def scan_table(self, step):
+         table = self.tables.find(step.source)
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 777986a..c7a56d2 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -10,6 +10,10 @@ from sqlglot.optimizer.scope import find_all_in_scope, find_in_scope
+ from collections.abc import Iterator, Sequence, Iterable
+ 
+ 
++# unique names for the static (table-less) sources of selects without a FROM clause
++_static_names = name_sequence("_static_")
++
++
+ class Plan:
+     def __init__(self, expression: exp.Expr) -> None:
+         self.expression: exp.Expr = expression.copy()
+@@ -113,7 +117,9 @@ class Step:
+         elif isinstance(expression, exp.SetOperation):
+             step = SetOperation.from_expression(expression, ctes)
+         else:
++            # a select without FROM reads from a static, table-less source
+             step = Scan()
++            step.name = _static_names()
+ 
+         joins: list[exp.Join] | None = expression.args.get("joins")
+ 
