@@ -16,6 +16,7 @@ The benchmark code keeps the layout of the repository so that every script runs 
 | Path | Content |
 |---|---|
 | `submission/REPORT.md` | Short report: environment, tasks, scoring, results, limits, AI use |
+| `submission/PROCEDURE.md` | The four stages step by step: script, command, recorded result; placeholders for what waits on the final task list |
 | `submission/ACCEPTANCE.md` | Requirement-by-requirement status and the list of open items |
 | `submission/tasks/manifest.json` (`manifest.md`) | The 100 task slots: source PRs, base commit, versions, prompt, environment, evaluator material with checksums, validation evidence, development exposure, selection reason |
 | `submission/tasks/selection_rules.json`, `HISTORY.md` | Selection rules and the history of the task set |
