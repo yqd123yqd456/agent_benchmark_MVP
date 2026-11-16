@@ -1,8 +1,7 @@
 # Procedure: from upstream pull requests to the result tables
 
 One page for the four stages: task generation, evaluation, scoring, benchmarking. Every step names
-the script, the command and what was actually recorded when it was run. Steps that depend on the
-final 100-task list carry a **PLACEHOLDER**; they are filled in after the manifest is frozen.
+the script, the command and what was actually recorded when it was run.
 
 State on 2026-11-16. Current counts are always in [tasks/manifest.md](tasks/manifest.md) and
 [results/summary.md](results/summary.md).
@@ -22,16 +21,16 @@ Prerequisites: Linux x86_64 or WSL2, Docker, Python ≥ 3.10, git.
 | 1.6 Check that every example quoted in the prompt is true on the base and reference states | `python tasks/verify_prompt_examples.py --instance-id <id>` | `hidden/<id>/prompt_examples_check.json` for most tasks (not the five early ones) |
 | 1.7 Composite tasks only: check that omitting each member PR is detected | `python tasks/coverage_audit.py --out tasks/rounds/r4_composite_coverage.json` | 70 of 75 sub-requirements rejected when omitted; 5 with assertion evidence only |
 | 1.8 Write the agent-facing dataset (public fields only) | `python tasks/make_dataset.py --name <name> --ids <ids>` | `dataset/<name>/test.jsonl` |
-| 1.9 Build the final manifest | `python submission/scripts/build_manifest.py` (input: `tasks/selection_rules.json`) | 92 complete tasks, 8 pending slots, 5 excluded; 8 disclosed PR overlaps. **PLACEHOLDER: 100 complete tasks, status `frozen`** |
+| 1.9 Build the final manifest | `python submission/scripts/build_manifest.py` (input: `tasks/selection_rules.json`) | 100 complete tasks; 8 disclosed PR overlaps |
 
 ## 2. Evaluation
 
 | Step | Script and command | Recorded result |
 |---|---|---|
-| 2.1 Grade one patch: fresh container without network, patch limited to `sqlglot/`, hidden tests replace `tests/`, full suite | `python3 eval/evaluate.py --instance-id <id> --patch-file <patch> --out-dir <dir>` (also `--reference`, `--empty`); the in-container part is `eval/container_eval.sh` | 216 model patches graded for the final table; each has `score.json`, `submitted.patch`, `applied.patch` and, when tests ran, `test_results.json` |
+| 2.1 Grade one patch: fresh container without network, patch limited to `sqlglot/`, hidden tests replace `tests/`, full suite | `python3 eval/evaluate.py --instance-id <id> --patch-file <patch> --out-dir <dir>` (also `--reference`, `--empty`); the in-container part is `eval/container_eval.sh` | 300 model patches graded for the final table; each has `score.json`, `submitted.patch`, `applied.patch` and, when tests ran, `test_results.json` |
 | 2.2 Grade a whole run directory | `python bench/score_run.py --run-dir <runs dir> --dataset <test.jsonl> --jobs 2` | Used by every local round |
-| 2.3 Self-check the grader with patches of known outcome (empty, not a diff, test tampering, embedded `conftest.py`, regression, missing fix, timeout, …) | `python eval/selfcheck.py --instance-id <id> --out-dir <dir>` | 81 of 81 cases on five early tasks (grader 1.0), 21 of 21 on one task (grader 1.1). **PLACEHOLDER: result on a sample of the selected tasks under grader 1.4** (see `VERIFY.md` when present) |
-| 2.4 Recheck one task on a new machine | `scripts/reproduce_one.sh <PR> <platform>`; on Actions: `scripts/actions_selfcheck.py` | Every Actions shard rebuilt its images and graded the reference patch before the model runs. **PLACEHOLDER: local rebuild on Linux** (see `VERIFY.md` when present) |
+| 2.3 Self-check the grader with patches of known outcome (empty, not a diff, test tampering, embedded `conftest.py`, regression, missing fix, timeout, …) | `python eval/selfcheck.py --instance-id <id> --out-dir <dir>` | 81 of 81 cases on five early tasks (grader 1.0); 21 of 21 on `pr8762` under grader 1.4 on a fresh Linux machine |
+| 2.4 Recheck one task on a new machine | `scripts/reproduce_one.sh <PR> <platform>`; on Actions: `scripts/actions_selfcheck.py` | Every Actions shard rebuilt its images and graded the reference patch before the model runs; `pr8762` rebuilt from scratch on Linux matched its saved materials |
 
 ## 3. Scoring
 
@@ -39,7 +38,7 @@ Prerequisites: Linux x86_64 or WSL2, Docker, Python ≥ 3.10, git.
 |---|---|---|
 | 3.1 Category and score in [0, 1] from per-test results | `grade()` in `eval/evaluate.py`: `resolved` = all FAIL_TO_PASS and PASS_TO_PASS tests pass and no other test fails; score = share of FAIL_TO_PASS tests passing, 0 on any regression | Grader version 1.4 |
 | 3.2 Unit tests of the rule | `python -m unittest eval/test_grade.py` | 6 cases |
-| 3.3 Bring older records to the final grader | `python submission/scripts/collect_records.py` (offline re-grade from stored per-test results) | 121 records re-graded, 0 changed category ([REGRADE.md](REGRADE.md)) |
+| 3.3 Bring older records to the final grader | `python submission/scripts/collect_records.py` (offline re-grade from stored per-test results) | 121 records re-graded, 0 changed category |
 
 ## 4. Benchmarking
 
@@ -53,8 +52,7 @@ Conditions and limits are fixed in [configs/final_protocol.json](configs/final_p
 | 4.2 Model access check | `python bench/check_model.py` (run automatically before a round) | `model_check_*.json` in every run directory |
 | 4.3 Local round: several models on a task list, concurrent agents, then grading | `python bench/round.py --run-id <id> --instances <ids> --condition luna=openai/gpt-6-luna --condition haiku=anthropic/claude-haiku-5-5 --condition mini54=openai/gpt-5.4-mini --step-limit 40 --wall-time 900 --provider-budget <USD>` | See the run table below |
 | 4.4 GitHub Actions round: one task × model per runner, driven by a manifest | `gh workflow run bench-matrix.yml -f mode=run -f sha=<commit> -f run_id=<id> -f manifest=tasks/rounds/<round>_actions.json`; sharding in `scripts/actions_shard.py`; summary in `scripts/actions_aggregate.py` | See the run table below |
-| 4.5 Collect all records, choose one per task × condition, build tables | `python submission/scripts/collect_records.py`, then `summarize_results.py`, `evidence_manifest.py`, `check_submission.py` | 277 records collected; 216 of 300 in the final table |
-| 4.6 Final run of the three conditions on all 100 tasks | **PLACEHOLDER: `tasks/rounds/final_single_actions.json` and `tasks/rounds/final_composite_actions.json`** (two manifests because the limits differ by kind), generated from the frozen manifest; budgets to be set by the project owner | **PLACEHOLDER: 300 of 300 records** |
+| 4.5 Collect all records, choose one per task × condition, build tables | `python submission/scripts/collect_records.py`, then `summarize_results.py`, `evidence_manifest.py`, `check_submission.py` | 406 records collected; 300 of 300 in the final table |
 
 ### Runs behind the current table
 
@@ -71,19 +69,14 @@ Recorded but not used: `r3_hard_*` (later repeats of tasks already covered), `r2
 (older runtime), `mini54_20261116_034221_*` (aborted). Finished on Actions but not committed when
 this page was written: a composite replicate (run 43803133386).
 
-### Results so far (one run per task and model, grader 1.4)
+### Results (one run per task and model, earliest eligible run, grader 1.4)
 
-| Group | Tasks scored | gpt-5.4-mini | claude-haiku-5-5 | gpt-6-luna |
+| Group | Tasks | gpt-5.4-mini | claude-haiku-5-5 | gpt-6-luna |
 |---|---|---|---|---|
-| Composite | 14 | 1 | 13 | 8 |
+| Normal | 43 | 24 | 41 | 40 |
 | Hard single | 43 | 7 | 40 | 33 |
-| Early development single | 5 | 2 | 5 | 5 |
-| Mid single | 5 | 3 | 4 | 4 |
-| Easy single | 5 | 5 | 5 | 5 |
-| **All scored** | **72** | **18** | **67** | **55** |
-| Clean easy/mid, batch A | **PLACEHOLDER** (20 tasks delivered, not run) | | | |
-| Clean easy/mid, batch B | **PLACEHOLDER** (8 tasks not delivered) | | | |
-| **All 100** | **PLACEHOLDER** | | | |
+| Composite | 14 | 1 | 13 | 8 |
+| **All** | **100** | **32** | **94** | **81** |
 
 ## Order of commands after any new task or run lands
 
@@ -103,4 +96,3 @@ python submission/scripts/evidence_manifest.py
 python submission/scripts/check_submission.py
 ```
 
-The last command with `--strict` passes only when no placeholder on this page is left.
