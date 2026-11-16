@@ -1,0 +1,921 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.002479355,
+      "api_calls": 7
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.095,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP/runs/r3_hl10_20261116_003253_b/haiku/attempt1/sqlglot__pr8952/sqlglot__pr8952.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "anthropic/claude-haiku-5-5",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": "default_end",
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr8952",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py\nindex 2e5f10f..9c71b84 100644\n--- a/sqlglot/dialects/dialect.py\n+++ b/sqlglot/dialects/dialect.py\n@@ -2111,9 +2111,8 @@ def regexp_extract_sql(\n \n @unsupported_args(\"position\", \"occurrence\", \"modifiers\")\n def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\n-    return self.func(\n-        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n-    )\n+    replacement = expression.args.get(\"replacement\") or exp.Literal.string(\"\")\n+    return self.func(\"REGEXP_REPLACE\", expression.this, expression.expression, replacement)\n \n \n def pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:\ndiff --git a/sqlglot/generators/spark2.py b/sqlglot/generators/spark2.py\nindex 34fa0e2..fbaf709 100644\n--- a/sqlglot/generators/spark2.py\n+++ b/sqlglot/generators/spark2.py\n@@ -202,7 +202,7 @@ class Spark2Generator(HiveGenerator):\n                 \"REGEXP_REPLACE\",\n                 e.this,\n                 e.expression,\n-                e.args[\"replacement\"],\n+                e.args.get(\"replacement\") or exp.Literal.string(\"\"),\n                 e.args.get(\"position\"),\n             ),\n             exp.Select: transforms.preprocess(\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 13.005846456000654,
+      "tool_seconds": 13.602067131999775,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\n`REGEXP_REPLACE` with an omitted replacement argument crashes the generator (`KeyError: 'replacement'`)\n\nTranspiling a `REGEXP_REPLACE` call that omits the replacement argument crashes for the BigQuery, Hive, Spark2, Spark and Databricks outputs. The two-argument form is accepted by several input dialects (e.g. Oracle, where it removes the matches), so generation should not raise an unhandled Python error.\n\n```python\nimport sqlglot\nsqlglot.transpile(\"SELECT REGEXP_REPLACE('abc', 'b')\", read=\"oracle\", write=\"bigquery\")\n# KeyError: 'replacement'\n```\n\nExpected behaviour: for those five output dialects an omitted replacement is written as an empty string, which matches Oracle's behaviour of removing the matches, e.g. Oracle `REGEXP_REPLACE('abcb', 'b')` -> `REGEXP_REPLACE('abcb', 'b', '')`. An explicitly given replacement, including an explicit `NULL`, is kept as it is.\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": "I'll start by reproducing the issue and finding where REGEXP_REPLACE is generated.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b')\\\\\\\", read='oracle', write='bigquery'))\\\" 2>&1 | tail -3; grep -rn \\\"regexp_replace\\\\|RegexpReplace\\\" sqlglot/dialects/*.py sqlglot/generator.py | head -40\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01WHWRLYYfwnfZKYkxTjjRKH",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -c \"\nimport sqlglot\nprint(sqlglot.transpile(\\\"SELECT REGEXP_REPLACE('abc', 'b')\\\", read='oracle', write='bigquery'))\" 2>&1 | tail -3; grep -rn \"regexp_replace\\|RegexpReplace\" sqlglot/dialects/*.py sqlglot/generator.py | head -40",
+            "tool_call_id": "toolu_01WHWRLYYfwnfZKYkxTjjRKH"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-10464bc9-103c-44bd-bf95-876e7b365ddc",
+          "created": 1794790083,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "I'll start by reproducing the issue and finding where REGEXP_REPLACE is generated.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b')\\\\\\\", read='oracle', write='bigquery'))\\\" 2>&1 | tail -3; grep -rn \\\"regexp_replace\\\\|RegexpReplace\\\" sqlglot/dialects/*.py sqlglot/generator.py | head -40\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01WHWRLYYfwnfZKYkxTjjRKH",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 211,
+            "prompt_tokens": 2812,
+            "total_tokens": 3023,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 211
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 2808,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": 4,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 2808,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 2808,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 2808,
+            "cache_read_input_tokens": 0,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.0004569,
+        "timestamp": 1794790083.9557433
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n    \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n                                                              ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nKeyError: 'replacement'\nsqlglot/dialects/dialect.py:2113:def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\nsqlglot/dialects/dialect.py:2892:def regexp_replace_global_modifier(expression: exp.RegexpReplace) -> exp.Expr | None:\n</output>",
+      "extra": {
+        "raw_output": "    \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n                                                              ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nKeyError: 'replacement'\nsqlglot/dialects/dialect.py:2113:def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\nsqlglot/dialects/dialect.py:2892:def regexp_replace_global_modifier(expression: exp.RegexpReplace) -> exp.Expr | None:\n",
+        "returncode": 0,
+        "timestamp": 1794790086.4594533,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01WHWRLYYfwnfZKYkxTjjRKH",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && sed -n 2105,2130p sqlglot/dialects/dialect.py; grep -rn 'args\\\\[\\\"replacement\\\"\\\\]' sqlglot/ ; grep -n \\\"class RegexpReplace\\\" -A12 sqlglot/expressions/*.py\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01EnMCjeB7QQVPhB3R2V8HHX",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n 2105,2130p sqlglot/dialects/dialect.py; grep -rn 'args\\[\"replacement\"\\]' sqlglot/ ; grep -n \"class RegexpReplace\" -A12 sqlglot/expressions/*.py",
+            "tool_call_id": "toolu_01EnMCjeB7QQVPhB3R2V8HHX"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-96d5f4e6-063a-4e99-851e-fbd29f39c207",
+          "created": 1794790087,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && sed -n 2105,2130p sqlglot/dialects/dialect.py; grep -rn 'args\\\\[\\\"replacement\\\"\\\\]' sqlglot/ ; grep -n \\\"class RegexpReplace\\\" -A12 sqlglot/expressions/*.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01EnMCjeB7QQVPhB3R2V8HHX",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 136,
+            "prompt_tokens": 3245,
+            "total_tokens": 3381,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 136
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 435,
+              "cached_tokens": 2808,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 435,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 435,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 435,
+            "cache_read_input_tokens": 2808,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000150655,
+        "timestamp": 1794790087.4964416
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n    # Do not render group if it's the default value for this dialect\n    if group and group.name == str(self.dialect.REGEXP_EXTRACT_DEFAULT_GROUP):\n        group = None\n\n    return self.func(expression.sql_name(), expression.this, expression.expression, group)\n\n\n@unsupported_args(\"position\", \"occurrence\", \"modifiers\")\ndef regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\n    return self.func(\n        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n    )\n\n\ndef pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:\n    names: list[str] = []\n    for agg in aggregations:\n        if isinstance(agg, exp.Alias):\n            names.append(agg.alias)\n        else:\n            \"\"\"\n            This case corresponds to aggregations without aliases being used as suffixes\n            (e.g. col_avg(foo)). We need to unquote identifiers because they're going to\n            be quoted in the base parser's `_parse_pivot` method, due to `to_identifier`.\n            Otherwise, we'd end up with `col_avg(`foo`)` (notice the double quotes).\n            \"\"\"\nsqlglot/dialects/dialect.py:2115:        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\nsqlglot/generators/spark2.py:205:                e.args[\"replacement\"],\nsqlglot/expressions/string.py:475:class RegexpReplace(Expression, Func):\nsqlglot/expressions/string.py-476-    arg_types = {\nsqlglot/expressions/string.py-477-        \"this\": True,\nsqlglot/expressions/string.py-478-        \"expression\": True,\nsqlglot/expressions/string.py-479-        \"replacement\": False,\nsqlglot/expressions/string.py-480-        \"position\": False,\nsqlglot/expressions/string.py-481-        \"occurrence\": False,\nsqlglot/expressions/string.py-482-        \"modifiers\": False,\nsqlglot/expressions/string.py-483-        \"single_replace\": False,\nsqlglot/expressions/string.py-484-    }\nsqlglot/expressions/string.py-485-\nsqlglot/expressions/string.py-486-\nsqlglot/expressions/string.py-487-class RegexpSplit(Expression, Func):\n</output>",
+      "extra": {
+        "raw_output": "    # Do not render group if it's the default value for this dialect\n    if group and group.name == str(self.dialect.REGEXP_EXTRACT_DEFAULT_GROUP):\n        group = None\n\n    return self.func(expression.sql_name(), expression.this, expression.expression, group)\n\n\n@unsupported_args(\"position\", \"occurrence\", \"modifiers\")\ndef regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\n    return self.func(\n        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n    )\n\n\ndef pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:\n    names: list[str] = []\n    for agg in aggregations:\n        if isinstance(agg, exp.Alias):\n            names.append(agg.alias)\n        else:\n            \"\"\"\n            This case corresponds to aggregations without aliases being used as suffixes\n            (e.g. col_avg(foo)). We need to unquote identifiers because they're going to\n            be quoted in the base parser's `_parse_pivot` method, due to `to_identifier`.\n            Otherwise, we'd end up with `col_avg(`foo`)` (notice the double quotes).\n            \"\"\"\nsqlglot/dialects/dialect.py:2115:        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\nsqlglot/generators/spark2.py:205:                e.args[\"replacement\"],\nsqlglot/expressions/string.py:475:class RegexpReplace(Expression, Func):\nsqlglot/expressions/string.py-476-    arg_types = {\nsqlglot/expressions/string.py-477-        \"this\": True,\nsqlglot/expressions/string.py-478-        \"expression\": True,\nsqlglot/expressions/string.py-479-        \"replacement\": False,\nsqlglot/expressions/string.py-480-        \"position\": False,\nsqlglot/expressions/string.py-481-        \"occurrence\": False,\nsqlglot/expressions/string.py-482-        \"modifiers\": False,\nsqlglot/expressions/string.py-483-        \"single_replace\": False,\nsqlglot/expressions/string.py-484-    }\nsqlglot/expressions/string.py-485-\nsqlglot/expressions/string.py-486-\nsqlglot/expressions/string.py-487-class RegexpSplit(Expression, Func):\n",
+        "returncode": 0,
+        "timestamp": 1794790088.1932204,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01EnMCjeB7QQVPhB3R2V8HHX",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && sed -n 195,215p sqlglot/generators/spark2.py; grep -rn \\\"regexp_replace_sql\\\\|RegexpReplace\\\" sqlglot/generators/bigquery.py sqlglot/generators/hive.py sqlglot/generators/spark.py sqlglot/generators/databricks.py sqlglot/dialects/bigquery.py sqlglot/dialects/hive.py sqlglot/dialects/spark*.py sqlglot/dialects/databricks.py\"}",
+            "name": "bash"
+          },
+          "id": "toolu_016Co4kao2nBQHFDMJun6pao",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n 195,215p sqlglot/generators/spark2.py; grep -rn \"regexp_replace_sql\\|RegexpReplace\" sqlglot/generators/bigquery.py sqlglot/generators/hive.py sqlglot/generators/spark.py sqlglot/generators/databricks.py sqlglot/dialects/bigquery.py sqlglot/dialects/hive.py sqlglot/dialects/spark*.py sqlglot/dialects/databricks.py",
+            "tool_call_id": "toolu_016Co4kao2nBQHFDMJun6pao"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-c1a1f5de-b89a-44ad-851c-a984f8372f24",
+          "created": 1794790089,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && sed -n 195,215p sqlglot/generators/spark2.py; grep -rn \\\"regexp_replace_sql\\\\|RegexpReplace\\\" sqlglot/generators/bigquery.py sqlglot/generators/hive.py sqlglot/generators/spark.py sqlglot/generators/databricks.py sqlglot/dialects/bigquery.py sqlglot/dialects/hive.py sqlglot/dialects/spark*.py sqlglot/dialects/databricks.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_016Co4kao2nBQHFDMJun6pao",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 216,
+            "prompt_tokens": 4231,
+            "total_tokens": 4447,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 216
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 986,
+              "cached_tokens": 3243,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 986,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 986,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 986,
+            "cache_read_input_tokens": 3243,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00026388,
+        "timestamp": 1794790089.4110172
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n            exp.JSONFormat: _json_format_sql,\n            exp.LogicalAnd: rename_func(\"BOOL_AND\"),\n            exp.LogicalOr: rename_func(\"BOOL_OR\"),\n            exp.Map: _map_sql,\n            exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),\n            exp.Reduce: rename_func(\"AGGREGATE\"),\n            exp.RegexpReplace: lambda self, e: self.func(\n                \"REGEXP_REPLACE\",\n                e.this,\n                e.expression,\n                e.args[\"replacement\"],\n                e.args.get(\"position\"),\n            ),\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_qualify,\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\nsqlglot/generators/bigquery.py:23:    regexp_replace_sql,\nsqlglot/generators/bigquery.py:486:        exp.RegexpReplace: regexp_replace_sql,\nsqlglot/generators/hive.py:22:    regexp_replace_sql,\nsqlglot/generators/hive.py:333:        exp.RegexpReplace: regexp_replace_sql,\n</output>",
+      "extra": {
+        "raw_output": "            exp.JSONFormat: _json_format_sql,\n            exp.LogicalAnd: rename_func(\"BOOL_AND\"),\n            exp.LogicalOr: rename_func(\"BOOL_OR\"),\n            exp.Map: _map_sql,\n            exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),\n            exp.Reduce: rename_func(\"AGGREGATE\"),\n            exp.RegexpReplace: lambda self, e: self.func(\n                \"REGEXP_REPLACE\",\n                e.this,\n                e.expression,\n                e.args[\"replacement\"],\n                e.args.get(\"position\"),\n            ),\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_qualify,\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\nsqlglot/generators/bigquery.py:23:    regexp_replace_sql,\nsqlglot/generators/bigquery.py:486:        exp.RegexpReplace: regexp_replace_sql,\nsqlglot/generators/hive.py:22:    regexp_replace_sql,\nsqlglot/generators/hive.py:333:        exp.RegexpReplace: regexp_replace_sql,\n",
+        "returncode": 0,
+        "timestamp": 1794790089.8404577,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_016Co4kao2nBQHFDMJun6pao",
+      "role": "tool"
+    },
+    {
+      "content": "The root cause is `args[\"replacement\"]` in the shared `regexp_replace_sql` helper (used by BigQuery and Hive) and in the Spark2 lambda (inherited by Spark and Databricks). I'll make both fall back to an empty string when the argument is absent. An explicit `NULL` is an expression node, not `None`, so it will still be kept.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python - <<'EOF'\\nimport re\\np='sqlglot/dialects/dialect.py'\\ns=open(p).read()\\ns=s.replace('''    return self.func(\\n        \\\"REGEXP_REPLACE\\\", expression.this, expression.expression, expression.args[\\\"replacement\\\"]\\n    )''','''    replacement = expression.args.get(\\\"replacement\\\") or exp.Literal.string(\\\"\\\")\\n    return self.func(\\\"REGEXP_REPLACE\\\", expression.this, expression.expression, replacement)''',1)\\nopen(p,'w').write(s)\\np='sqlglot/generators/spark2.py'\\ns=open(p).read()\\ns=s.replace('''                e.args[\\\"replacement\\\"],\\n                e.args.get(\\\"position\\\"),''','''                e.args.get(\\\"replacement\\\") or exp.Literal.string(\\\"\\\"),\\n                e.args.get(\\\"position\\\"),''',1)\\nopen(p,'w').write(s)\\nEOF\\ngrep -n \\\"^from\\\\|^import\\\" sqlglot/generators/spark2.py sqlglot/dialects/dialect.py | grep -i \\\"expressions\\\\|import exp\\\"\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01EFDx8sp1DPNNdNeK9TkYxX",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSpQoKEAgTGAI4AUIIdGhpbmtpbmcSDHMQpsHBNtgXsgoHHhoMxlYjU7F9vG/DJI3QIjD/e1QYd2xgJOnAD4xyU1tTN9PnF3BW37I/E/3RVDIib2ZZJKeeKniLK+SzSROdXkcqwgna2ridseO1o1EnmXzWZXJoaJWQmuFRsRcPoaTWHMwBp2B9io+KR0l/3ePzhGXjY/2N2EjU2D+G63sGRfepQjnVUSxmBtPpw9wlar2A5tGohQjJJZ9PGA+bAU6vtAEdhffEH7w/HNsA1Swk3N4hsrTsA/EZzovefwtXpIuZWCz1DgYYcNxoXM5/IN6ZBfB7VNX+rG4cW92NbhlJhyX6HjcWHF+2dmpeKlQiQ6zvPekUDBsHDNz7BTREkp7lcDIb7uxZW6By8D062voOPbRO/YE9/tB0MpPt72LAR9xXkrbVZ8rQdQ0zA09ElDZxYQy1LZUY2ewSkRxzpwbw8d4fHU5bBjQVviZ448kZ+8ARfxYTFeAFyqoLfObwX0gQLuhcDswdyjDJlrLdBhR3A2q5NXWliy9xa4ucR855hw3PnUfuX8VG00rKMxbfOoXebQwPGfW3ugNEaH32/PewkoqKEMFoc7G8BTjvpVVL7w4uMrV5qo5fJbX8nW7WK/Ymzhu5ZDVUgYO4zVAfbEXqZK0DuDIya8Gz7Y/n31gQ3QNW+mwZrBXb452WyyC81ACsUMm8PCfkL4UZfDoMuydEci87nBZ7AzuYUlTO+lzcpzn2ZOCk/r1nOeBm1HDQ3G4aGAmExFtr9eKXlr5T6b6pfcJxhS9PwrvhcnFFAvTtxeqrdu4nm825Kp4lKw7u0COfqf7uihKzLINwF3solxvU9wKFPcvNKKRhVwYfpgX0jrqLb02SbJ2HJS6bxePuqoIBp0bZrZtlTlMWtbBng2sZ6RgZ1yILLBCNLM78aRbKmXi0GbbptiUwusgFIlZiFkWnO1WHThDpkmdqcfg8KCbvm6mQNThzoQFl86TyTFuNsvRkago7Pf9WqYTszVbIuxwIaWlsPExa/1s/nesawrZawYjdsp4G/opEjSQsC02ISZ2yn9Joc8o2U7swRszK0vLKtK77ZpOpQFkzbE1PzysG0b450/+qYbz58r6MT1PhK51kp7cJyTrVlIoNIxtNJQP3LFnfHNl+/Mp54P76CsGjMzCxOiJjg8xWRkiWdYMoU19pHEsrkOSfSfvFSDtyukBRWykzj5ia9GdJy0+KOyd9G+Et8KHOJaQUlV0hZf50iR+ptmstHb8BaSCA8ZtNH6SndcQL2wbUz9nFuPi3zCTIuh1ywT74cCBnJTP9ibjCbIbyTorX9KpKq/VaKWC6X2GurLhy6NCbiz1RTWjuYLkrvWI2m+ao2ssOMPl9QoqdZtLA/3R5D4B2WKx+2AalfR+e2agiWPT/sjNwqHn3uivfaiV1dSFEzsl4Qj0yF2W/HyG7xk9TtZkDMd37ljgIZ1awZxzeXBYEHN+8FbNprVaXDgLZaQFJjZZIrxahOy0urXhNFx76kTMKMR7VHpE6s++A5Bcds6paIO4zcr2dzqtJd8wHQW12vxobf6Nci1v6LBTee/PSp7oMDG5ZbDaXSdk7laWdKC1MpnOfw246t2elpQBEltlSLruApoWJhDrlelL77GMH9J/WF8ETRM2NzODIqJ8NPx3OvgSeJ+aYpV59IGH7RbgjBra5gK/YzoOkzwmco4NP7PfZPleMjJK1Mzd7xGM+zaLNMoSeRfj1w9YAinPA81sLboAYAQ=="
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQSpQoKEAgTGAI4AUIIdGhpbmtpbmcSDHMQpsHBNtgXsgoHHhoMxlYjU7F9vG/DJI3QIjD/e1QYd2xgJOnAD4xyU1tTN9PnF3BW37I/E/3RVDIib2ZZJKeeKniLK+SzSROdXkcqwgna2ridseO1o1EnmXzWZXJoaJWQmuFRsRcPoaTWHMwBp2B9io+KR0l/3ePzhGXjY/2N2EjU2D+G63sGRfepQjnVUSxmBtPpw9wlar2A5tGohQjJJZ9PGA+bAU6vtAEdhffEH7w/HNsA1Swk3N4hsrTsA/EZzovefwtXpIuZWCz1DgYYcNxoXM5/IN6ZBfB7VNX+rG4cW92NbhlJhyX6HjcWHF+2dmpeKlQiQ6zvPekUDBsHDNz7BTREkp7lcDIb7uxZW6By8D062voOPbRO/YE9/tB0MpPt72LAR9xXkrbVZ8rQdQ0zA09ElDZxYQy1LZUY2ewSkRxzpwbw8d4fHU5bBjQVviZ448kZ+8ARfxYTFeAFyqoLfObwX0gQLuhcDswdyjDJlrLdBhR3A2q5NXWliy9xa4ucR855hw3PnUfuX8VG00rKMxbfOoXebQwPGfW3ugNEaH32/PewkoqKEMFoc7G8BTjvpVVL7w4uMrV5qo5fJbX8nW7WK/Ymzhu5ZDVUgYO4zVAfbEXqZK0DuDIya8Gz7Y/n31gQ3QNW+mwZrBXb452WyyC81ACsUMm8PCfkL4UZfDoMuydEci87nBZ7AzuYUlTO+lzcpzn2ZOCk/r1nOeBm1HDQ3G4aGAmExFtr9eKXlr5T6b6pfcJxhS9PwrvhcnFFAvTtxeqrdu4nm825Kp4lKw7u0COfqf7uihKzLINwF3solxvU9wKFPcvNKKRhVwYfpgX0jrqLb02SbJ2HJS6bxePuqoIBp0bZrZtlTlMWtbBng2sZ6RgZ1yILLBCNLM78aRbKmXi0GbbptiUwusgFIlZiFkWnO1WHThDpkmdqcfg8KCbvm6mQNThzoQFl86TyTFuNsvRkago7Pf9WqYTszVbIuxwIaWlsPExa/1s/nesawrZawYjdsp4G/opEjSQsC02ISZ2yn9Joc8o2U7swRszK0vLKtK77ZpOpQFkzbE1PzysG0b450/+qYbz58r6MT1PhK51kp7cJyTrVlIoNIxtNJQP3LFnfHNl+/Mp54P76CsGjMzCxOiJjg8xWRkiWdYMoU19pHEsrkOSfSfvFSDtyukBRWykzj5ia9GdJy0+KOyd9G+Et8KHOJaQUlV0hZf50iR+ptmstHb8BaSCA8ZtNH6SndcQL2wbUz9nFuPi3zCTIuh1ywT74cCBnJTP9ibjCbIbyTorX9KpKq/VaKWC6X2GurLhy6NCbiz1RTWjuYLkrvWI2m+ao2ssOMPl9QoqdZtLA/3R5D4B2WKx+2AalfR+e2agiWPT/sjNwqHn3uivfaiV1dSFEzsl4Qj0yF2W/HyG7xk9TtZkDMd37ljgIZ1awZxzeXBYEHN+8FbNprVaXDgLZaQFJjZZIrxahOy0urXhNFx76kTMKMR7VHpE6s++A5Bcds6paIO4zcr2dzqtJd8wHQW12vxobf6Nci1v6LBTee/PSp7oMDG5ZbDaXSdk7laWdKC1MpnOfw246t2elpQBEltlSLruApoWJhDrlelL77GMH9J/WF8ETRM2NzODIqJ8NPx3OvgSeJ+aYpV59IGH7RbgjBra5gK/YzoOkzwmco4NP7PfZPleMjJK1Mzd7xGM+zaLNMoSeRfj1w9YAinPA81sLboAYAQ=="
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'EOF'\nimport re\np='sqlglot/dialects/dialect.py'\ns=open(p).read()\ns=s.replace('''    return self.func(\n        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n    )''','''    replacement = expression.args.get(\"replacement\") or exp.Literal.string(\"\")\n    return self.func(\"REGEXP_REPLACE\", expression.this, expression.expression, replacement)''',1)\nopen(p,'w').write(s)\np='sqlglot/generators/spark2.py'\ns=open(p).read()\ns=s.replace('''                e.args[\"replacement\"],\n                e.args.get(\"position\"),''','''                e.args.get(\"replacement\") or exp.Literal.string(\"\"),\n                e.args.get(\"position\"),''',1)\nopen(p,'w').write(s)\nEOF\ngrep -n \"^from\\|^import\" sqlglot/generators/spark2.py sqlglot/dialects/dialect.py | grep -i \"expressions\\|import exp\"",
+            "tool_call_id": "toolu_01EFDx8sp1DPNNdNeK9TkYxX"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-90e774b5-3bc5-4f27-928d-ae1746d1507e",
+          "created": 1794790093,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "The root cause is `args[\"replacement\"]` in the shared `regexp_replace_sql` helper (used by BigQuery and Hive) and in the Spark2 lambda (inherited by Spark and Databricks). I'll make both fall back to an empty string when the argument is absent. An explicit `NULL` is an expression node, not `None`, so it will still be kept.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python - <<'EOF'\\nimport re\\np='sqlglot/dialects/dialect.py'\\ns=open(p).read()\\ns=s.replace('''    return self.func(\\n        \\\"REGEXP_REPLACE\\\", expression.this, expression.expression, expression.args[\\\"replacement\\\"]\\n    )''','''    replacement = expression.args.get(\\\"replacement\\\") or exp.Literal.string(\\\"\\\")\\n    return self.func(\\\"REGEXP_REPLACE\\\", expression.this, expression.expression, replacement)''',1)\\nopen(p,'w').write(s)\\np='sqlglot/generators/spark2.py'\\ns=open(p).read()\\ns=s.replace('''                e.args[\\\"replacement\\\"],\\n                e.args.get(\\\"position\\\"),''','''                e.args.get(\\\"replacement\\\") or exp.Literal.string(\\\"\\\"),\\n                e.args.get(\\\"position\\\"),''',1)\\nopen(p,'w').write(s)\\nEOF\\ngrep -n \\\"^from\\\\|^import\\\" sqlglot/generators/spark2.py sqlglot/dialects/dialect.py | grep -i \\\"expressions\\\\|import exp\\\"\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01EFDx8sp1DPNNdNeK9TkYxX",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQSpQoKEAgTGAI4AUIIdGhpbmtpbmcSDHMQpsHBNtgXsgoHHhoMxlYjU7F9vG/DJI3QIjD/e1QYd2xgJOnAD4xyU1tTN9PnF3BW37I/E/3RVDIib2ZZJKeeKniLK+SzSROdXkcqwgna2ridseO1o1EnmXzWZXJoaJWQmuFRsRcPoaTWHMwBp2B9io+KR0l/3ePzhGXjY/2N2EjU2D+G63sGRfepQjnVUSxmBtPpw9wlar2A5tGohQjJJZ9PGA+bAU6vtAEdhffEH7w/HNsA1Swk3N4hsrTsA/EZzovefwtXpIuZWCz1DgYYcNxoXM5/IN6ZBfB7VNX+rG4cW92NbhlJhyX6HjcWHF+2dmpeKlQiQ6zvPekUDBsHDNz7BTREkp7lcDIb7uxZW6By8D062voOPbRO/YE9/tB0MpPt72LAR9xXkrbVZ8rQdQ0zA09ElDZxYQy1LZUY2ewSkRxzpwbw8d4fHU5bBjQVviZ448kZ+8ARfxYTFeAFyqoLfObwX0gQLuhcDswdyjDJlrLdBhR3A2q5NXWliy9xa4ucR855hw3PnUfuX8VG00rKMxbfOoXebQwPGfW3ugNEaH32/PewkoqKEMFoc7G8BTjvpVVL7w4uMrV5qo5fJbX8nW7WK/Ymzhu5ZDVUgYO4zVAfbEXqZK0DuDIya8Gz7Y/n31gQ3QNW+mwZrBXb452WyyC81ACsUMm8PCfkL4UZfDoMuydEci87nBZ7AzuYUlTO+lzcpzn2ZOCk/r1nOeBm1HDQ3G4aGAmExFtr9eKXlr5T6b6pfcJxhS9PwrvhcnFFAvTtxeqrdu4nm825Kp4lKw7u0COfqf7uihKzLINwF3solxvU9wKFPcvNKKRhVwYfpgX0jrqLb02SbJ2HJS6bxePuqoIBp0bZrZtlTlMWtbBng2sZ6RgZ1yILLBCNLM78aRbKmXi0GbbptiUwusgFIlZiFkWnO1WHThDpkmdqcfg8KCbvm6mQNThzoQFl86TyTFuNsvRkago7Pf9WqYTszVbIuxwIaWlsPExa/1s/nesawrZawYjdsp4G/opEjSQsC02ISZ2yn9Joc8o2U7swRszK0vLKtK77ZpOpQFkzbE1PzysG0b450/+qYbz58r6MT1PhK51kp7cJyTrVlIoNIxtNJQP3LFnfHNl+/Mp54P76CsGjMzCxOiJjg8xWRkiWdYMoU19pHEsrkOSfSfvFSDtyukBRWykzj5ia9GdJy0+KOyd9G+Et8KHOJaQUlV0hZf50iR+ptmstHb8BaSCA8ZtNH6SndcQL2wbUz9nFuPi3zCTIuh1ywT74cCBnJTP9ibjCbIbyTorX9KpKq/VaKWC6X2GurLhy6NCbiz1RTWjuYLkrvWI2m+ao2ssOMPl9QoqdZtLA/3R5D4B2WKx+2AalfR+e2agiWPT/sjNwqHn3uivfaiV1dSFEzsl4Qj0yF2W/HyG7xk9TtZkDMd37ljgIZ1awZxzeXBYEHN+8FbNprVaXDgLZaQFJjZZIrxahOy0urXhNFx76kTMKMR7VHpE6s++A5Bcds6paIO4zcr2dzqtJd8wHQW12vxobf6Nci1v6LBTee/PSp7oMDG5ZbDaXSdk7laWdKC1MpnOfw246t2elpQBEltlSLruApoWJhDrlelL77GMH9J/WF8ETRM2NzODIqJ8NPx3OvgSeJ+aYpV59IGH7RbgjBra5gK/YzoOkzwmco4NP7PfZPleMjJK1Mzd7xGM+zaLNMoSeRfj1w9YAinPA81sLboAYAQ=="
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQSpQoKEAgTGAI4AUIIdGhpbmtpbmcSDHMQpsHBNtgXsgoHHhoMxlYjU7F9vG/DJI3QIjD/e1QYd2xgJOnAD4xyU1tTN9PnF3BW37I/E/3RVDIib2ZZJKeeKniLK+SzSROdXkcqwgna2ridseO1o1EnmXzWZXJoaJWQmuFRsRcPoaTWHMwBp2B9io+KR0l/3ePzhGXjY/2N2EjU2D+G63sGRfepQjnVUSxmBtPpw9wlar2A5tGohQjJJZ9PGA+bAU6vtAEdhffEH7w/HNsA1Swk3N4hsrTsA/EZzovefwtXpIuZWCz1DgYYcNxoXM5/IN6ZBfB7VNX+rG4cW92NbhlJhyX6HjcWHF+2dmpeKlQiQ6zvPekUDBsHDNz7BTREkp7lcDIb7uxZW6By8D062voOPbRO/YE9/tB0MpPt72LAR9xXkrbVZ8rQdQ0zA09ElDZxYQy1LZUY2ewSkRxzpwbw8d4fHU5bBjQVviZ448kZ+8ARfxYTFeAFyqoLfObwX0gQLuhcDswdyjDJlrLdBhR3A2q5NXWliy9xa4ucR855hw3PnUfuX8VG00rKMxbfOoXebQwPGfW3ugNEaH32/PewkoqKEMFoc7G8BTjvpVVL7w4uMrV5qo5fJbX8nW7WK/Ymzhu5ZDVUgYO4zVAfbEXqZK0DuDIya8Gz7Y/n31gQ3QNW+mwZrBXb452WyyC81ACsUMm8PCfkL4UZfDoMuydEci87nBZ7AzuYUlTO+lzcpzn2ZOCk/r1nOeBm1HDQ3G4aGAmExFtr9eKXlr5T6b6pfcJxhS9PwrvhcnFFAvTtxeqrdu4nm825Kp4lKw7u0COfqf7uihKzLINwF3solxvU9wKFPcvNKKRhVwYfpgX0jrqLb02SbJ2HJS6bxePuqoIBp0bZrZtlTlMWtbBng2sZ6RgZ1yILLBCNLM78aRbKmXi0GbbptiUwusgFIlZiFkWnO1WHThDpkmdqcfg8KCbvm6mQNThzoQFl86TyTFuNsvRkago7Pf9WqYTszVbIuxwIaWlsPExa/1s/nesawrZawYjdsp4G/opEjSQsC02ISZ2yn9Joc8o2U7swRszK0vLKtK77ZpOpQFkzbE1PzysG0b450/+qYbz58r6MT1PhK51kp7cJyTrVlIoNIxtNJQP3LFnfHNl+/Mp54P76CsGjMzCxOiJjg8xWRkiWdYMoU19pHEsrkOSfSfvFSDtyukBRWykzj5ia9GdJy0+KOyd9G+Et8KHOJaQUlV0hZf50iR+ptmstHb8BaSCA8ZtNH6SndcQL2wbUz9nFuPi3zCTIuh1ywT74cCBnJTP9ibjCbIbyTorX9KpKq/VaKWC6X2GurLhy6NCbiz1RTWjuYLkrvWI2m+ao2ssOMPl9QoqdZtLA/3R5D4B2WKx+2AalfR+e2agiWPT/sjNwqHn3uivfaiV1dSFEzsl4Qj0yF2W/HyG7xk9TtZkDMd37ljgIZ1awZxzeXBYEHN+8FbNprVaXDgLZaQFJjZZIrxahOy0urXhNFx76kTMKMR7VHpE6s++A5Bcds6paIO4zcr2dzqtJd8wHQW12vxobf6Nci1v6LBTee/PSp7oMDG5ZbDaXSdk7laWdKC1MpnOfw246t2elpQBEltlSLruApoWJhDrlelL77GMH9J/WF8ETRM2NzODIqJ8NPx3OvgSeJ+aYpV59IGH7RbgjBra5gK/YzoOkzwmco4NP7PfZPleMjJK1Mzd7xGM+zaLNMoSeRfj1w9YAinPA81sLboAYAQ=="
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 766,
+            "prompt_tokens": 4926,
+            "total_tokens": 5692,
+            "completion_tokens_details": {
+              "reasoning_tokens": 250,
+              "text_tokens": 516
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 695,
+              "cached_tokens": 4229,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 695,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 695,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 695,
+            "cache_read_input_tokens": 4229,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000512365,
+        "timestamp": 1794790093.0122583
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/generators/spark2.py:5:from sqlglot import exp, transforms\nsqlglot/generators/spark2.py:15:from sqlglot.generators.hive import HIVE_DATE_FORMAT, HiveGenerator, HIVE_TS_OR_DS_EXPRESSIONS\nsqlglot/dialects/dialect.py:13:from sqlglot import exp\nsqlglot/dialects/dialect.py:17:from sqlglot.expressions import apply_index_offset\nsqlglot/dialects/dialect.py:34:from sqlglot.typing import EXPRESSION_METADATA\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/generators/spark2.py:5:from sqlglot import exp, transforms\nsqlglot/generators/spark2.py:15:from sqlglot.generators.hive import HIVE_DATE_FORMAT, HiveGenerator, HIVE_TS_OR_DS_EXPRESSIONS\nsqlglot/dialects/dialect.py:13:from sqlglot import exp\nsqlglot/dialects/dialect.py:17:from sqlglot.expressions import apply_index_offset\nsqlglot/dialects/dialect.py:34:from sqlglot.typing import EXPRESSION_METADATA\n",
+        "returncode": 0,
+        "timestamp": 1794790093.648771,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01EFDx8sp1DPNNdNeK9TkYxX",
+      "role": "tool"
+    },
+    {
+      "content": "Both files already import `exp`. Now I'll check the reproduction across the five outputs, plus the explicit-NULL and explicit-replacement cases.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nfor w in ['bigquery','hive','spark2','spark','databricks']:\\n    print(w, sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b')\\\\\\\", read='oracle', write=w))\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b', NULL)\\\\\\\", read='oracle', write='spark'))\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b', 'x')\\\\\\\", read='oracle', write='bigquery'))\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abcb', 'b')\\\\\\\", read='oracle', write='hive'))\\n\\\" && python -m pytest tests/dialects/test_bigquery.py tests/dialects/test_hive.py tests/dialects/test_spark.py tests/dialects/test_databricks.py tests/dialects/test_oracle.py -q 2>&1 | tail -3\"}",
+            "name": "bash"
+          },
+          "id": "toolu_012MPnRbo4XxfPuqHPeNwjnm",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -c \"\nimport sqlglot\nfor w in ['bigquery','hive','spark2','spark','databricks']:\n    print(w, sqlglot.transpile(\\\"SELECT REGEXP_REPLACE('abc', 'b')\\\", read='oracle', write=w))\nprint(sqlglot.transpile(\\\"SELECT REGEXP_REPLACE('abc', 'b', NULL)\\\", read='oracle', write='spark'))\nprint(sqlglot.transpile(\\\"SELECT REGEXP_REPLACE('abc', 'b', 'x')\\\", read='oracle', write='bigquery'))\nprint(sqlglot.transpile(\\\"SELECT REGEXP_REPLACE('abcb', 'b')\\\", read='oracle', write='hive'))\n\" && python -m pytest tests/dialects/test_bigquery.py tests/dialects/test_hive.py tests/dialects/test_spark.py tests/dialects/test_databricks.py tests/dialects/test_oracle.py -q 2>&1 | tail -3",
+            "tool_call_id": "toolu_012MPnRbo4XxfPuqHPeNwjnm"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-51fb0ac2-f665-41ea-84ea-101bf6cda269",
+          "created": 1794790095,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "Both files already import `exp`. Now I'll check the reproduction across the five outputs, plus the explicit-NULL and explicit-replacement cases.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nfor w in ['bigquery','hive','spark2','spark','databricks']:\\n    print(w, sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b')\\\\\\\", read='oracle', write=w))\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b', NULL)\\\\\\\", read='oracle', write='spark'))\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abc', 'b', 'x')\\\\\\\", read='oracle', write='bigquery'))\\nprint(sqlglot.transpile(\\\\\\\"SELECT REGEXP_REPLACE('abcb', 'b')\\\\\\\", read='oracle', write='hive'))\\n\\\" && python -m pytest tests/dialects/test_bigquery.py tests/dialects/test_hive.py tests/dialects/test_spark.py tests/dialects/test_databricks.py tests/dialects/test_oracle.py -q 2>&1 | tail -3\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_012MPnRbo4XxfPuqHPeNwjnm",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 450,
+            "prompt_tokens": 5930,
+            "total_tokens": 6380,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 450
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1004,
+              "cached_tokens": 4924,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1004,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 1004,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 1004,
+            "cache_read_input_tokens": 4924,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00039994,
+        "timestamp": 1794790095.629803
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nbigquery [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\nhive [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\nspark2 [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\nspark [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\ndatabricks [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\n[\"SELECT REGEXP_REPLACE('abc', 'b', NULL)\"]\n[\"SELECT REGEXP_REPLACE('abc', 'b', 'x')\"]\n[\"SELECT REGEXP_REPLACE('abcb', 'b', '')\"]\n...........................................................................................................................................................................                                          [100%]\n171 passed, 2812 subtests passed in 4.97s\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nbigquery [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\nhive [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\nspark2 [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\nspark [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\ndatabricks [\"SELECT REGEXP_REPLACE('abc', 'b', '')\"]\n[\"SELECT REGEXP_REPLACE('abc', 'b', NULL)\"]\n[\"SELECT REGEXP_REPLACE('abc', 'b', 'x')\"]\n[\"SELECT REGEXP_REPLACE('abcb', 'b', '')\"]\n...........................................................................................................................................................................                                          [100%]\n171 passed, 2812 subtests passed in 4.97s\n",
+        "returncode": 0,
+        "timestamp": 1794790103.7324328,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_012MPnRbo4XxfPuqHPeNwjnm",
+      "role": "tool"
+    },
+    {
+      "content": "Everything behaves as specified, and the existing dialect tests still pass. Now I'll create the patch.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && git diff -- sqlglot/dialects/dialect.py sqlglot/generators/spark2.py > patch.txt && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_016hTeaoW4Nte9aYYNsMW9Q1",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && head -3 patch.txt && grep -c \\\"^+++ b/\\\" patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01KdMq6yhdFxJbar8Qi1kmco",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- sqlglot/dialects/dialect.py sqlglot/generators/spark2.py > patch.txt && cat patch.txt",
+            "tool_call_id": "toolu_016hTeaoW4Nte9aYYNsMW9Q1"
+          },
+          {
+            "command": "cd /testbed && head -3 patch.txt && grep -c \"^+++ b/\" patch.txt",
+            "tool_call_id": "toolu_01KdMq6yhdFxJbar8Qi1kmco"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-2ba34a71-84e0-4606-b633-6fd3adcf5c85",
+          "created": 1794790105,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "Everything behaves as specified, and the existing dialect tests still pass. Now I'll create the patch.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && git diff -- sqlglot/dialects/dialect.py sqlglot/generators/spark2.py > patch.txt && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_016hTeaoW4Nte9aYYNsMW9Q1",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && head -3 patch.txt && grep -c \\\"^+++ b/\\\" patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01KdMq6yhdFxJbar8Qi1kmco",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 210,
+            "prompt_tokens": 6733,
+            "total_tokens": 6943,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 210
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 803,
+              "cached_tokens": 5928,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 803,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 803,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 803,
+            "cache_read_input_tokens": 5928,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000264855,
+        "timestamp": 1794790105.9215832
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py\nindex 2e5f10f..9c71b84 100644\n--- a/sqlglot/dialects/dialect.py\n+++ b/sqlglot/dialects/dialect.py\n@@ -2111,9 +2111,8 @@ def regexp_extract_sql(\n \n @unsupported_args(\"position\", \"occurrence\", \"modifiers\")\n def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\n-    return self.func(\n-        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n-    )\n+    replacement = expression.args.get(\"replacement\") or exp.Literal.string(\"\")\n+    return self.func(\"REGEXP_REPLACE\", expression.this, expression.expression, replacement)\n \n \n def pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:\ndiff --git a/sqlglot/generators/spark2.py b/sqlglot/generators/spark2.py\nindex 34fa0e2..fbaf709 100644\n--- a/sqlglot/generators/spark2.py\n+++ b/sqlglot/generators/spark2.py\n@@ -202,7 +202,7 @@ class Spark2Generator(HiveGenerator):\n                 \"REGEXP_REPLACE\",\n                 e.this,\n                 e.expression,\n-                e.args[\"replacement\"],\n+                e.args.get(\"replacement\") or exp.Literal.string(\"\"),\n                 e.args.get(\"position\"),\n             ),\n             exp.Select: transforms.preprocess(\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py\nindex 2e5f10f..9c71b84 100644\n--- a/sqlglot/dialects/dialect.py\n+++ b/sqlglot/dialects/dialect.py\n@@ -2111,9 +2111,8 @@ def regexp_extract_sql(\n \n @unsupported_args(\"position\", \"occurrence\", \"modifiers\")\n def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\n-    return self.func(\n-        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n-    )\n+    replacement = expression.args.get(\"replacement\") or exp.Literal.string(\"\")\n+    return self.func(\"REGEXP_REPLACE\", expression.this, expression.expression, replacement)\n \n \n def pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:\ndiff --git a/sqlglot/generators/spark2.py b/sqlglot/generators/spark2.py\nindex 34fa0e2..fbaf709 100644\n--- a/sqlglot/generators/spark2.py\n+++ b/sqlglot/generators/spark2.py\n@@ -202,7 +202,7 @@ class Spark2Generator(HiveGenerator):\n                 \"REGEXP_REPLACE\",\n                 e.this,\n                 e.expression,\n-                e.args[\"replacement\"],\n+                e.args.get(\"replacement\") or exp.Literal.string(\"\"),\n                 e.args.get(\"position\"),\n             ),\n             exp.Select: transforms.preprocess(\n",
+        "returncode": 0,
+        "timestamp": 1794790106.8181605,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_016hTeaoW4Nte9aYYNsMW9Q1",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py\nindex 2e5f10f..9c71b84 100644\n--- a/sqlglot/dialects/dialect.py\n2\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py\nindex 2e5f10f..9c71b84 100644\n--- a/sqlglot/dialects/dialect.py\n2\n",
+        "returncode": 0,
+        "timestamp": 1794790106.8235343,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01KdMq6yhdFxJbar8Qi1kmco",
+      "role": "tool"
+    },
+    {
+      "content": "The fix is in place and the patch is written to `patch.txt`. It touches two files.\n\n**Cause:** the shared `regexp_replace_sql` helper (used by BigQuery and Hive) and the Spark2 lambda (inherited by Spark and Databricks) both read `expression.args[\"replacement\"]` directly. That raises `KeyError` when the argument was omitted.\n\n**Fix:** both now use `args.get(\"replacement\") or exp.Literal.string(\"\")`, so an omitted replacement is written as `''`. An explicit `NULL` is an expression node rather than `None`, so it is kept as `NULL`.\n\n**Verification:**\n- Oracle `REGEXP_REPLACE('abc', 'b')` now generates `REGEXP_REPLACE('abc', 'b', '')` for BigQuery, Hive, Spark2, Spark and Databricks.\n- An explicit `NULL` stays `NULL`, and an explicit `'x'` stays `'x'`.\n- `tests/dialects/` for BigQuery, Hive, Spark, Databricks and Oracle pass (171 tests).\n\nI did not add new test cases to the test suite, since the task was limited to non-test files.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 1,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat /testbed/patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_018CUpHxhb6G5czUXNcQXrRC",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat /testbed/patch.txt",
+            "tool_call_id": "toolu_018CUpHxhb6G5czUXNcQXrRC"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-4e99fdeb-f64e-4851-963e-4d796e06ee42",
+          "created": 1794790108,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "The fix is in place and the patch is written to `patch.txt`. It touches two files.\n\n**Cause:** the shared `regexp_replace_sql` helper (used by BigQuery and Hive) and the Spark2 lambda (inherited by Spark and Databricks) both read `expression.args[\"replacement\"]` directly. That raises `KeyError` when the argument was omitted.\n\n**Fix:** both now use `args.get(\"replacement\") or exp.Literal.string(\"\")`, so an omitted replacement is written as `''`. An explicit `NULL` is an expression node rather than `None`, so it is kept as `NULL`.\n\n**Verification:**\n- Oracle `REGEXP_REPLACE('abc', 'b')` now generates `REGEXP_REPLACE('abc', 'b', '')` for BigQuery, Hive, Spark2, Spark and Databricks.\n- An explicit `NULL` stays `NULL`, and an explicit `'x'` stays `'x'`.\n- `tests/dialects/` for BigQuery, Hive, Spark, Databricks and Oracle pass (171 tests).\n\nI did not add new test cases to the test suite, since the task was limited to non-test files.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 1,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat /testbed/patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_018CUpHxhb6G5czUXNcQXrRC",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 487,
+            "prompt_tokens": 7691,
+            "total_tokens": 8178,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 487
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 958,
+              "cached_tokens": 6731,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 958,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 958,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 958,
+            "cache_read_input_tokens": 6731,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00043076,
+        "timestamp": 1794790108.9651546
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py\nindex 2e5f10f..9c71b84 100644\n--- a/sqlglot/dialects/dialect.py\n+++ b/sqlglot/dialects/dialect.py\n@@ -2111,9 +2111,8 @@ def regexp_extract_sql(\n \n @unsupported_args(\"position\", \"occurrence\", \"modifiers\")\n def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\n-    return self.func(\n-        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n-    )\n+    replacement = expression.args.get(\"replacement\") or exp.Literal.string(\"\")\n+    return self.func(\"REGEXP_REPLACE\", expression.this, expression.expression, replacement)\n \n \n def pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:\ndiff --git a/sqlglot/generators/spark2.py b/sqlglot/generators/spark2.py\nindex 34fa0e2..fbaf709 100644\n--- a/sqlglot/generators/spark2.py\n+++ b/sqlglot/generators/spark2.py\n@@ -202,7 +202,7 @@ class Spark2Generator(HiveGenerator):\n                 \"REGEXP_REPLACE\",\n                 e.this,\n                 e.expression,\n-                e.args[\"replacement\"],\n+                e.args.get(\"replacement\") or exp.Literal.string(\"\"),\n                 e.args.get(\"position\"),\n             ),\n             exp.Select: transforms.preprocess(\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py\nindex 2e5f10f..9c71b84 100644\n--- a/sqlglot/dialects/dialect.py\n+++ b/sqlglot/dialects/dialect.py\n@@ -2111,9 +2111,8 @@ def regexp_extract_sql(\n \n @unsupported_args(\"position\", \"occurrence\", \"modifiers\")\n def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:\n-    return self.func(\n-        \"REGEXP_REPLACE\", expression.this, expression.expression, expression.args[\"replacement\"]\n-    )\n+    replacement = expression.args.get(\"replacement\") or exp.Literal.string(\"\")\n+    return self.func(\"REGEXP_REPLACE\", expression.this, expression.expression, replacement)\n \n \n def pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:\ndiff --git a/sqlglot/generators/spark2.py b/sqlglot/generators/spark2.py\nindex 34fa0e2..fbaf709 100644\n--- a/sqlglot/generators/spark2.py\n+++ b/sqlglot/generators/spark2.py\n@@ -202,7 +202,7 @@ class Spark2Generator(HiveGenerator):\n                 \"REGEXP_REPLACE\",\n                 e.this,\n                 e.expression,\n-                e.args[\"replacement\"],\n+                e.args.get(\"replacement\") or exp.Literal.string(\"\"),\n                 e.args.get(\"position\"),\n             ),\n             exp.Select: transforms.preprocess(\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1",
+  "instance_id": "sqlglot__pr8952"
+}

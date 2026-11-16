@@ -1,0 +1,26 @@
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 589899e..db6323a 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -70,6 +70,21 @@ class DatabricksGenerator(SparkGenerator):
+         exp.DType.NULL: "VOID",
+     }
+ 
++    def datatype_sql(self, expression: exp.DataType) -> str:
++        if expression.this in (
++            exp.DType.TIMESTAMP, exp.DType.TIMESTAMPNTZ, exp.DType.TIMESTAMPLTZ
++        ):
++            params = expression.expressions
++            if params:
++                param = params[0]
++                value = param.this if isinstance(param, exp.DataTypeParam) else param
++                if isinstance(value, exp.Literal) and value.is_number:
++                    precision = value.to_py()
++                    if precision < 6 or precision > 9:
++                        expression.set("expressions", params[1:])
++
++        return super().datatype_sql(expression)
++
+     def create_sql(self, expression: exp.Create) -> str:
+         body = expression.expression
+         if (

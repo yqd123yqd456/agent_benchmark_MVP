@@ -1,0 +1,40 @@
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 589899e..0875caa 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -94,6 +94,35 @@ class DatabricksGenerator(SparkGenerator):
+ 
+         return super().columndef_sql(expression, sep)
+ 
++    DATABRICKS_TIMESTAMP_TYPES = frozenset({"TIMESTAMP", "TIMESTAMP_NTZ", "TIMESTAMP_LTZ"})
++    DATABRICKS_TIMESTAMP_PRECISION_RANGE = (6, 9)
++
++    def datatype_sql(self, expression: exp.DataType) -> str:
++        type_value = expression.this
++        if (
++            not expression.args.get("nested")
++            and expression.expressions
++            and isinstance(type_value, exp.DType)
++            and self.TYPE_MAPPING.get(type_value, type_value.value) in self.DATABRICKS_TIMESTAMP_TYPES
++        ):
++            low, high = self.DATABRICKS_TIMESTAMP_PRECISION_RANGE
++            kept = []
++            for param in expression.expressions:
++                value = param.this if isinstance(param, exp.DataTypeParam) else param
++                if (
++                    isinstance(value, exp.Literal)
++                    and value.is_number
++                    and not low <= int(value.to_py()) <= high
++                ):
++                    continue
++                kept.append(param)
++
++            if len(kept) != len(expression.expressions):
++                expression = expression.copy()
++                expression.set("expressions", [p.copy() for p in kept] or None)
++
++        return super().datatype_sql(expression)
++
+     def timeserieskey_sql(self, expression: exp.TimeseriesKey) -> str:
+         return f"{self.sql(expression, 'this')} TIMESERIES"
+ 
