@@ -1,0 +1,82 @@
+{
+ "pr": 7281,
+ "verdict": "keep",
+ "reason": "Type inference gap with a rule that can be stated from the PR description; hidden test only uses public API (qualify, annotate_types, Expression.type) and compares public DataType values.",
+ "category": "B1",
+ "behaviour_class": "type propagation to ORDER BY alias references",
+ "sources": {
+  "pr_url": "https://github.com/tobymao/sqlglot/pull/7281",
+  "issue": null,
+  "issue_url": null,
+  "pr_description_sufficient": true,
+  "fetch_problems": null
+ },
+ "assertion_map": [
+  {
+   "hidden_assertion": "bare alias in ORDER BY typed from projection (arithmetic, COUNT(*), CASE, CAST, SUM() OVER, scalar subquery, coerced CASE)",
+   "prompt_basis": "rule 1 + first example and COUNT example; types follow existing annotation of the projection"
+  },
+  {
+   "hidden_assertion": "plain projected column `SELECT x, z FROM t ORDER BY x` / `SELECT x FROM t ORDER BY x` -> INT",
+   "prompt_basis": "rule 1 (projections that are plain columns)"
+  },
+  {
+   "hidden_assertion": "alias shadows same-named source column / joined-table column / CTE name / table name",
+   "prompt_basis": "rule 2 with example `SELECT t.z AS x FROM t, u ORDER BY x`"
+  },
+  {
+   "hidden_assertion": "duplicate alias: last projection wins",
+   "prompt_basis": "rule 2, stated with example"
+  },
+  {
+   "hidden_assertion": "multiple sort terms, ASC/DESC, NULLS FIRST/LAST",
+   "prompt_basis": "rule 1 (independent of modifiers and number of terms)"
+  },
+  {
+   "hidden_assertion": "compound expressions y + 1, (y + 1) * 2, ABS(y + 1), COALESCE(y, 0) + 1, CONCAT(b, CAST(a AS TEXT)), CAST(y AS TEXT), mixed `y, x + 2`",
+   "prompt_basis": "rule 3 with CONCAT / a + 1 example"
+  },
+  {
+   "hidden_assertion": "GROUP BY y ORDER BY y",
+   "prompt_basis": "rule 1"
+  },
+  {
+   "hidden_assertion": "UNION / UNION ALL / INTERSECT / EXCEPT with ORDER BY y, y + 1, ordinal 1",
+   "prompt_basis": "rule 4 (set operations); ordinal is turned into the alias by qualification"
+  },
+  {
+   "hidden_assertion": "ORDER BY inside a derived table",
+   "prompt_basis": "rule 4 last clause"
+  },
+  {
+   "hidden_assertion": "subquery inside ORDER BY, alone or added to an alias",
+   "prompt_basis": "rule 5"
+  },
+  {
+   "hidden_assertion": "non-projected column ORDER BY z -> TEXT",
+   "prompt_basis": "rule 6 (preserved behaviour)"
+  },
+  {
+   "hidden_assertion": "no error for `SELECT (SELECT col) FROM t` and `SELECT _col AS _col FROM t`",
+   "prompt_basis": "rule 6 last sentence"
+  }
+ ],
+ "internal_names_asserted": [],
+ "undisclosed_boundaries": [
+  "CTE name equal to alias",
+  "alias equal to a table name",
+  "ORDER BY ordinal on a set operation",
+  "three sort terms with mixed directions",
+  "alias + scalar subquery in one sort term",
+  "CASE with BIGINT coercion"
+ ],
+ "collection_induced_f2p": false,
+ "risks": [
+  "One hidden test method with about 40 assertions: all-or-nothing grading.",
+  "Duplicate-alias rule (last wins) is taken from the commit message, not from an issue; it is stated explicitly in the prompt.",
+  "Examples were pre-checked locally against the base and fix source trees (git archive of the PR commit and its parent).",
+  "Build: 7281 rc=0; {\"instance_id\": \"sqlglot__pr7281\", \"valid\": true, \"n_f2p\": 1, \"n_p2p\": 1062, \"flaky\": 0, \"reference_not_passing\": 0, \"image_build_s\": 2.1}"
+ ],
+ "examples_verified": true,
+ "examples_ok": "6/6"
+}

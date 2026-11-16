@@ -1,0 +1,27 @@
+{
+ "instance_id": "sqlglot__pr7955",
+ "incomplete": {
+  "description": "Implements INTERSECT ALL / EXCEPT ALL with a per-row match counter that is a plain dict built from the LEFT rows and incremented for each right row; DISTINCT forms rewritten to keep left order. Correct multiplicity and order whenever every right row also occurs on the left (all prompt examples), but raises KeyError when the right input has a row absent from the left, violating the stated rule 'rows that occur only in the right input never appear'.",
+  "prompt_bug_examples_passing": "4/4",
+  "category": "functional_fail",
+  "resolved": false,
+  "f2p_passed": "0/1",
+  "p2p_not_passed": 0,
+  "failing_hidden_tests": ["tests.test_executor.TestExecutor::test_set_operations"],
+  "rejected_as_expected": true
+ },
+ "alternative": {
+  "description": "No Counter bookkeeping. Each row is tagged with its occurrence number (row, k) on both sides, turning the multisets into plain sets; the ALL forms keep a left (row, k) iff it is (INTERSECT) / is not (EXCEPT) in the right tagged set, the DISTINCT forms keep only k == 0 and test (row, 0). One code path for all four forms instead of the reference's two counter loops.",
+  "category": "resolved",
+  "resolved": true,
+  "f2p_passed": "1/1",
+  "p2p_not_passed": 0,
+  "accepted_as_expected": true,
+  "attempts": 1
+ },
+ "findings": [
+  "Only one FAIL_TO_PASS test (test_set_operations).",
+  "The hidden assertions use one small table pair (x = 1,1,1,2; y = 1,1,3). The incomplete patch was rejected through a KeyError on the right-only row (3,), not through a wrong multiplicity or order.",
+  "From reading the assertions (not verified by grading a patch): the prompt's row-order rule (earliest left occurrence consumed, result in left order) is barely pinned by the hidden test. For example an EXCEPT ALL built as (Counter(left) - Counter(right)).elements(), which groups equal rows at the first occurrence instead of keeping left positions, would still give the expected [(1,), (2,)]. The prompt's interleaved example (left 2,1,1,3,1) has no counterpart in the hidden test."
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "instance_id": "sqlglot__pr7686",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 7686,
+ "member_prs": [
+  7686
+ ],
+ "kind": "single",
+ "pr_subject": "fix(optimizer): retain set-returning projections in pushdown_projections (#7686)",
+ "fix_commit": "5c916eee88264c3d73040b5d00232265cf47a1b2",
+ "base_commit": "35bc1e02e85b49464a8f47cc76740dfd657a345d",
+ "fix_commit_date": "2026-05-28T15:34:12+03:00",
+ "image_name": "sqlglot-bench:pr7686",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Optimizer: projection pruning removes unused set-returning projections and changes the number of rows\n\n`sqlglot.optimizer.pushdown_projections.pushdown_projections` removes every projection of a subquery or CTE that the outer query does not reference. That is wrong when the projection contains a set-returning (table-generating) function: such a function multiplies the rows of the whole subquery, so removing it changes how many rows the query returns even though the column itself is never read.\n\n```python\nfrom sqlglot import parse_one\nfrom sqlglot.optimizer.pushdown_projections import pushdown_projections\n\nsql = \"SELECT t.d AS d FROM (SELECT EXPLODE(w.e) AS col, w.d AS d FROM w AS w) AS t\"\npushdown_projections(parse_one(sql)).sql()\n# actual:   SELECT t.d AS d FROM (SELECT w.d AS d FROM w AS w) AS t\n# expected: SELECT t.d AS d FROM (SELECT EXPLODE(w.e) AS col, w.d AS d FROM w AS w) AS t\n```\n\nExpected behaviour\n\n- An otherwise unused projection is kept, unchanged and in its original position, when its expression contains a set-returning function: `EXPLODE`, `POSEXPLODE` (and their `_OUTER` variants), `INLINE` or `UNNEST` used as a projection. This holds wherever the function occurs in the projection's expression, and for derived tables as well as CTEs. For example `SELECT t.d AS d FROM (SELECT w.d AS d, INLINE(w.e) AS col FROM w AS w) AS t` is returned unchanged.\n- Other unused projections of the same query are still removed: in `WITH t AS (SELECT w.d AS d, COALESCE(POSEXPLODE(w.e), 0) AS p, w.e AS e FROM w AS w) SELECT t.d AS d FROM t AS t` only `w.e AS e` is dropped.\n- Projections that do not change the number of rows stay prunable, in particular window functions: `SELECT t.d AS d FROM (SELECT w.d AS d, ROW_NUMBER() OVER (PARTITION BY w.e ORDER BY w.d) AS rn FROM w AS w) AS t` still becomes `SELECT t.d AS d FROM (SELECT w.d AS d FROM w AS w) AS t`.\n- All other behaviour of the rule (which columns count as used, handling of column alias lists, `SELECT *`, set operations, the placeholder projection for an otherwise empty select list) is unchanged.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/optimizer/pushdown_projections.py"
+  ],
+  "src_lines_changed": 12,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1110
+ }
+}

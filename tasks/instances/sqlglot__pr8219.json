@@ -1,0 +1,31 @@
+{
+ "instance_id": "sqlglot__pr8219",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8219,
+ "member_prs": [
+  8219
+ ],
+ "kind": "single",
+ "pr_subject": "feat(executor): support OFFSET [CLAUDE] (#8219)",
+ "fix_commit": "8579d7ca57a9056e393161dd1524b76f2d92cc64",
+ "base_commit": "f62c3446d0590daea30fed77264194b53b725d24",
+ "fix_commit_date": "2026-08-19T16:01:54-05:00",
+ "image_name": "sqlglot-bench:pr8219",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Executor: `OFFSET` is ignored\n\nThe Python executor (`sqlglot.executor.execute`) honours `LIMIT` but ignores `OFFSET`: rows are always returned from the start of the result.\n\n```python\nfrom sqlglot.executor import execute\n\nschema = {\"t\": {\"v\": \"int\"}}\ntables = {\"t\": [{\"v\": v} for v in (4, 2, 6, 1, 5, 3)]}\nexecute(\"SELECT v FROM t ORDER BY v LIMIT 2 OFFSET 1\", schema, tables=tables).rows\n# actual: [(1,), (2,)]      expected: [(2,), (3,)]\nexecute(\"SELECT v FROM t ORDER BY v OFFSET 4\", schema, tables=tables).rows\n# actual: all six rows      expected: [(5,), (6,)]\n```\n\nExpected behaviour (standard SQL, as in DuckDB or PostgreSQL)\n\n- `OFFSET n` removes the first `n` rows of the query result; `LIMIT m` then keeps at most `m` of the remaining rows. `OFFSET` works with and without `LIMIT`, and with and without `ORDER BY`.\n- `OFFSET` and `LIMIT` are applied last, to the complete result of the query: after `WHERE`, after `GROUP BY` and `HAVING`, after `ORDER BY`, and to the combined result of a set operation such as `SELECT ... UNION ALL SELECT ... ORDER BY ... LIMIT 3 OFFSET 2`.\n- An offset that is greater than or equal to the number of result rows gives an empty result, e.g. `... ORDER BY v LIMIT 2 OFFSET 10` above, or `SELECT COUNT(*) AS c FROM t LIMIT 1 OFFSET 1` (the aggregate produces one row, which is skipped).\n- Without `ORDER BY` the order of the rows is not specified, but the number of returned rows must be exact (`SELECT v FROM t OFFSET 2` returns 4 of the 6 rows) and every returned row must be a row of the full result.\n- `HAVING` must be evaluated on all groups before rows are skipped or limited. This also has to be right when there is only a `LIMIT`: with the values `1, 2, 2, 3, 4, 4` in `g.v`, `SELECT v, COUNT(*) AS c FROM g GROUP BY v HAVING COUNT(*) > 1 LIMIT 2` returns both qualifying groups `(2, 2)` and `(4, 2)`; currently it returns fewer rows because grouping stops before `HAVING` is applied.\n- Queries without `OFFSET` otherwise return what they return today.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/executor/python.py",
+   "sqlglot/planner.py"
+  ],
+  "src_lines_changed": 21,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 1227
+ }
+}

@@ -1,0 +1,49 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0782816..4bf8ea7 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -763,6 +763,23 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         is_star = isinstance(column.this, exp.Star)
+         column_table: str | exp.Identifier | None = column.table
+         dot_parts = column.meta.pop("dot_parts", [])
++
++        # Inside a SEMI/ANTI join's own ON clause, a path that starts with the join's
++        # alias refers to the join's right-hand source, not to a struct column.
++        own_join = column.find_ancestor(exp.Join, exp.Select)
++        if (
++            column_table
++            and isinstance(own_join, exp.Join)
++            and own_join.is_semi_or_anti_join
++            and column.parts[0].name == own_join.alias_or_name
++        ):
++            if column.db:
++                join_alias, join_column, *fields = column.parts
++                column.replace(
++                    exp.Dot.build([exp.column(join_column, table=join_alias), *fields])
++                )
++                converted = True
++            continue
+         root_resolver: Resolver | None = None
+         if not is_star and column.db and column_table in scope.selected_sources:
+             root, field = column.parts[:2]
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index e089186..f304ba7 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -279,6 +279,16 @@ class Resolver:
+                     columns = selectable.named_selects
+ 
+             node, _ = self.scope.selected_sources.get(name) or (None, None)
++            if node is None:
++                node = next(
++                    (
++                        join.this
++                        for join in self.scope.expression.args.get("joins") or []
++                        if join.is_semi_or_anti_join and join.alias_or_name == name
++                    ),
++                    None,
++                )
++
+             if isinstance(node, Scope):
+                 column_aliases = node.expression.alias_column_names
+             elif isinstance(node, exp.Expr):

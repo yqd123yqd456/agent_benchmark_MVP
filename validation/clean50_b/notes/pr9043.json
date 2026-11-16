@@ -1,0 +1,61 @@
+{
+ "pr": 9043,
+ "verdict": "keep",
+ "reason": "Scope-resolution bug with a clear issue; expected qualified SQL follows from stated visibility rules; tests use public qualify/optimize only.",
+ "category": "B1",
+ "behaviour_class": "alias shadowing / scope visibility of SEMI and ANTI join sources",
+ "sources": {
+  "pr_url": "https://github.com/tobymao/sqlglot/pull/9043",
+  "issue": 9037,
+  "issue_url": "https://github.com/tobymao/sqlglot/issues/9037",
+  "pr_description_sufficient": true,
+  "fetch_problems": null
+ },
+ "assertion_map": [
+  {
+   "hidden_assertion": "DuckDB-executed: SEMI/ANTI JOIN t2 AS s / derived table / CTE, ON t1.k = s.k | s.payload.k | s.payload.nested.k, struct or VARCHAR t1.s; qualify and optimize outputs return the original rows",
+   "prompt_basis": "rule 1 (own ON clause, every source kind, longer paths) + last bullet (same rows)"
+  },
+  {
+   "hidden_assertion": "DuckDB-executed: `t2 AS s(v)` and `cte AS s(v)` with ON t1.k = s.v",
+   "prompt_basis": "rule 2 (column alias list)"
+  },
+  {
+   "hidden_assertion": "fixture: alias shadows struct column only in own ON clause (projection and WHERE use t.s.k)",
+   "prompt_basis": "rule 4 + second example"
+  },
+  {
+   "hidden_assertion": "fixtures: later JOIN / earlier JOIN ON clause uses t.s.k",
+   "prompt_basis": "rule 4 (earlier or later joins)"
+  },
+  {
+   "hidden_assertion": "fixture: s.payload.k kept although `payload` is another source alias",
+   "prompt_basis": "rule 1 last clause"
+  },
+  {
+   "hidden_assertion": "fixture: consecutive SEMI and ANTI joins; s.k inside the ANTI join's ON becomes t.s.k",
+   "prompt_basis": "rule 4 (including another SEMI / ANTI join)"
+  },
+  {
+   "hidden_assertion": "fixtures: right-hand source lacks the column -> t.s.k / t.s.payload.k",
+   "prompt_basis": "rule 3 (struct fallback kept)"
+  }
+ ],
+ "internal_names_asserted": [],
+ "undisclosed_boundaries": [
+  "three-level path s.payload.nested.k",
+  "scalar (VARCHAR) t1.s",
+  "CTE named like the alias",
+  "consecutive SEMI + ANTI joins",
+  "struct field name equal to another source alias"
+ ],
+ "collection_induced_f2p": false,
+ "risks": [
+  "The two new Python tests execute SQL in DuckDB inside the image (the module already imported duckdb before this PR).",
+  "Fixture outputs are exact qualified SQL strings; they follow from the stated rules plus existing qualification output format.",
+  "Behaviour for a right-hand source with unknown columns is stated in the prompt (prefer the join source) but not covered by hidden tests.",
+  "Build: 9043 rc=0; {\"instance_id\": \"sqlglot__pr9043\", \"valid\": true, \"n_f2p\": 3, \"n_p2p\": 1533, \"flaky\": 0, \"reference_not_passing\": 0, \"image_build_s\": 2.6}"
+ ],
+ "examples_verified": true,
+ "examples_ok": "6/6"
+}

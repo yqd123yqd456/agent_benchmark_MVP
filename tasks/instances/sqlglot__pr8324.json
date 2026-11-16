@@ -1,0 +1,30 @@
+{
+ "instance_id": "sqlglot__pr8324",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": 8324,
+ "member_prs": [
+  8324
+ ],
+ "kind": "single",
+ "pr_subject": "fix(optimizer): in simplify only move MONTH/YEAR intervals across a comparison when the move is exact (#8324)",
+ "fix_commit": "faa5ebf5e7195ea62996d30a1089bf3533731eb2",
+ "base_commit": "351e97b4c9a727c656019b5926873275698ccbe2",
+ "fix_commit_date": "2026-09-10T14:27:35+03:00",
+ "image_name": "sqlglot-bench:pr8324",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Optimizer: `simplify` moves MONTH/QUARTER/YEAR intervals across a comparison even when that changes the result\n\n`sqlglot.optimizer.simplify.simplify` rewrites `x + <interval> <op> <date literal>` to `x <op> <date literal - interval>`. For month-based intervals this is not always an equivalent predicate, because month arithmetic clamps to the end of the month (Dec 29, Dec 30 and Dec 31 plus two months are all Feb 29 in 2024):\n\n```sql\nSELECT d FROM (VALUES (DATE '2023-12-29'), (DATE '2023-12-30'), (DATE '2023-12-31')) t(d)\nWHERE d + INTERVAL '2' MONTH = DATE '2024-02-29';   -- 3 rows\n```\n\n```python\nfrom sqlglot import parse_one\nfrom sqlglot.optimizer.simplify import simplify\n\nsimplify(parse_one(\"x + INTERVAL '2' MONTH = CAST('2024-02-29' AS DATE)\")).sql()\n# now:      \"x = CAST('2023-12-29' AS DATE)\"      (matches 1 row)\n# expected: \"x + INTERVAL '2' MONTH = CAST('2024-02-29' AS DATE)\"   (left unchanged)\n```\n\nExpected behaviour\n\n- An interval whose unit is `MONTH`, `QUARTER` or `YEAR` is moved to the other side of the comparison only when the move is exact, i.e. when the equation `x \u00b1 interval = literal` has exactly one solution. With `moved` being the value the simplifier would put on the right-hand side (the literal with the interval taken away again, with end-of-month clamping), the move is exact when applying the original operation to `moved` gives back the literal, and applying it to the day after `moved` does not.\n  - `x + INTERVAL '2' MONTH = CAST('2024-03-31' AS DATE)` still becomes `x = CAST('2024-01-31' AS DATE)` (only Jan 31 maps to Mar 31).\n  - `x + INTERVAL '1' YEAR = CAST('2025-02-28' AS DATE)` is left unchanged (Feb 28 and Feb 29 of 2024 both map to it).\n  - `x - INTERVAL '1' MONTH = CAST('2023-05-31' AS DATE)` is left unchanged (no date maps to it: Jun 30 minus one month is May 30).\n- \"Left unchanged\" means the comparison is returned as written.\n- The same test decides for every comparison operator (`=`, `<>`, `<`, `<=`, `>`, `>=`), for addition and subtraction, for the function forms (`DATE_ADD(x, 1, MONTH)`, `DATE_SUB(...)`), and for `DATE` as well as `DATETIME` literals (for a `DATETIME` the time of day is carried along; \"the day after\" is still one day later).\n- Intervals in other units (`DAY`, `WEEK`, ...) are always moved, as before: `x + INTERVAL '10' DAY = CAST('2024-02-29' AS DATE)` becomes `x = CAST('2024-02-19' AS DATE)`.",
+ "prompt_status": "present",
+ "task_version": 1,
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/optimizer/simplify.py"
+  ],
+  "src_lines_changed": 23,
+  "n_fail_to_pass": 1,
+  "n_pass_to_pass": 1246
+ }
+}

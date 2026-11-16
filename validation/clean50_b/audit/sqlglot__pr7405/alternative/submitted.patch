@@ -1,0 +1,43 @@
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 70cced3..4082885 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -217,6 +217,14 @@ def _is_number(expression: exp.Expr) -> bool:
+     return expression.is_number
+ 
+ 
++def _is_signed_number(expression: exp.Expr) -> bool:
++    # a numeric literal preceded by one or more unary minus signs
++    node = expression
++    while isinstance(node, exp.Neg):
++        node = node.this
++    return node is not expression and isinstance(node, exp.Literal) and node.is_number
++
++
+ def _is_interval(expression: exp.Expr) -> bool:
+     return isinstance(expression, exp.Interval) and extract_interval(expression) is not None
+ 
+@@ -850,7 +858,11 @@ class Simplifier:
+ 
+             matching = largs & rargs
+             columns = {
+-                m for m in matching if not _is_constant(m) and not m.find(*self.NONDETERMINISTIC)
++                m
++                for m in matching
++                if not _is_constant(m)
++                and not _is_signed_number(m)
++                and not m.find(*self.NONDETERMINISTIC)
+             }
+ 
+             if matching and columns:
+@@ -1416,8 +1428,8 @@ class Simplifier:
+             l, r = expression.this, expression.expression
+             l_column = isinstance(l, exp.Column)
+             r_column = isinstance(r, exp.Column)
+-            l_const = _is_constant(l)
+-            r_const = _is_constant(r)
++            l_const = _is_constant(l) or _is_signed_number(l)
++            r_const = _is_constant(r) or _is_signed_number(r)
+ 
+             if (
+                 (l_column and not r_column)

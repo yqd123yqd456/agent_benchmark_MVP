@@ -1,0 +1,37 @@
+[
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.pushdown_projections import pushdown_projections\npushdown_projections(parse_one(\"WITH x AS (SELECT t.z AS z, 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 2) SELECT x.c AS c, x.s AS s FROM x AS x\")).sql()",
+  "expected": "WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 1) SELECT x.c AS c, x.s AS s FROM x AS x",
+  "base": "WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 2) SELECT x.c AS c, x.s AS s FROM x AS x",
+  "reference": "WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 1) SELECT x.c AS c, x.s AS s FROM x AS x",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.pushdown_projections import pushdown_projections\npushdown_projections(parse_one(\"WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY 1) SELECT x.s AS s FROM x AS x\")).sql()",
+  "expected": "WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY 1) SELECT x.s AS s FROM x AS x",
+  "base": "WITH x AS (SELECT SUM(t.d) AS s FROM t AS t GROUP BY 1) SELECT x.s AS s FROM x AS x",
+  "reference": "WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY 1) SELECT x.s AS s FROM x AS x",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.pushdown_projections import pushdown_projections\npushdown_projections(parse_one(\"SELECT y.a AS a FROM (SELECT t.a AS a, t.b AS b, 'k' AS c, 1 AS e, COUNT(*) AS n FROM t AS t GROUP BY t.a, 4, 3, 4) AS y\")).sql()",
+  "expected": "SELECT y.a AS a FROM (SELECT t.a AS a, 'k' AS c, 1 AS e FROM t AS t GROUP BY t.a, 3, 2, 3) AS y",
+  "base": "SELECT y.a AS a FROM (SELECT t.a AS a FROM t AS t GROUP BY t.a, 4, 3, 4) AS y",
+  "reference": "SELECT y.a AS a FROM (SELECT t.a AS a, 'k' AS c, 1 AS e FROM t AS t GROUP BY t.a, 3, 2, 3) AS y",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.pushdown_projections import pushdown_projections\nfrom sqlglot.optimizer.journal import revert\nsql = \"WITH x AS (SELECT t.z AS z, 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 2) SELECT x.c AS c, x.s AS s FROM x AS x\"\nexpression = parse_one(sql)\njournal = []\npushdown_projections(expression, journal=journal)\nchanged = expression.sql()\nrevert(journal)\n(changed, expression.sql() == sql)",
+  "expected": "('WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 1) SELECT x.c AS c, x.s AS s FROM x AS x', True)",
+  "base": "('WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 2) SELECT x.c AS c, x.s AS s FROM x AS x', True)",
+  "reference": "('WITH x AS (SELECT 0 AS c, SUM(t.d) AS s FROM t AS t GROUP BY t.z, 1) SELECT x.c AS c, x.s AS s FROM x AS x', True)",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.pushdown_projections import pushdown_projections\npushdown_projections(parse_one(\"SELECT y.s AS s FROM (SELECT t.a AS a, t.b AS b, SUM(t.d) AS s FROM t AS t GROUP BY t.a, t.b) AS y\")).sql()",
+  "expected": "SELECT y.s AS s FROM (SELECT SUM(t.d) AS s FROM t AS t GROUP BY t.a, t.b) AS y",
+  "base": "SELECT y.s AS s FROM (SELECT SUM(t.d) AS s FROM t AS t GROUP BY t.a, t.b) AS y",
+  "reference": "SELECT y.s AS s FROM (SELECT SUM(t.d) AS s FROM t AS t GROUP BY t.a, t.b) AS y",
+  "ok": true
+ }
+]

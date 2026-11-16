@@ -1,0 +1,41 @@
+diff --git a/sqlglot/executor/context.py b/sqlglot/executor/context.py
+index 74ae38086..98c9aa150 100644
+--- a/sqlglot/executor/context.py
++++ b/sqlglot/executor/context.py
+@@ -67,7 +67,7 @@ class Context:
+ 
+     @property
+     def columns(self) -> tuple:
+-        return self.table.columns
++        return self.table.columns if self.tables else ()
+ 
+     def __iter__(self):
+         self.env["scope"] = self.row_readers
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 95055a00e..f5db5a91a 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -483,7 +483,9 @@ class PythonExecutor:
+         context = self.context({step.name: table, **{name: table for name in context.tables}})
+ 
+         if step.projections or step.condition:
+-            return self.scan(step, context)
++            return self.context(
++                {step.name: self._project_and_filter(context, step, context.table_iter(step.name))}
++            )
+         return context
+ 
+     def sort(self, step, context):
+diff --git a/sqlglot/executor/table.py b/sqlglot/executor/table.py
+index c0754b400..68fbc3cce 100644
+--- a/sqlglot/executor/table.py
++++ b/sqlglot/executor/table.py
+@@ -109,7 +109,7 @@ class RowReader:
+             if columns is not None
+             else {}
+         )
+-        self.row = None
++        self.row = ()
+ 
+     def __getitem__(self, column):
+         return self.row[self.columns[column]]
