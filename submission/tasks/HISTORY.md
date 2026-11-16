@@ -14,8 +14,9 @@ under `docs/` and the git history. The manifest itself is generated from
 | Round 4 hard singles (15 tasks) | Larger single-PR tasks | Size of the reference change (`tasks/rounds/r4_hardsingle_selection.md`). Chosen **because round 3 was close to the ceiling**. | Luna 9/15, Haiku 12/15 (grader 1.3), later gpt-5.4-mini 1/15. |
 | Round 4 composites (16 built, 14 kept) | 3–8 consecutive merged PRs as one task | Windows of consecutive PRs (`tasks/rounds/r4_composite_selection.md`). Chosen to lower the pass rate further. | One pilot run per model (and a second replicate started later). |
 | Composite audit | Grader 1.4; admission rule tightened | `docs/r4_composite_audit.md` | `w6987_6991` got supplementary hidden tests (task version 2) after an omission variant was accepted. `w9026_9024` was retired and replaced by `w9020_9024`. `w8031_8018` stayed excluded. |
-| Round 5 hard singles (23 validated) | Filtered hard single-PR tasks from the remaining pool | Size and type filters (`tasks/rounds/r5_hardsingle_selection.md`, ledger in `r5_hardsingle_ledger.json`). Prompts drafted by AI, not reviewed by a human. | Run in progress when this file was written. |
-| Clean easy/mid (40 planned) | Batch A: 10 tasks (6 easy, 4 mid) on branch `claude/clean50-a`, merged at `9d436d7`; 30 more being built | Seeded selection with a size rule (`tasks/rounds/clean50_a.json`). | None: no model run recorded. |
+| Round 5 hard singles (23 validated) | Filtered hard single-PR tasks from the remaining pool | Size and type filters (`tasks/rounds/r5_hardsingle_selection.md`, ledger in `r5_hardsingle_ledger.json`). Prompts drafted by AI, not reviewed by a human. | Luna 20/23, Haiku 23/23, gpt-5.4-mini 5/23 (grader 1.4). |
+| Clean easy/mid, batch A (20 tasks) | 8 easy, 12 mid single-PR tasks on branch `claude/clean50-a` | Seeded selection with a size rule (`tasks/rounds/clean50_a.json`). | None: no model run recorded. |
+| Clean easy/mid, batch B | Being built by another work thread | Not available to this audit. | None yet. |
 
 ## Adjustments made after seeing results (disclosure)
 
@@ -35,31 +36,33 @@ under `docs/` and the git history. The manifest itself is generated from
 - The record-selection rule in `submission/configs/final_protocol.json` was written down after
   rounds 2–4 had been inspected. It picks the earliest eligible run and never the best one.
 
-## Rules applied by this audit (2026-11-16)
+## Rules applied (2026-11-16)
 
 1. A task must be listed in a selection group; files in `tasks/instances/` are not picked up
    automatically.
 2. A task must be complete: instance file, non-empty prompt, hidden tests, reference patch,
    recorded validation with a failing base state and a passing reference state.
-3. One upstream PR may back only one selected task. Where a single-PR task is also a member of a
-   composite task, the composite is kept and the single task moves to the reserve list. This
-   removes 8 complete single-PR tasks (`pr6671`, `pr6728`, `pr6814`, `pr7796`, `pr8202`, `pr8674`,
-   `pr8682`, `pr8694`).
-4. The five early development tasks are in the reserve list, as declared when they were built.
-5. A composite task counts as one task whatever its number of member PRs.
+3. A composite task counts as one task whatever its number of member PRs.
+4. **Every task with scores for all three conditions is admitted** (project owner's decision of
+   2026-11-16). This replaced an earlier draft rule under which the five early development tasks
+   and the single-PR tasks overlapping a composite were kept in reserve.
+5. Overlaps are disclosed, not removed. Eight single-PR tasks use a PR that is also a member of a
+   selected composite task: `pr6671`, `pr6728`, `pr6814`, `pr7796`, `pr8202`, `pr8674`, `pr8682`,
+   `pr8694`. The manifest lists each pair, and the result summary reports the rates without them.
 
-Result: 69 complete tasks selected, 13 complete tasks in reserve, 5 excluded. 31 slots are
-pending (30 clean easy/mid tasks from the other threads and one open slot). The set is **not
-frozen**.
+Result: 92 complete tasks selected (72 with scores, 20 clean batch-A tasks without a model run),
+5 excluded. 8 slots are pending. The set is **not frozen**.
 
 ## Known weaknesses of the selected tasks
 
-- The 59 selected tasks from rounds 3–5 were run by models before this manifest existed, so none
-  of them is a held-out task. The 10 batch-A tasks have no recorded model run.
+- The 72 scored tasks were run by models before this manifest existed, so none of them is a
+  held-out task. The five early tasks were also used to debug the grader and the agent prompt, and
+  their prompts were written with the hidden tests in view. The 20 batch-A tasks have no recorded
+  model run.
 - `pr8026`: the hidden test file does not import on the start state, so all 85 FAIL_TO_PASS tests
   move together and the partial score carries no information for this task.
-- 32 selected tasks were validated with one base run instead of two (two reference runs each):
-  the 15 round-3 singles, the 14 round-4 hard singles and three composites (`w8874_8859`,
+- 33 selected tasks were validated with one base run instead of two (two reference runs each):
+  the 15 round-3 singles, the 15 round-4 hard singles and three composites (`w8874_8859`,
   `w8795_8694`, `w6728_6679`). The manifest records the run counts per task.
 - Five composite sub-requirements have assertion-level evidence only (no executed omission
   variant), see `docs/r4_composite_audit.md`.

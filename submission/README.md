@@ -4,7 +4,7 @@ A coding-agent benchmark built from merged pull requests of
 [tobymao/sqlglot](https://github.com/tobymao/sqlglot), run with mini-swe-agent and graded
 automatically in Docker.
 
-**Status on 2026-11-16: interim.** 69 of 100 tasks are complete and 129 of 300 task × model
+**Status on 2026-11-16: interim.** 92 of 100 tasks are complete and 216 of 300 task × model
 records exist. See [ACCEPTANCE.md](ACCEPTANCE.md) for what is verified and what is missing, and
 [REPORT.md](REPORT.md) for the written report.
 

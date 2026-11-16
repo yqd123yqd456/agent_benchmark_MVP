@@ -156,6 +156,8 @@ def main() -> None:
             pairs[f"{a}_vs_{b}"] = {"tasks_compared": len(full), f"only_{a}_resolved": only_a, f"only_{b}_resolved": only_b,
                                     "exact_sign_test_p": sign_test(only_a, only_b)}
 
+    overlap_singles = {t["task_id"] for t in manifest["tasks"]
+                       if t.get("kind") == "single_pr" and t.get("overlaps_with_selected")}
     final_names = set(names)
     other = defaultdict(lambda: Counter())
     for r in records:
@@ -171,6 +173,12 @@ def main() -> None:
         "expected_records": len(per_task),
         "records_with_valid_score": sum(r["status"] in ("resolved", "model_failure") for r in per_task),
         "overall": {n: stats(of(per_task, n)) for n in names},
+        "sensitivity": {
+            "note": "same rates on subsets; denominators are the tasks of the subset that have a valid score",
+            "without_single_tasks_overlapping_a_composite": {n: stats([r for r in of(per_task, n) if r["task_id"] not in overlap_singles and r["status"] != "pending_task"]) for n in names},
+            "without_early_development_tasks": {n: stats([r for r in of(per_task, n) if r["group"] != "single_dev_early" and r["status"] != "pending_task"]) for n in names},
+            "without_both": {n: stats([r for r in of(per_task, n) if r["task_id"] not in overlap_singles and r["group"] != "single_dev_early" and r["status"] != "pending_task"]) for n in names},
+        },
         "by_kind": {k: {n: stats([r for r in of(per_task, n) if r["kind"] == k]) for n in names} for k in kinds},
         "by_group": {g: {n: stats([r for r in of(per_task, n) if r["group"] == g]) for n in names} for g in groups},
         "by_group_and_tier": {f"{g}/{t}": {n: stats([r for r in of(per_task, n) if r["group"] == g and r["tier"] == t]) for n in names}
@@ -212,6 +220,8 @@ def main() -> None:
           f"with a valid score: {summary['records_with_valid_score']}. Grader {proto['grader_version']}; one record per task x condition, "
           "earliest eligible run, never best-of.", ""]
     md += table("Overall (all manifest slots in the denominator)", {"all": summary["overall"]})
+    md += table("Sensitivity: subsets of scored tasks (pending slots left out)",
+                {k: v for k, v in summary["sensitivity"].items() if k != "note"})
     md += table("By task kind", summary["by_kind"])
     md += table("By group", summary["by_group"])
     md += table("By group and tier", summary["by_group_and_tier"])

@@ -24,7 +24,7 @@ The script checks the git history of `hidden/<task>/tests.tar` and marks each re
 
 | `regrade` value | Meaning | Records on 2026-11-16 |
 |---|---|---|
-| `not_needed` | graded with 1.4 originally | 84 |
+| `not_needed` | graded with 1.4 originally | 153 |
 | `offline_ok` | re-graded offline; hidden tests unchanged since the run | 121 (0 changed category) |
 | `not_needed_no_test_run` | empty or invalid patch: no tests ran, category does not depend on the grader | 3 |
 | `offline_invalid_tests_changed_after_run` | hidden tests changed after the run: needs a container re-grade | 0 |
@@ -52,11 +52,11 @@ The task image must exist first (`scripts/build_base.sh`, `scripts/build_base.sh
 | Case | Why a re-grade is not enough |
 |---|---|
 | `sqlglot__w9020_9024` | New task (new start state) that replaced `w9026_9024`; old trajectories worked on a different repository state. Already rerun in `r4c_gha_20261116`. |
-| Any task whose prompt or start state changes before the freeze | The agent input changed; the old patch answers a different task. None among the 59 selected tasks on 2026-11-16. |
+| Any task whose prompt or start state changes before the freeze | The agent input changed; the old patch answers a different task. None among the 92 selected tasks on 2026-11-16. |
 | Records from the aborted `mini54_20261116_034221_*` rounds | A tighter cost cap applied than for the other models. Already rerun in `mini54_20261116_035644_*`. |
-| Records from `r2_codespace_20261115_222042` | Older runtime protocol (different command handling). Not used; both tasks are in the reserve list. |
-| The 48 missing records of the 16 selected round-5 tasks | No patch exists yet (run in progress). |
-| All records of the 41 pending task slots | Tasks not delivered yet. |
+| Records from `r2_codespace_20261115_222042` | Older runtime protocol (different command handling). Not used; both tasks have later records under the current runtime. |
+| The 60 missing records of the 20 clean batch-A tasks | No patch exists yet (no model run). |
+| All records of the 8 pending task slots | Tasks not delivered yet. |
 
 `sqlglot__w6987_6991` moved to task version 2 (supplementary hidden tests, same agent input)
 before its recorded runs, so its records are already version 2.

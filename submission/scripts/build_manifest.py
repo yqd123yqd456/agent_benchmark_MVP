@@ -177,7 +177,8 @@ def main() -> int:
         elif not g["include"]:
             f.update(selection="reserve", selection_reason=g["selection_reason"])
             reserve.append(f)
-        elif f["kind"] == "single_pr" and set(f["overlaps_with"]) & included_composites:
+        elif (rules["overlap_policy"].get("mode", "exclude") == "exclude" and f["kind"] == "single_pr"
+              and set(f["overlaps_with"]) & included_composites):
             f.update(selection="reserve", selection_reason="excluded by the overlap policy: its PR is a member of "
                      + ", ".join(sorted(set(f["overlaps_with"]) & included_composites)))
             reserve.append(f)
@@ -207,9 +208,13 @@ def main() -> int:
         problems.append(f"task ids listed in more than one group: {sorted(set(seen_twice))}")
     if len({f['task_id'] for f in tasks}) != len(tasks):
         problems.append("duplicate task ids in the manifest")
-    dup_pr = {p: t for p, t in overlaps.items() if len(set(t) & {f["task_id"] for f in selected}) > 1}
-    if dup_pr:
+    chosen = {f["task_id"] for f in selected}
+    dup_pr = {p: sorted(set(t) & chosen) for p, t in overlaps.items() if len(set(t) & chosen) > 1}
+    disclose = rules["overlap_policy"].get("mode", "exclude") == "disclose"
+    if dup_pr and not disclose:
         problems.append(f"selected tasks share upstream PRs: {dup_pr}")
+    for f in selected:  # flag both sides of a disclosed overlap
+        f["overlaps_with_selected"] = sorted(set(f["overlaps_with"]) & chosen)
     manifest = {
         "status": rules["status"],
         "frozen": False,
@@ -218,6 +223,8 @@ def main() -> int:
         "overlap_policy": rules["overlap_policy"],
         "counts": counts,
         "consistency_problems": problems,
+        "disclosed_overlaps": {"note": "pairs of selected tasks backed by the same upstream PR; not independent samples",
+                               "by_pr": dup_pr if disclose else {}},
         "tasks": tasks,
         "reserve": sorted(reserve, key=lambda f: f["task_id"]),
         "excluded": sorted(excluded, key=lambda f: f["task_id"]),

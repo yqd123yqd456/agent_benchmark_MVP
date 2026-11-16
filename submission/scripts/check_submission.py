@@ -59,7 +59,10 @@ def check_manifest(root: Path, strict: bool) -> dict:
             if p in seen:
                 dup.append(f"#{p}: {seen[p]} / {t['task_id']}")
             seen[p] = t["task_id"]
-    report("PASS" if not dup else "FAIL", "no upstream PR is used by two selected tasks", "; ".join(dup))
+    disclosed = m.get("overlap_policy", {}).get("mode") == "disclose" and len(m.get("disclosed_overlaps", {}).get("by_pr", {})) == len(dup)
+    report("PASS" if not dup else ("WARN" if disclosed else "FAIL"),
+           "no upstream PR is used by two selected tasks" + (" (overlaps are disclosed in the manifest)" if dup and disclosed else ""),
+           "; ".join(dup))
     bad = []
     for t in complete:
         em = t["evaluator_material"]
