@@ -1,0 +1,39 @@
+diff --git a/sqlglot/optimizer/pushdown_projections.py b/sqlglot/optimizer/pushdown_projections.py
+index aef2faf..0548538 100644
+--- a/sqlglot/optimizer/pushdown_projections.py
++++ b/sqlglot/optimizer/pushdown_projections.py
+@@ -19,6 +19,24 @@ if t.TYPE_CHECKING:
+ SELECT_ALL = object()
+ 
+ 
++# Functions that can multiply the rows of the query they appear in. Removing an unused
++# projection containing one of them would change the number of rows returned.
++SET_RETURNING_FUNCTIONS = (exp.Explode, exp.Inline, exp.Unnest)
++
++
++def _has_set_returning_function(selection: exp.Expr) -> bool:
++    """Whether the projection contains a set-returning function outside of any nested query."""
++    stack = [selection]
++    while stack:
++        node = stack.pop()
++        if isinstance(node, SET_RETURNING_FUNCTIONS):
++            return True
++        if isinstance(node, exp.Query):
++            continue
++        stack.extend(node.iter_expressions())
++    return False
++
++
+ # Selection to use if selection list is empty
+ def default_selection(is_agg: bool) -> exp.Alias:
+     return alias(exp.Max(this=exp.Literal.number(1)) if is_agg else "1", "_").assert_is(exp.Alias)
+@@ -150,6 +168,9 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count):
+         if select_all or name in parent_selections or name in order_refs or alias_count > 0:
+             new_selections.append(selection)
+             alias_count -= 1
++        elif _has_set_returning_function(selection):
++            # Removing this projection would change the number of rows, so keep it
++            new_selections.append(selection)
+         else:
+             if selection.is_star:
+                 star = True

@@ -1,0 +1,59 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 06a0d43..17f4b3a 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -342,6 +342,11 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                 ):
+                     self._set_type(table_column, source.expression.meta["query_type"])
+ 
++        # Annotate projections first so ORDER BY references to their aliases can use their types.
++        if isinstance(scope.expression, exp.Select):
++            for projection in scope.expression.selects:
++                self._annotate_expression(projection, scope)
++
+         # Iterate through all the expressions of the current scope in post-order, and annotate
+         self._annotate_expression(scope.expression, scope)
+ 
+@@ -387,6 +392,23 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                     stack.append((child_expr, False))
+                 continue
+ 
++            if scope and isinstance(expr, exp.Column):
++                if (
++                    not (expr.table or expr.db or expr.catalog)
++                    and self._is_order_by_column(expr, scope)
++                ):
++                    projection = next(
++                        (
++                            select
++                            for select in reversed(scope.expression.selects)
++                            if select.alias_or_name == expr.name
++                        ),
++                        None,
++                    )
++                    if projection and projection.type:
++                        self._set_type(expr, projection.type)
++                        continue
++
+             if scope and isinstance(expr, exp.Column) and expr.table:
+                 source = None
+                 source_scope: t.Optional[Scope] = scope
+@@ -433,6 +455,18 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+             else:
+                 self._set_type(expr, exp.DType.UNKNOWN)
+ 
++    @staticmethod
++    def _is_order_by_column(expression: exp.Column, scope: Scope) -> bool:
++        parent = expression.parent
++        while parent and parent is not scope.expression:
++            if isinstance(parent, exp.Order):
++                return True
++            # A nested query has its own projection aliases and must be resolved in its own scope.
++            if isinstance(parent, exp.Query):
++                return False
++            parent = parent.parent
++        return False
++
+     def _maybe_coerce(
+         self,
+         type1: exp.DataType | exp.DType,

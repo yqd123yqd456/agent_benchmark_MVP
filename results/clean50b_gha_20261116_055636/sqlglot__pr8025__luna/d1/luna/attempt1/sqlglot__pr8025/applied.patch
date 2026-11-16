@@ -1,0 +1,75 @@
+diff --git a/sqlglot/optimizer/pushdown_projections.py b/sqlglot/optimizer/pushdown_projections.py
+index b1f5652..152fef8 100644
+--- a/sqlglot/optimizer/pushdown_projections.py
++++ b/sqlglot/optimizer/pushdown_projections.py
+@@ -164,17 +164,35 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count, jou
+         order_refs = set()
+ 
+     new_selections = []
++    retained_positions = []
+     removed = False
+     star = False
+     is_agg = False
+ 
+     select_all = SELECT_ALL in parent_selections
+-
+-    for selection in scope.expression.selects:
++    group = scope.expression.args.get("group")
++    group_expressions = group.expressions if group else []
++    ordinal_positions = {
++        int(item.this)
++        for item in group_expressions
++        if isinstance(item, exp.Literal)
++        and not item.is_string
++        and item.is_int
++        and 1 <= int(item.this) <= len(scope.expression.selects)
++    }
++
++    for position, selection in enumerate(scope.expression.selects, 1):
+         name = selection.alias_or_name
+ 
+-        if select_all or name in parent_selections or name in order_refs or alias_count > 0:
++        if (
++            select_all
++            or name in parent_selections
++            or name in order_refs
++            or alias_count > 0
++            or position in ordinal_positions
++        ):
+             new_selections.append(selection)
++            retained_positions.append(position)
+             alias_count -= 1
+         elif find_in_scope(selection, *SET_RETURNING_FUNCTIONS):
+             # A set-returning function multiplies the rows of the whole query, so this
+@@ -209,5 +227,31 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count, jou
+ 
+     scope.expression.select(*new_selections, append=False, copy=False)
+ 
++    if group and ordinal_positions:
++        new_positions = {
++            old_position: new_position
++            for new_position, old_position in enumerate(retained_positions, 1)
++        }
++        rewritten_group_expressions = []
++        rewritten = False
++
++        for item in group_expressions:
++            if (
++                isinstance(item, exp.Literal)
++                and not item.is_string
++                and item.is_int
++                and int(item.this) in ordinal_positions
++            ):
++                new_position = new_positions[int(item.this)]
++                if new_position != int(item.this):
++                    item = exp.Literal.number(new_position)
++                    rewritten = True
++            rewritten_group_expressions.append(item)
++
++        if rewritten:
++            if journal is not None:
++                record(journal, group, "expressions")
++            group.set("expressions", rewritten_group_expressions)
++
+     if removed:
+         scope.clear_cache()

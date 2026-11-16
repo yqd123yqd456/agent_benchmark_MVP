@@ -1,0 +1,44 @@
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 3453a26..412392c 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -1099,9 +1099,25 @@ class Simplifier:
+         """
+         if isinstance(expression, self.COMPARISONS):
+             l, r = expression.left, expression.right
++            comparison = expression.__class__
+ 
+             if l.__class__ not in self.INVERSE_OPS:
+-                return expression
++                if (
++                    r.__class__ not in (exp.Add, exp.Sub)
++                    or not l.is_number
++                    or comparison is exp.Is
++                ):
++                    return expression
++
++                l, r = r, l
++                comparison = self.INVERSE_COMPARISONS.get(comparison, comparison)
++
++            subtract_variable_on_right = (
++                l.__class__ is exp.Sub
++                and l.left.is_number
++                and not l.right.is_number
++                and r.is_number
++            )
+ 
+             if r.is_number:
+                 a_predicate = _is_number
+@@ -1127,7 +1143,11 @@ class Simplifier:
+             else:
+                 return expression
+ 
+-            return expression.__class__(
++            if subtract_variable_on_right:
++                comparison = self.INVERSE_COMPARISONS.get(comparison, comparison)
++                return comparison(this=a, expression=exp.Sub(this=b, expression=r))
++
++            return comparison(
+                 this=a, expression=self.INVERSE_OPS[l.__class__](this=r, expression=b)
+             )
+         return expression
