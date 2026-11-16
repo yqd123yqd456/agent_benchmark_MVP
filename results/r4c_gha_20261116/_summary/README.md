@@ -53,3 +53,13 @@ this pilot cannot show whether a patch omitting them would be accepted.
 OpenAI returned rate-limit errors 38 times (retried by the harness after 4-16 s; all runs went on):
 19 retry lines in mini54 runs and 22 in Luna runs in total, which also include 3 content-policy
 errors in two mini54 runs. Anthropic: none. At most 14 agents ran at the same time.
+
+## Credential scan
+
+No file matched an exact value of a key held by a job. The generic pattern scan matched twice, in
+the trajectories of two Luna runs (`w6807_6814`, `w7792_7794`): one `sk-...`-shaped and one
+`ghs_...`-shaped substring, each inside an `encrypted_content` field (an opaque base64 blob of
+4-5 kB returned by the OpenAI API). They are chance matches in encrypted data, not credentials.
+The matches were replaced by `[REDACTED-CREDENTIAL-PATTERN-<hash>]` in the stored trajectories
+(recorded in each run's `job_meta.json`); nothing else in the evidence was changed. The same
+cause most likely explains the two Luna runs that lost their evidence in `dev20_gha_20261116`.
