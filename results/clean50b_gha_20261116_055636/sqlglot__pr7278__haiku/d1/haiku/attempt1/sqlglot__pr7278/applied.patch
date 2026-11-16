@@ -1,0 +1,34 @@
+diff --git a/sqlglot/optimizer/qualify_tables.py b/sqlglot/optimizer/qualify_tables.py
+index 545216b..35782a6 100644
+--- a/sqlglot/optimizer/qualify_tables.py
++++ b/sqlglot/optimizer/qualify_tables.py
+@@ -124,10 +124,14 @@ def qualify_tables(
+             if pivot := seq_get(derived_table.args.get("pivots") or [], 0):
+                 _set_alias(pivot, canonical_aliases)
+ 
+-        table_aliases = {}
++        # Maps a table's fully qualified name (e.g. "db.tbl") to its alias. Columns written with
++        # the full table name refer to the occurrence without an explicit alias, if there is one.
++        table_aliases: t.Dict[str, exp.Identifier] = {}
++        unaliased_fqns: t.Set[str] = set()
+ 
+         for name, source in scope.sources.items():
+             if isinstance(source, exp.Table):
++                has_explicit_alias = bool(source.alias)
+                 # When the name is empty, it means that we have a non-table source, e.g. a pivoted cte
+                 is_real_table_source = bool(name)
+ 
+@@ -158,7 +162,12 @@ def qualify_tables(
+                 )
+ 
+                 source_fqn = ".".join(p.name for p in source.parts)
+-                table_aliases[source_fqn] = source.args["alias"].this.copy()
++                if not has_explicit_alias:
++                    if source_fqn not in unaliased_fqns:
++                        table_aliases[source_fqn] = source.args["alias"].this.copy()
++                    unaliased_fqns.add(source_fqn)
++                elif source_fqn not in table_aliases:
++                    table_aliases[source_fqn] = source.args["alias"].this.copy()
+ 
+                 if pivot:
+                     target_alias = source.alias if pivot.unpivot else None

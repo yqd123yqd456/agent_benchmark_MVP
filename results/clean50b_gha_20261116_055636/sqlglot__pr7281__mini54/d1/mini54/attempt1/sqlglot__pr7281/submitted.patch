@@ -1,0 +1,61 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 06a0d43..efceea0 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -221,13 +221,15 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         self._overwrite_types = overwrite_types
+ 
+         # Maps Scope to its corresponding selected sources
+-        self._scope_selects: t.Dict[Scope, t.Dict[str, t.Dict[str, t.Any]]] = {}
++        self._scope_selects: t.Dict[Scope, t.Dict[str, t.Dict[str, Any]]] = {}
++        self._scope_projections: t.Dict[Scope, t.Dict[str, exp.Expr]] = {}
+ 
+     def clear(self) -> None:
+         self._visited.clear()
+         self._null_expressions.clear()
+         self._setop_column_types.clear()
+         self._scope_selects.clear()
++        self._scope_projections.clear()
+ 
+     def _set_type(self, expression: E, target_type: t.Optional[exp.DataType | exp.DType]) -> E:
+         prev_type = expression.type
+@@ -263,6 +265,22 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+ 
+         return expression
+ 
++    def _get_scope_projections(self, scope: Scope) -> t.Dict[str, exp.Expr]:
++        if scope not in self._scope_projections:
++            projections: t.Dict[str, exp.Expr] = {}
++            expression = scope.expression
++
++            if isinstance(expression, exp.Selectable):
++                for select in expression.selects:
++                    projections[select.alias_or_name] = select.this
++            elif isinstance(expression, exp.SetOperation) and isinstance(expression.left, exp.Selectable):
++                for select in expression.left.selects:
++                    projections[select.alias_or_name] = select.this
++
++            self._scope_projections[scope] = projections
++
++        return self._scope_projections[scope]
++
+     def _get_scope_selects(self, scope: Scope) -> t.Dict[str, t.Dict[str, t.Any]]:
+         if scope not in self._scope_selects:
+             selects = {}
+@@ -387,6 +405,16 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                     stack.append((child_expr, False))
+                 continue
+ 
++            if scope and isinstance(expr, exp.Column) and not expr.table:
++                projections = self._get_scope_projections(scope)
++                projection = projections.get(expr.name)
++                if projection is not None:
++                    self._annotate_expression(projection, scope)
++                    self._set_type(expr, projection.type)
++                    if expr.type and expr.type.args.get("nullable") is False:
++                        expr.meta["nonnull"] = True
++                    continue
++
+             if scope and isinstance(expr, exp.Column) and expr.table:
+                 source = None
+                 source_scope: t.Optional[Scope] = scope

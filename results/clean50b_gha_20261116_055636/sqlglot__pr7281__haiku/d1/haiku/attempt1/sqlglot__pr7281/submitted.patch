@@ -1,0 +1,44 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 06a0d43..56e53fd 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -366,6 +366,23 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                 # annotations, i.e., it shouldn't be interpreted as a STRUCT value.
+                 scope.expression.meta["query_type"] = struct_type
+ 
++    @staticmethod
++    def _get_order_alias_projection(column: exp.Column, scope: Scope) -> t.Optional[exp.Expr]:
++        """
++        Returns the projection of the scope's query that `column` refers to by alias, if `column`
++        is an unqualified column in the ORDER BY of that query (and not in a nested query or window).
++        """
++        order = column.find_ancestor(exp.Query, exp.Order)
++        if not isinstance(order, exp.Order) or order.parent is not scope.expression:
++            return None
++
++        match = None
++        for select in scope.expression.selects:
++            if select.alias_or_name == column.name:
++                match = select  # The last projection with the same alias wins
++
++        return match
++
+     def _annotate_expression(
+         self,
+         expression: exp.Expr,
+@@ -387,6 +404,15 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                     stack.append((child_expr, False))
+                 continue
+ 
++            if scope and isinstance(expr, exp.Column) and not expr.table:
++                # An unqualified column in the ORDER BY of this query may reference an output column
++                # (projection alias) of the same query, in which case it takes that projection's type
++                projection = self._get_order_alias_projection(expr, scope)
++                if projection is not None:
++                    self._annotate_expression(projection, scope)
++                    self._set_type(expr, projection.type)
++                    continue
++
+             if scope and isinstance(expr, exp.Column) and expr.table:
+                 source = None
+                 source_scope: t.Optional[Scope] = scope

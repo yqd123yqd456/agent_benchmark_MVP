@@ -1,0 +1,73 @@
+diff --git a/sqlglot/optimizer/pushdown_projections.py b/sqlglot/optimizer/pushdown_projections.py
+index b1f5652..48296ff 100644
+--- a/sqlglot/optimizer/pushdown_projections.py
++++ b/sqlglot/optimizer/pushdown_projections.py
+@@ -170,10 +170,21 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count, jou
+ 
+     select_all = SELECT_ALL in parent_selections
+ 
+-    for selection in scope.expression.selects:
++    selects = scope.expression.selects
++    # 1-based positions of projections referenced by a positional GROUP BY item (e.g. GROUP BY 2).
++    # Such projections must be kept, and the ordinals must be rewritten after pruning.
++    group_ordinals = _group_ordinals(scope.expression, len(selects))
++    # Maps old 1-based position to new 1-based position for kept positional projections
++    new_positions: dict[int, int] = {}
++
++    for index, selection in enumerate(selects, start=1):
+         name = selection.alias_or_name
+ 
+-        if select_all or name in parent_selections or name in order_refs or alias_count > 0:
++        if index in group_ordinals:
++            new_selections.append(selection)
++            new_positions[index] = len(new_selections)
++            alias_count -= 1
++        elif select_all or name in parent_selections or name in order_refs or alias_count > 0:
+             new_selections.append(selection)
+             alias_count -= 1
+         elif find_in_scope(selection, *SET_RETURNING_FUNCTIONS):
+@@ -209,5 +220,44 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count, jou
+ 
+     scope.expression.select(*new_selections, append=False, copy=False)
+ 
++    if removed and group_ordinals:
++        _renumber_group_ordinals(scope.expression, new_positions, journal)
++
+     if removed:
+         scope.clear_cache()
++
++
++def _group_ordinals(select: exp.Select, num_selects: int) -> set[int]:
++    group = select.args.get("group")
++    if not group:
++        return set()
++
++    ordinals = set()
++    for item in group.expressions:
++        if isinstance(item, exp.Literal) and not item.is_string:
++            try:
++                position = int(item.name)
++            except ValueError:
++                continue
++            if 1 <= position <= num_selects:
++                ordinals.add(position)
++    return ordinals
++
++
++def _renumber_group_ordinals(select: exp.Select, new_positions: dict[int, int], journal=None):
++    group = select.args.get("group")
++    if not group:
++        return
++
++    for item in group.expressions:
++        if isinstance(item, exp.Literal) and not item.is_string:
++            try:
++                position = int(item.name)
++            except ValueError:
++                continue
++            new_position = new_positions.get(position)
++            if new_position is None or new_position == position:
++                continue
++            if journal is not None:
++                record(journal, item, "this")
++            item.set("this", str(new_position))

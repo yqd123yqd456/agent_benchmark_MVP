@@ -1,0 +1,77 @@
+diff --git a/sqlglot/executor/context.py b/sqlglot/executor/context.py
+index 314c9bb..43bb029 100644
+--- a/sqlglot/executor/context.py
++++ b/sqlglot/executor/context.py
+@@ -2,7 +2,7 @@ from __future__ import annotations
+ 
+ import typing as t
+ 
+-from sqlglot.executor.env import ENV
++from sqlglot.executor.env import ENV, sort_key as _SortKey
+ 
+ if t.TYPE_CHECKING:
+     from sqlglot.executor.table import Table, TableIter
+@@ -78,7 +78,10 @@ class Context:
+     def sort(self, key) -> None:
+         def sort_key(row: tuple) -> tuple:
+             self.set_row(row)
+-            return tuple((t is None, t) for t in self.eval_tuple(key))
++            return tuple(
++                v if isinstance(v, _SortKey) else _SortKey(v, False, False)
++                for v in self.eval_tuple(key)
++            )
+ 
+         self.table.rows.sort(key=sort_key)
+ 
+diff --git a/sqlglot/executor/env.py b/sqlglot/executor/env.py
+index 658481a..c333076 100644
+--- a/sqlglot/executor/env.py
++++ b/sqlglot/executor/env.py
+@@ -57,15 +57,32 @@ def sql_in(value, *candidates):
+     return None if has_null else False
+ 
+ 
+-class reverse_key:
+-    def __init__(self, obj):
++class sort_key:
++    """
++    Wrapper used for ORDER BY keys. Encodes the sort direction and the NULL placement
++    so that a plain tuple of these compares correctly with Python's sort.
++    """
++
++    __slots__ = ("obj", "desc", "nulls_first")
++
++    def __init__(self, obj, desc, nulls_first):
+         self.obj = obj
++        self.desc = desc
++        self.nulls_first = nulls_first
+ 
+     def __eq__(self, other):
+-        return other.obj == self.obj
++        if self.obj is None or other.obj is None:
++            return self.obj is None and other.obj is None
++        return self.obj == other.obj
+ 
+     def __lt__(self, other):
+-        return other.obj < self.obj
++        if self.obj is None:
++            return other.obj is not None and self.nulls_first
++        if other.obj is None:
++            return not self.nulls_first
++        if self.desc:
++            return other.obj < self.obj
++        return self.obj < other.obj
+ 
+ 
+ def filter_nulls(func, empty_null=True):
+@@ -180,9 +197,7 @@ def cast(this, to):
+ 
+ 
+ def ordered(this, desc, nulls_first):
+-    if desc:
+-        return reverse_key(this)
+-    return this
++    return sort_key(this, bool(desc), bool(nulls_first))
+ 
+ 
+ def _like(this, e, flags=0):

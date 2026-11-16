@@ -1,0 +1,7 @@
+{
+  "sqlglot__pr7665": {
+    "model_name_or_path": "openai/gpt-6-luna",
+    "instance_id": "sqlglot__pr7665",
+    "model_patch": "diff --git a/sqlglot/jsonpath.py b/sqlglot/jsonpath.py\nindex d16e755..896dc8c 100644\n--- a/sqlglot/jsonpath.py\n+++ b/sqlglot/jsonpath.py\n@@ -94,13 +94,22 @@ def parse(path: str, dialect: DialectType = None) -> exp.JSONPath:\n         if _match(TokenType.PLACEHOLDER) or _match(TokenType.L_PAREN):\n             script = _prev().text == \"(\"\n             start = i\n+            paren_depth = 1 if script else 0\n \n             while True:\n                 if _match(TokenType.L_BRACKET):\n                     _parse_bracket()  # nested call which we can throw away\n                 if _curr() in (TokenType.R_BRACKET, None):\n+                    if _curr() is None or paren_depth:\n+                        raise ParseError(_error(\"Unclosed JSONPath expression\"))\n                     break\n-                _advance()\n+                if _match(TokenType.L_PAREN):\n+                    paren_depth += 1\n+                elif _match(TokenType.R_PAREN):\n+                    if paren_depth:\n+                        paren_depth -= 1\n+                else:\n+                    _advance()\n \n             expr_type = exp.JSONPathScript if script else exp.JSONPathFilter\n             return expr_type(this=path[tokens[start].start : tokens[i].end])\n"
+  }
+}

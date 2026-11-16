@@ -1,0 +1,42 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index ff15316..bdbe99e 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -616,9 +616,25 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         is_star = isinstance(column.this, exp.Star)
+         column_table: str | exp.Identifier | None = column.table
+         dot_parts = column.meta.pop("dot_parts", [])
++        column_parts = column.parts
++        is_struct_qualified = bool(
++            len(column_parts) > 2
++            and any(
++                column_parts[0].name in source_resolver.scope.selected_sources
++                and column_parts[1].name
++                in source_resolver.get_source_columns(column_parts[0].name)
++                for source_resolver in itertools.chain(
++                    (resolver,), resolver.outer_resolvers() if scope.is_correlated_subquery else ()
++                )
++            )
++        )
+         if (
+             column_table
+-            and (column_table not in scope.selected_sources or (is_star and column.db))
++            and (
++                column_table not in scope.selected_sources
++                or (is_star and column.db)
++                or is_struct_qualified
++            )
+             and (
+                 is_star
+                 or not scope.parent
+@@ -632,7 +648,9 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+             # Unlike columns, correlated stars can't be deferred to the outer scopes, since they
+             # must be expanded in this one, so they're resolved against those scopes as well
+             resolvers: t.Iterable[Resolver] = (
+-                itertools.chain((resolver,), resolver.outer_resolvers()) if is_star else (resolver,)
++                itertools.chain((resolver,), resolver.outer_resolvers())
++                if is_star or is_struct_qualified
++                else (resolver,)
+             )
+             for source_resolver in resolvers:
+                 selected_sources = source_resolver.scope.selected_sources

@@ -1,0 +1,56 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 2bb5e82..72105cb 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -367,6 +367,39 @@ class PythonExecutor:
+         )
+         return self.context({step.name: output})
+ 
++    @staticmethod
++    def _intersect(left_rows, right_rows, distinct):
++        remaining = collections.Counter(right_rows)
++        seen = set()
++        rows = []
++        for row in left_rows:
++            if distinct:
++                if row in seen or row not in remaining:
++                    continue
++                seen.add(row)
++                rows.append(row)
++            elif remaining[row] > 0:
++                remaining[row] -= 1
++                rows.append(row)
++        return rows
++
++    @staticmethod
++    def _except(left_rows, right_rows, distinct):
++        remaining = collections.Counter(right_rows)
++        seen = set()
++        rows = []
++        for row in left_rows:
++            if distinct:
++                if row in seen or row in remaining:
++                    continue
++                seen.add(row)
++                rows.append(row)
++            elif remaining[row] > 0:
++                remaining[row] -= 1
++            else:
++                rows.append(row)
++        return rows
++
+     def set_operation(self, step, context):
+         left = context.tables[step.left]
+         right = context.tables[step.right]
+@@ -374,9 +407,9 @@ class PythonExecutor:
+         sink = self.table(left.columns)
+ 
+         if issubclass(step.op, exp.Intersect):
+-            sink.rows = list(set(left.rows).intersection(set(right.rows)))
++            sink.rows = self._intersect(left.rows, right.rows, step.distinct)
+         elif issubclass(step.op, exp.Except):
+-            sink.rows = list(set(left.rows).difference(set(right.rows)))
++            sink.rows = self._except(left.rows, right.rows, step.distinct)
+         elif issubclass(step.op, exp.Union) and step.distinct:
+             sink.rows = list(set(left.rows).union(set(right.rows)))
+         else:

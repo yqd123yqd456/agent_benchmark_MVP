@@ -1,0 +1,43 @@
+diff --git a/sqlglot/executor/context.py b/sqlglot/executor/context.py
+index 314c9bb..754649c 100644
+--- a/sqlglot/executor/context.py
++++ b/sqlglot/executor/context.py
+@@ -78,7 +78,17 @@ class Context:
+     def sort(self, key) -> None:
+         def sort_key(row: tuple) -> tuple:
+             self.set_row(row)
+-            return tuple((t is None, t) for t in self.eval_tuple(key))
++            result = []
++
++            for value in self.eval_tuple(key):
++                if isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], int):
++                    result.append(value)
++                elif value is None:
++                    result.append((1, None))
++                else:
++                    result.append((0, value))
++
++            return tuple(result)
+ 
+         self.table.rows.sort(key=sort_key)
+ 
+diff --git a/sqlglot/executor/env.py b/sqlglot/executor/env.py
+index 658481a..50b17a6 100644
+--- a/sqlglot/executor/env.py
++++ b/sqlglot/executor/env.py
+@@ -180,9 +180,13 @@ def cast(this, to):
+ 
+ 
+ def ordered(this, desc, nulls_first):
++    if this is None:
++        return (0 if nulls_first else 1, 0)
++
+     if desc:
+-        return reverse_key(this)
+-    return this
++        return (1 if nulls_first else 0, reverse_key(this))
++
++    return (0 if nulls_first else 1, this)
+ 
+ 
+ def _like(this, e, flags=0):

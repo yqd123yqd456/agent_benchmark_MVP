@@ -1,0 +1,28 @@
+diff --git a/sqlglot/jsonpath.py b/sqlglot/jsonpath.py
+index d16e755..896dc8c 100644
+--- a/sqlglot/jsonpath.py
++++ b/sqlglot/jsonpath.py
+@@ -94,13 +94,22 @@ def parse(path: str, dialect: DialectType = None) -> exp.JSONPath:
+         if _match(TokenType.PLACEHOLDER) or _match(TokenType.L_PAREN):
+             script = _prev().text == "("
+             start = i
++            paren_depth = 1 if script else 0
+ 
+             while True:
+                 if _match(TokenType.L_BRACKET):
+                     _parse_bracket()  # nested call which we can throw away
+                 if _curr() in (TokenType.R_BRACKET, None):
++                    if _curr() is None or paren_depth:
++                        raise ParseError(_error("Unclosed JSONPath expression"))
+                     break
+-                _advance()
++                if _match(TokenType.L_PAREN):
++                    paren_depth += 1
++                elif _match(TokenType.R_PAREN):
++                    if paren_depth:
++                        paren_depth -= 1
++                else:
++                    _advance()
+ 
+             expr_type = exp.JSONPathScript if script else exp.JSONPathFilter
+             return expr_type(this=path[tokens[start].start : tokens[i].end])

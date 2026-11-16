@@ -1,0 +1,61 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index ff15316..11a02c2 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -601,6 +601,22 @@ def _select_by_pos(expression: exp.Selectable, node: exp.Literal) -> exp.Alias:
+         raise OptimizeError(f"Unknown output column: {node.name}")
+ 
+ 
++def _is_struct_access_on_source(column: exp.Column, resolver: Resolver) -> bool:
++    """
++    Whether a multi-part column `src.col.field...` is a struct field access on `src.col`, i.e.
++    `src` names a source (possibly from an enclosing query) that has a column named `col`.
++    """
++    if not column.db or not column.table:
++        return False
++
++    root, field = column.parts[0].name, column.parts[1].name
++    for source_resolver in itertools.chain((resolver,), resolver.outer_resolvers()):
++        if root in source_resolver.scope.selected_sources:
++            return field in source_resolver.get_source_columns(root)
++
++    return False
++
++
+ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+     """
+     Converts `Column` instances that represent STRUCT or JSON field lookup into chained `Dots`.
+@@ -616,11 +632,21 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         is_star = isinstance(column.this, exp.Star)
+         column_table: str | exp.Identifier | None = column.table
+         dot_parts = column.meta.pop("dot_parts", [])
++
++        # E.g. `src.col.field` where `col` is also the alias of another source: it's a struct
++        # field access on `src.col`, not a column `field` of the table `col` in database `src`
++        is_struct_access = not is_star and _is_struct_access_on_source(column, resolver)
++
+         if (
+             column_table
+-            and (column_table not in scope.selected_sources or (is_star and column.db))
++            and (
++                column_table not in scope.selected_sources
++                or (is_star and column.db)
++                or is_struct_access
++            )
+             and (
+                 is_star
++                or is_struct_access
+                 or not scope.parent
+                 or column_table not in scope.parent.sources
+                 or not scope.is_correlated_subquery
+@@ -632,7 +658,9 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+             # Unlike columns, correlated stars can't be deferred to the outer scopes, since they
+             # must be expanded in this one, so they're resolved against those scopes as well
+             resolvers: t.Iterable[Resolver] = (
+-                itertools.chain((resolver,), resolver.outer_resolvers()) if is_star else (resolver,)
++                itertools.chain((resolver,), resolver.outer_resolvers())
++                if is_star or is_struct_access
++                else (resolver,)
+             )
+             for source_resolver in resolvers:
+                 selected_sources = source_resolver.scope.selected_sources

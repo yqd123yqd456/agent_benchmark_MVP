@@ -1,0 +1,79 @@
+diff --git a/sqlglot/optimizer/pushdown_projections.py b/sqlglot/optimizer/pushdown_projections.py
+index b1f5652..d8d6cad 100644
+--- a/sqlglot/optimizer/pushdown_projections.py
++++ b/sqlglot/optimizer/pushdown_projections.py
+@@ -11,6 +11,7 @@ from sqlglot.schema import ensure_schema
+ from sqlglot.errors import OptimizeError
+ from sqlglot.helper import seq_get
+ 
++
+ if t.TYPE_CHECKING:
+     from sqlglot._typing import E
+     from sqlglot.schema import Schema
+@@ -156,6 +157,7 @@ def pushdown_projections(
+ 
+ def _remove_unused_selections(scope, parent_selections, schema, alias_count, journal=None):
+     order = scope.expression.args.get("order")
++    ordinal_refs = _group_by_ordinal_refs(scope.expression)
+ 
+     if order:
+         # Assume columns without a qualified table are references to output columns
+@@ -170,10 +172,10 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count, jou
+ 
+     select_all = SELECT_ALL in parent_selections
+ 
+-    for selection in scope.expression.selects:
++    for i, selection in enumerate(scope.expression.selects, start=1):
+         name = selection.alias_or_name
+ 
+-        if select_all or name in parent_selections or name in order_refs or alias_count > 0:
++        if select_all or name in parent_selections or name in order_refs or alias_count > 0 or i in ordinal_refs:
+             new_selections.append(selection)
+             alias_count -= 1
+         elif find_in_scope(selection, *SET_RETURNING_FUNCTIONS):
+@@ -200,6 +202,9 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count, jou
+                     alias(exp.column(name, table=resolver.get_table(name)), name, copy=False)
+                 )
+ 
++    if removed and ordinal_refs:
++        _rewrite_group_by_ordinals(scope.expression, ordinal_refs, new_selections, journal)
++
+     # If there are no remaining selections, just select a single constant
+     if not new_selections:
+         new_selections.append(default_selection(is_agg))
+@@ -211,3 +216,35 @@ def _remove_unused_selections(scope, parent_selections, schema, alias_count, jou
+ 
+     if removed:
+         scope.clear_cache()
++
++
++def _group_by_ordinal_refs(expression):
++    group = expression.args.get("group")
++    if not group:
++        return set()
++
++    refs = set()
++    for item in group.expressions:
++        if isinstance(item, exp.Literal) and item.is_int:
++            ordinal = int(item.this)
++            if 1 <= ordinal <= len(expression.selects):
++                refs.add(ordinal)
++    return refs
++
++
++def _rewrite_group_by_ordinals(expression, ordinal_refs, new_selections, journal=None):
++    group = expression.args.get("group")
++    if not group:
++        return
++
++    kept_old_positions = [i for i, selection in enumerate(expression.selects, start=1) if i in ordinal_refs or selection in new_selections]
++    position_map = {old_pos: new_pos for new_pos, old_pos in enumerate(kept_old_positions, start=1)}
++
++    for item in group.expressions:
++        if isinstance(item, exp.Literal) and item.is_int:
++            old_pos = int(item.this)
++            new_pos = position_map.get(old_pos)
++            if new_pos and new_pos != old_pos:
++                if journal is not None:
++                    record(journal, item, "this")
++                item.set("this", str(new_pos))

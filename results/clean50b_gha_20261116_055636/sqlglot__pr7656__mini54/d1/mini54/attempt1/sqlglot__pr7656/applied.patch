@@ -1,0 +1,68 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index ae37e76..e735e77 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -769,6 +769,20 @@ class TypeAnnotator:
+ 
+         return expression
+ 
++    def _annotate_within_group(self, expression: exp.WithinGroup) -> exp.WithinGroup:
++        this = expression.this
++
++        if isinstance(this, exp.PercentileDisc):
++            order = expression.args.get("expression")
++            if isinstance(order, exp.Order) and order.expressions:
++                self._set_type(expression, order.expressions[0].this.type)
++            else:
++                self._set_type(expression, exp.DType.UNKNOWN)
++            return expression
++
++        self._set_type(expression, this.type if this.type else exp.DType.UNKNOWN)
++        return expression
++
+     def _annotate_by_args(
+         self,
+         expression: E,
+diff --git a/sqlglot/typing/__init__.py b/sqlglot/typing/__init__.py
+index 9476730..b58e24b 100644
+--- a/sqlglot/typing/__init__.py
++++ b/sqlglot/typing/__init__.py
+@@ -107,6 +107,8 @@ EXPRESSION_METADATA: ExprMetadataType = {
+             exp.Cos,
+             exp.Cosh,
+             exp.Cot,
++            exp.CovarPop,
++            exp.CovarSamp,
+             exp.Degrees,
+             exp.Exp,
+             exp.Kurtosis,
+@@ -133,6 +135,7 @@ EXPRESSION_METADATA: ExprMetadataType = {
+             exp.Variance,
+             exp.VariancePop,
+             exp.Skewness,
++            exp.PercentileCont,
+         }
+     },
+     **{
+@@ -251,6 +254,8 @@ EXPRESSION_METADATA: ExprMetadataType = {
+             exp.Space,
+         }
+     },
++
++    exp.WithinGroup: {"annotator": lambda self, e: self._annotate_within_group(e)},
+     **{
+         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
+         for expr_type in {
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index dff7ed2..62c6d39 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -62,6 +62,8 @@ EXPRESSION_METADATA = {
+             exp.Reverse,
+         }
+     },
++    exp.PercentileCont: {"returns": exp.DType.DOUBLE},
++    exp.PercentileDisc: {"returns": exp.DType.DOUBLE},
+     exp.ApproxQuantile: {"annotator": lambda self, e: self._annotate_by_args(e, "quantile")},
+     exp.ArrayIntersect: {"annotator": lambda self, e: self._annotate_by_args(e, "expressions")},
+     exp.Coalesce: {

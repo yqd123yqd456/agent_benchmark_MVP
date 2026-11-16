@@ -1,0 +1,79 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 7e38801..c856d15 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -66,6 +66,9 @@ class PythonExecutor:
+                 else:
+                     raise NotImplementedError
+ 
++                if node.offset:
++                    contexts[node] = self._offset(node, contexts[node])
++
+                 finished.add(node)
+ 
+                 for dep in node.dependents:
+@@ -81,6 +84,14 @@ class PythonExecutor:
+         root = plan.root
+         return contexts[root].tables[root.name]
+ 
++    def _offset(self, step, context):
++        """Skips the first `step.offset` rows of the step's output."""
++        table = context.tables[step.name]
++        sliced = Table(table.columns, table.rows[step.offset :])
++        return self.context(
++            {name: sliced if other is table else other for name, other in context.tables.items()}
++        )
++
+     def generate(self, expression):
+         """Convert a SQL expression into literal Python code and compile it into bytecode."""
+         if not expression:
+@@ -467,7 +478,8 @@ class PythonExecutor:
+                     add_row()
+                     group = key
+                     start = end - 2
+-                if len(table.rows) >= step.limit:
++                # HAVING is evaluated after grouping, so all groups are needed when it's present
++                if not step.condition and len(table.rows) >= step.limit:
+                     break
+                 if i == length - 1:
+                     context.set_range(start, end - 1)
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 59e1639..6b498fe 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -237,9 +237,15 @@ class Step:
+             step = distinct
+ 
+         limit: exp.Limit | None = expression.args.get("limit")
++        offset: exp.Offset | None = expression.args.get("offset")
++
++        if offset is not None:
++            step.offset = int(offset.text("expression"))
+ 
+         if limit is not None:
+-            step.limit = int(limit.text("expression"))
++            # The step must produce enough rows to cover both the offset and the limit,
++            # the offset itself is skipped once the result has been produced.
++            step.limit = int(limit.text("expression")) + step.offset
+ 
+         return step
+ 
+@@ -249,6 +255,7 @@ class Step:
+         self.dependents: set[Step] = set()
+         self.projections: Sequence[exp.Expr] = []
+         self.limit: float = math.inf
++        self.offset: int = 0
+         self.condition: exp.Expr | None = None
+ 
+     def add_dependency(self, dependency: Step) -> None:
+@@ -280,7 +287,9 @@ class Step:
+             lines.append(f"{nested}Condition: {self.condition.sql()}")
+ 
+         if self.limit is not math.inf:
+-            lines.append(f"{nested}Limit: {self.limit}")
++            lines.append(f"{nested}Limit: {self.limit - self.offset}")
++        if self.offset:
++            lines.append(f"{nested}Offset: {self.offset}")
+ 
+         if self.dependencies:
+             lines.append(f"{nested}Dependencies:")

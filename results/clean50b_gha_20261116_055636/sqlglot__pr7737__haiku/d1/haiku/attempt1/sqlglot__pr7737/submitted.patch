@@ -1,0 +1,55 @@
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index e840af2..e5fe32c 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -21,7 +21,13 @@ class Resolver:
+     This is a class so we can lazily load some things and easily share them across functions.
+     """
+ 
+-    def __init__(self, scope: Scope, schema: Schema, infer_schema: bool = True) -> None:
++    def __init__(
++        self,
++        scope: Scope,
++        schema: Schema,
++        infer_schema: bool = True,
++        _unnest_in_progress: set[tuple[int, str]] | None = None,
++    ) -> None:
+         self.scope: Scope = scope
+         self.schema: Schema = schema
+         self.dialect: Dialect = schema.dialect or Dialect()
+@@ -30,6 +36,11 @@ class Resolver:
+         self._all_columns: set[str] | None = None
+         self._infer_schema: bool = infer_schema
+         self._get_source_columns_cache: dict[tuple[str, bool], Sequence[str]] = {}
++        # Guards against infinite recursion when resolving an exploded column requires
++        # the source columns of the lateral that is exploding it (directly or indirectly)
++        self._unnest_in_progress: set[tuple[int, str]] = (
++            _unnest_in_progress if _unnest_in_progress is not None else set()
++        )
+ 
+     def get_table(self, column: str | exp.Column) -> exp.Identifier | None:
+         """
+@@ -375,9 +386,21 @@ class Resolver:
+         if column.table:
+             table_name = column.table
+         else:
++            key = (id(scope), column.name)
++            if key in self._unnest_in_progress:
++                # Re-entrant lookup: the column can't be attributed while it is being resolved
++                return None
++
+             # use the parent scope's resolver to disambiguate the column
+-            parent_resolver = Resolver(scope, self.schema, self._infer_schema)
+-            table_identifier = parent_resolver.get_table(column)
++            self._unnest_in_progress.add(key)
++            try:
++                parent_resolver = Resolver(
++                    scope, self.schema, self._infer_schema, self._unnest_in_progress
++                )
++                table_identifier = parent_resolver.get_table(column)
++            finally:
++                self._unnest_in_progress.discard(key)
++
+             if not table_identifier:
+                 return None
+             table_name = table_identifier.name

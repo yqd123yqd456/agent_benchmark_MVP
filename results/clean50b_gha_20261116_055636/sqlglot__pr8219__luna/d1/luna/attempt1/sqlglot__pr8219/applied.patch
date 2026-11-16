@@ -1,0 +1,85 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 7e38801..cdcc543 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -66,6 +66,11 @@ class PythonExecutor:
+                 else:
+                     raise NotImplementedError
+ 
++                if node.offset or not math.isinf(node.limit):
++                    table = contexts[node].tables[node.name]
++                    end = None if math.isinf(node.limit) else node.offset + int(node.limit)
++                    table.rows = table.rows[node.offset : end]
++
+                 finished.add(node)
+ 
+                 for dep in node.dependents:
+@@ -247,9 +252,6 @@ class PythonExecutor:
+         projections = self.generate_tuple(step.projections)
+ 
+         for reader in table_iter:
+-            if len(sink) >= step.limit:
+-                break
+-
+             if condition and not context.eval(condition):
+                 continue
+ 
+@@ -467,12 +469,10 @@ class PythonExecutor:
+                     add_row()
+                     group = key
+                     start = end - 2
+-                if len(table.rows) >= step.limit:
+-                    break
+                 if i == length - 1:
+                     context.set_range(start, end - 1)
+                     add_row()
+-        elif step.limit > 0 and not group_by:
++        elif not group_by:
+             context.set_range(0, 0)
+             table.append(context.eval_tuple(aggregations))
+ 
+@@ -498,9 +498,6 @@ class PythonExecutor:
+         )
+         sort_ctx.sort(self.generate_tuple(step.key))
+ 
+-        if not math.isinf(step.limit):
+-            sort_ctx.table.rows = sort_ctx.table.rows[0 : step.limit]
+-
+         rows = sort_ctx.table.rows
+ 
+         if projection_columns:
+@@ -538,9 +535,6 @@ class PythonExecutor:
+         else:
+             sink.rows = left.rows + right.rows
+ 
+-        if not math.isinf(step.limit):
+-            sink.rows = sink.rows[0 : step.limit]
+-
+         return self.context({step.name: sink})
+ 
+ 
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 59e1639..4f08818 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -237,9 +237,12 @@ class Step:
+             step = distinct
+ 
+         limit: exp.Limit | None = expression.args.get("limit")
++        offset: exp.Offset | None = expression.args.get("offset")
+ 
+         if limit is not None:
+             step.limit = int(limit.text("expression"))
++        if offset is not None:
++            step.offset = int(offset.text("expression"))
+ 
+         return step
+ 
+@@ -249,6 +252,7 @@ class Step:
+         self.dependents: set[Step] = set()
+         self.projections: Sequence[exp.Expr] = []
+         self.limit: float = math.inf
++        self.offset: int = 0
+         self.condition: exp.Expr | None = None
+ 
+     def add_dependency(self, dependency: Step) -> None:
