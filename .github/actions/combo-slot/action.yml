@@ -1,0 +1,34 @@
+name: combo-slot
+description: Run slot K of a shard (one task x model), then record, scan and upload its evidence.
+inputs:
+  index: {description: "slot number within the shard (1-based)", required: true}
+  run_id: {description: "run id", required: true}
+  tag: {description: "dispatch tag", required: true}
+  shard: {description: "shard number", required: true}
+  keep_images: {description: "true = keep task images after their last slot", required: false, default: "false"}
+  openai_api_key: {description: "passed on only to the harness process of an OpenAI run", required: false, default: ""}
+  anthropic_api_key: {description: "passed on only to the harness process of an Anthropic run", required: false, default: ""}
+runs:
+  using: composite
+  steps:
+    - id: slot
+      shell: bash
+      env:
+        OPENAI_API_KEY: ${{ inputs.openai_api_key }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+      run: >
+        python3 scripts/actions_shard.py slot --run-id "${{ inputs.run_id }}" --tag "${{ inputs.tag }}"
+        --shard "${{ inputs.shard }}" --index "${{ inputs.index }}" ${{ inputs.keep_images == 'true' && '--keep-images' || '' }}
+    - id: fin
+      if: always() && steps.slot.outputs.active == 'true'
+      shell: bash
+      run: >
+        python3 scripts/actions_shard.py finalize --run-id "${{ inputs.run_id }}" --tag "${{ inputs.tag }}"
+        --shard "${{ inputs.shard }}" --index "${{ inputs.index }}"
+    - if: always() && steps.fin.outputs.scan_ok == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.slot.outputs.artifact }}
+        path: stage/${{ steps.slot.outputs.key }}
+        retention-days: 90
+        if-no-files-found: warn
