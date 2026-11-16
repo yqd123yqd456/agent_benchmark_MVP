@@ -1,0 +1,97 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..6dbef7c 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -628,6 +628,39 @@ def _prepare_binary_bitwise_args(expression: exp.Binary) -> None:
+         expression.set("expression", _cast_to_bit(expression.expression))
+ 
+ 
++WEEKDAY_PREFIXES = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
++
++
++def _weekday_number_sql(self: DuckDB.Generator, day: exp.Expression) -> str:
++    if isinstance(day, exp.Literal) and day.is_string:
++        prefix = day.name[:2].upper()
++        if prefix in WEEKDAY_PREFIXES:
++            return str(WEEKDAY_PREFIXES.index(prefix) + 1)
++
++    name = self.sql(day)
++    branches = " ".join(
++        f"WHEN STARTS_WITH(UPPER({name}), '{prefix}') THEN {i}"
++        for i, prefix in enumerate(WEEKDAY_PREFIXES, start=1)
++    )
++    return f"CASE {branches} END"
++
++
++def _next_day_sql(self: DuckDB.Generator, expression: exp.NextDay) -> str:
++    date = self.sql(expression, "this")
++    weekday = _weekday_number_sql(self, expression.expression)
++    return (
++        f"CAST({date} + INTERVAL (((({weekday} - ISODOW({date})) + 6) % 7) + 1) DAY AS DATE)"
++    )
++
++
++def _previous_day_sql(self: DuckDB.Generator, expression: exp.PreviousDay) -> str:
++    date = self.sql(expression, "this")
++    weekday = _weekday_number_sql(self, expression.expression)
++    return (
++        f"CAST({date} - INTERVAL ((((ISODOW({date}) - {weekday}) + 6) % 7) + 1) DAY AS DATE)"
++    )
++
++
+ def _anyvalue_sql(self: DuckDB.Generator, expression: exp.AnyValue) -> str:
+     # Transform ANY_VALUE(expr HAVING MAX/MIN having_expr) to ARG_MAX_NULL/ARG_MIN_NULL
+     having = expression.this
+@@ -1392,6 +1425,8 @@ class DuckDB(Dialect):
+         TRANSFORMS = {
+             **generator.Generator.TRANSFORMS,
+             exp.AnyValue: _anyvalue_sql,
++            exp.NextDay: _next_day_sql,
++            exp.PreviousDay: _previous_day_sql,
+             exp.ApproxDistinct: approx_count_distinct_sql,
+             exp.Boolnot: lambda self, e: f"NOT ({self.sql(e, 'this')})",
+             exp.Array: transforms.preprocess(
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..cf85ecb 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -28,6 +28,10 @@ def unnest_subqueries(expression):
+         parent = select.parent_select
+         if not parent:
+             continue
++        # Subqueries used as GENERATE_SERIES arguments can't be moved into a join placed after
++        # the table function, since the function would reference a source that isn't visible yet
++        if isinstance(select.find_ancestor(exp.GenerateSeries, exp.Select), exp.GenerateSeries):
++            continue
+         if scope.external_columns:
+             decorrelate(select, parent, scope.external_columns, next_alias_name)
+         elif scope.scope_type == ScopeType.SUBQUERY:
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 9bb9d17..4d1fe70 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -5,6 +5,12 @@ from sqlglot.typing.spark2 import EXPRESSION_METADATA
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    **{
++        expr_type: {"returns": exp.DataType.Type.DOUBLE}
++        for expr_type in {
++            exp.Acosh,
++        }
++    },
+     exp.CurrentTimezone: {"returns": exp.DataType.Type.VARCHAR},
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},

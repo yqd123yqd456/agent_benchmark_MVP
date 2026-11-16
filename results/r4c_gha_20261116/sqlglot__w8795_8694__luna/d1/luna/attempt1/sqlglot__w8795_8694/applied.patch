@@ -1,0 +1,391 @@
+diff --git a/sqlglot/expressions/builders.py b/sqlglot/expressions/builders.py
+index 9d0947e..28848d8 100644
+--- a/sqlglot/expressions/builders.py
++++ b/sqlglot/expressions/builders.py
+@@ -921,7 +921,8 @@ def replace_placeholders(expression: Expr, *args: object, **kwargs: t.Any) -> Ex
+     def _replace_placeholders(node: Expr, args: Iterator[object], **kwargs: object) -> Expr:
+         if isinstance(node, Placeholder):
+             if node.this:
+-                new_name = kwargs.get(node.this)
++                name = node.name if isinstance(node.this, Identifier) else node.this
++                new_name = kwargs.get(name)
+                 if new_name is not None:
+                     return _replace_placeholder(node, convert(new_name))
+             else:
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 589899e..b9c6fec 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -11,6 +11,13 @@ from sqlglot.generators.spark import SparkGenerator
+ 
+ 
+ class DatabricksGenerator(SparkGenerator):
++    def when_sql(self, expression: exp.When) -> str:
++        sql = super().when_sql(expression)
++        then = expression.args.get("then")
++        if isinstance(then, exp.Update) and isinstance(then.args.get("expressions"), exp.Star):
++            sql = sql.replace("UPDATE *", "UPDATE SET *")
++        return sql
++
+     TABLESAMPLE_SEED_KEYWORD = "REPEATABLE"
+     COPY_PARAMS_ARE_WRAPPED = False
+     COPY_PARAMS_EQ_REQUIRED = True
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index a320897..12b0972 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1583,6 +1583,11 @@ def _sha_sql(
+ 
+ 
+ class DuckDBGenerator(generator.Generator):
++    def placeholder_sql(self, expression: exp.Placeholder) -> str:
++        if isinstance(expression.this, exp.Identifier) and expression.this.args.get("quoted"):
++            return f"${self.sql(expression.this)}"
++        return super().placeholder_sql(expression)
++
+     PARAMETER_TOKEN = "$"
+     NAMED_PLACEHOLDER_TOKEN = "$"
+     JOIN_HINTS = False
+@@ -1995,6 +2000,7 @@ class DuckDBGenerator(generator.Generator):
+         exp.TemporaryProperty: exp.Properties.Location.POST_CREATE,
+         exp.ReturnsProperty: exp.Properties.Location.POST_ALIAS,
+         exp.SequenceProperties: exp.Properties.Location.POST_EXPRESSION,
++        exp.TriggerProperties: exp.Properties.Location.POST_EXPRESSION,
+         exp.IcebergProperty: exp.Properties.Location.POST_CREATE,
+     }
+ 
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index 0b623ef..c631ed7 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -370,6 +370,27 @@ def _eliminate_dot_variant_lookup(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ class SnowflakeGenerator(generator.Generator):
++    def when_sql(self, expression: exp.When) -> str:
++        sql = super().when_sql(expression)
++        then = expression.args.get("then")
++        update_expressions = (
++            then.args.get("expressions") if isinstance(then, exp.Update) else None
++        )
++        if isinstance(then, exp.Update) and (
++            isinstance(update_expressions, exp.Star)
++            or (
++                isinstance(update_expressions, list)
++                and len(update_expressions) == 1
++                and isinstance(update_expressions[0], exp.Star)
++            )
++        ):
++            sql = sql.replace("UPDATE *", "UPDATE ALL BY NAME").replace(
++                "UPDATE SET *", "UPDATE ALL BY NAME"
++            )
++        elif isinstance(then, exp.Insert) and isinstance(then.this, exp.Star):
++            sql = sql.replace("INSERT *", "INSERT ALL BY NAME")
++        return sql
++
+     BYTE_STRING_FUNCTION = "HEX_DECODE_BINARY"
+     SELECT_KINDS: tuple[str, ...] = ()
+     PARAMETER_TOKEN = "$"
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 4c1c41a..f36136f 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -496,6 +496,83 @@ class TypeAnnotator:
+                     stack.append((child_expr, False))
+                 continue
+ 
++            if (
++                scope
++                and self.dialect.TABLES_REFERENCEABLE_AS_COLUMNS
++                and isinstance(expr, exp.Column)
++                and not expr.table
++                and not expr.is_star
++                and expr.name in scope.sources
++            ):
++                source = scope.sources.get(expr.name)
++                source_scope = scope
++                while source is None and source_scope.parent:
++                    source_scope = source_scope.parent
++                    source = source_scope.sources.get(expr.name)
++                if source is not None:
++                    if isinstance(source, exp.Table):
++                        fields = self.schema.find(
++                            source, raise_on_missing=False, ensure_data_types=True
++                        )
++                    elif isinstance(source, Scope):
++                        fields = self._get_source_scope_selects(source)
++                    else:
++                        fields = {}
++                    if fields and all(
++                        kind
++                        and (
++                            kind != exp.DType.UNKNOWN
++                            if isinstance(kind, exp.DType)
++                            else not kind.is_type(exp.DType.UNKNOWN)
++                        )
++                        for kind in fields.values()
++                    ):
++                        self._set_type(
++                            expr,
++                            exp.DataType(
++                                this=exp.DType.STRUCT,
++                                expressions=[
++                                    exp.ColumnDef(
++                                        this=exp.to_identifier(str(name)),
++                                        kind=(
++                                            kind.into_expr()
++                                            if isinstance(kind, exp.DType)
++                                            else kind.copy()
++                                        ),
++                                    )
++                                    for name, kind in fields.items()
++                                ],
++                                nested=True,
++                            ),
++                        )
++                    else:
++                        self._set_type(expr, exp.DType.UNKNOWN)
++                    continue
++
++            if (
++                scope
++                and isinstance(expr, exp.Column)
++                and not expr.table
++                and not expr.is_star
++            ):
++                column_types = []
++                for source_name, source in scope.sources.items():
++                    if isinstance(source, exp.Table):
++                        source_types = (
++                            self.schema.find(source, raise_on_missing=False, ensure_data_types=True)
++                            if isinstance(self.schema, MappingSchema)
++                            else {}
++                        )
++                    elif isinstance(source, Scope):
++                        source_types = self._get_source_scope_selects(source)
++                    else:
++                        source_types = {}
++                    if source_types and expr.name in source_types:
++                        column_types.append(source_types[expr.name])
++                if len(column_types) == 1:
++                    self._set_type(expr, column_types[0])
++                    continue
++
+             if scope and isinstance(expr, exp.Column) and expr.table and not expr.is_star:
+                 source = None
+                 source_scope: Scope | None = scope
+@@ -1059,6 +1136,20 @@ class TypeAnnotator:
+ 
+         if isinstance(query, exp.Query):
+             selects = query.selects
++            if isinstance(query, exp.Select) and query.args.get("kind") == "STRUCT":
++                fields = []
++                for projection in selects:
++                    kind = projection.type
++                    if not kind or kind.is_type(exp.DType.UNKNOWN):
++                        self._set_type(expression, exp.DType.UNKNOWN)
++                        return expression
++                    name = projection.alias_or_name
++                    fields.append(exp.ColumnDef(this=exp.to_identifier(name), kind=kind.copy()))
++                self._set_type(
++                    expression,
++                    exp.DataType(this=exp.DType.STRUCT, expressions=fields, nested=True),
++                )
++                return expression
+             if len(selects) == 1:
+                 self._set_type(expression, selects[0].type)
+                 return expression
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b432581..5fd76e0 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -90,14 +90,47 @@ def unnest(select, parent_select, next_alias_name):
+ 
+         clause_parent_select = clause.parent_select if clause else None
+ 
+-        if (isinstance(clause, exp.Having) and clause_parent_select is parent_select) or (
+-            (not clause or clause_parent_select is not parent_select)
+-            and (
+-                parent_select.args.get("group")
+-                or any(find_in_scope(select, exp.AggFunc) for select in parent_select.selects)
++        # A scalar value used by an ordinary aggregate is already a scalar input to
++        # that aggregate; wrapping it in MAX would create an illegal nested aggregate.
++        # Only inspect ancestors up to the containing query, since aggregates in a
++        # nested query do not affect grouping in this one.
++        aggregate = None
++        # Query scopes intentionally detach parent pointers at query boundaries, so
++        # find aggregates in the containing query that actually contain this subquery.
++        for candidate in parent_select.find_all(exp.AggFunc):
++            if candidate.parent_select is parent_select and any(
++                node is select for node in candidate.walk()
++            ):
++                if aggregate is None or sum(1 for _ in candidate.walk()) < sum(
++                    1 for _ in aggregate.walk()
++                ):
++                    aggregate = candidate
++        aggregate_window = False
++        if aggregate:
++            ancestor = aggregate.parent
++            while ancestor is not None and ancestor is not parent_select:
++                if isinstance(ancestor, exp.Window):
++                    aggregate_window = True
++                    break
++                # An ordinary aggregate nested inside a window aggregate is still
++                # an ordinary aggregate input, not the grouped argument itself.
++                if isinstance(ancestor, exp.AggFunc) or isinstance(ancestor, exp.Query):
++                    break
++                ancestor = ancestor.parent
++
++        wrapper_required = (
++            (isinstance(clause, exp.Having) and clause_parent_select is parent_select)
++            or (
++                (not clause or clause_parent_select is not parent_select)
++                and (
++                    parent_select.args.get("group")
++                    or any(find_in_scope(s, exp.AggFunc) for s in parent_select.selects)
++                )
+             )
+-        ):
+-            column = exp.Max(this=column)
++        )
++        if wrapper_required:
++            if not aggregate or aggregate_window:
++                column = exp.Max(this=column)
+         elif not isinstance(select.parent, exp.Subquery):
+             return
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index ccbd286..d0ddc69 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -361,6 +361,8 @@ class IsPredicatePrecedence(Enum):
+ 
+ 
+ class Parser:
++    SUPPORTS_MERGE_ALL_BY_NAME: t.ClassVar[bool] = False
++
+     """
+     Parser consumes a list of tokens produced by the Tokenizer and produces a parsed syntax tree.
+ 
+@@ -2508,13 +2510,17 @@ class Parser:
+             )
+         elif kind in ("TABLE", "VIEW"):
+             tables = self._parse_csv(lambda: self._parse_table_parts(schema=True))
++        elif kind == "TRIGGER":
++            tables = self._parse_table_parts(schema=True)
+         else:
+             tables = self._parse_table_parts(schema=True, is_db_reference=kind == "SCHEMA")
+ 
+         cluster: exp.Expr | None = None
+         if self._match(TokenType.ON):
+-            if kind == "INDEX":
+-                cluster = self.expression(exp.OnProperty(this=self._parse_table_parts()))
++            if kind in ("INDEX", "TRIGGER"):
++                cluster = self.expression(
++                    exp.OnProperty(this=self._parse_table_parts(schema=True))
++                )
+             else:
+                 cluster = self._parse_on_property()
+ 
+@@ -9888,7 +9894,11 @@ class Parser:
+             self._match(TokenType.THEN)
+ 
+             if self._match(TokenType.INSERT):
+-                this = self._parse_star()
++                this = (
++                    exp.Star()
++                    if self.SUPPORTS_MERGE_ALL_BY_NAME and self._match_text_seq("ALL", "BY", "NAME")
++                    else self._parse_star()
++                )
+                 if this:
+                     then: exp.Expr | None = self.expression(exp.Insert(this=this))
+                 else:
+@@ -9902,7 +9912,11 @@ class Parser:
+                         )
+                     )
+             elif self._match(TokenType.UPDATE):
+-                expressions = self._parse_star()
++                expressions = (
++                    exp.Star()
++                    if self.SUPPORTS_MERGE_ALL_BY_NAME and self._match_text_seq("ALL", "BY", "NAME")
++                    else self._parse_star()
++                )
+                 if expressions:
+                     then = self.expression(exp.Update(expressions=expressions))
+                 else:
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 933b4e3..6f15ac9 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ import typing as t
+ 
+ from sqlglot import exp, parser
++from sqlglot.errors import ParseError
+ from sqlglot.trie import new_trie
+ from sqlglot.dialects.dialect import (
+     binary_from_function,
+@@ -258,11 +259,7 @@ class DuckDBParser(parser.Parser):
+ 
+     PLACEHOLDER_PARSERS = {
+         **parser.Parser.PLACEHOLDER_PARSERS,
+-        TokenType.PARAMETER: lambda self: (
+-            self.expression(exp.Placeholder(this=self._prev.text))
+-            if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS)
+-            else None
+-        ),
++        TokenType.PARAMETER: lambda self: self._parse_duckdb_parameter(),
+     }
+ 
+     TYPE_CONVERTERS = {
+@@ -510,6 +507,38 @@ class DuckDBParser(parser.Parser):
+             )
+         )
+ 
++
++    def _parse_duckdb_parameter(self) -> exp.Expr | None:
++        if self._match(TokenType.IDENTIFIER):
++            return self.expression(
++                exp.Placeholder(this=self._identifier_expression(quoted=True))
++            )
++        if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS):
++            return self.expression(exp.Placeholder(this=self._prev.text))
++        return None
++
++    def _parse_trigger_execute(self) -> exp.Expr | None:
++        # DuckDB's trigger body is a statement directly (there is no EXECUTE clause).
++        if not self._curr:
++            return None
++        index = self._index
++        error_count = len(self.errors)
++        try:
++            body = self._parse_statement()
++        except ParseError:
++            del self.errors[error_count:]
++            self._index = index
++            return None
++        if (
++            not body
++            or len(self.errors) != error_count
++            or (self._curr is not None and self._curr.token_type != TokenType.SENTINEL)
++        ):
++            del self.errors[error_count:]
++            self._index = index
++            return None
++        return body
++
+     def _parse_primary(self) -> exp.Expr | None:
+         if self._match_pair(TokenType.HASH, TokenType.NUMBER):
+             return exp.PositionalColumn(this=exp.Literal.number(self._prev.text))
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index 7395677..60cc7b0 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -328,6 +328,7 @@ def _show_parser(*args: t.Any, **kwargs: t.Any) -> t.Callable[[SnowflakeParser],
+ 
+ 
+ class SnowflakeParser(parser.Parser):
++    SUPPORTS_MERGE_ALL_BY_NAME = True
+     IDENTIFY_PIVOT_STRINGS = True
+     TYPED_LAMBDA_ARGS = True
+     DEFAULT_SAMPLING_METHOD = "BERNOULLI"

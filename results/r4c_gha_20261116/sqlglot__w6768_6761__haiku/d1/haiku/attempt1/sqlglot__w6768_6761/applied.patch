@@ -1,0 +1,185 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index a1dfbc6..e2b4ceb 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -953,7 +953,7 @@ class BigQuery(Dialect):
+                 # in contrast to other dialects such as DuckDB which flattens only the array by default
+                 if unnest_expr.is_type(exp.DataType.Type.ARRAY) and any(
+                     array_elem.is_type(exp.DataType.Type.STRUCT)
+-                    for array_elem in unnest_expr._type.expressions
++                    for array_elem in unnest_expr.type.expressions
+                 ):
+                     unnest.set("explode_array", True)
+ 
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..f37986a 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -583,6 +583,9 @@ def _json_extract_value_array_sql(
+ 
+ 
+ def _cast_to_varchar(arg: t.Optional[exp.Expression]) -> t.Optional[exp.Expression]:
++    # A cast to a string type already yields a string, so it doesn't need another cast
++    if isinstance(arg, exp.Cast) and arg.is_type(exp.DataType.Type.TEXT, exp.DataType.Type.VARCHAR):
++        return arg
+     if arg and arg.type and not arg.is_type(exp.DataType.Type.VARCHAR, exp.DataType.Type.UNKNOWN):
+         return exp.cast(arg, exp.DataType.Type.VARCHAR)
+     return arg
+@@ -1533,6 +1536,15 @@ class DuckDB(Dialect):
+             exp.IntDiv: lambda self, e: self.binary(e, "//"),
+             exp.IsInf: rename_func("ISINF"),
+             exp.IsNan: rename_func("ISNAN"),
++            exp.IsNullValue: lambda self, e: self.sql(
++                exp.EQ(
++                    this=exp.JSONType(this=e.this),
++                    expression=exp.Literal.string("NULL"),
++                )
++            ),
++            exp.EqualNull: lambda self, e: self.sql(
++                exp.NullSafeEQ(this=e.this, expression=e.expression)
++            ),
+             exp.Ceil: _ceil_floor,
+             exp.Floor: _ceil_floor,
+             exp.JSONBExists: rename_func("JSON_EXISTS"),
+@@ -2262,13 +2274,44 @@ class DuckDB(Dialect):
+             return self.sql(result)
+ 
+         def timefromparts_sql(self, expression: exp.TimeFromParts) -> str:
++            hour = expression.args["hour"]
++            minute = expression.args["min"]
++            sec = expression.args["sec"]
+             nano = expression.args.get("nano")
++
++            def _is_in_range(arg: exp.Expression, upper: int) -> bool:
++                return isinstance(arg, exp.Literal) and arg.is_int and 0 <= int(arg.name) <= upper
++
++            # MAKE_TIME rejects out-of-range components, while Snowflake normalizes them
++            if (
++                nano is None
++                and _is_in_range(hour, 23)
++                and _is_in_range(minute, 59)
++                and _is_in_range(sec, 59)
++            ):
++                return rename_func("MAKE_TIME")(self, expression)
++
++            seconds: t.List[exp.Expression] = [
++                exp.Paren(this=exp.Mul(this=hour.copy(), expression=exp.Literal.number(3600))),
++                exp.Paren(this=exp.Mul(this=minute.copy(), expression=exp.Literal.number(60))),
++                sec.copy(),
++            ]
+             if nano is not None:
+-                expression.set(
+-                    "sec", expression.args["sec"] + nano.pop() / exp.Literal.number(1000000000.0)
++                seconds.append(
++                    exp.Paren(
++                        this=exp.Div(
++                            this=nano.copy(), expression=exp.Literal.number(1000000000.0)
++                        )
++                    )
+                 )
+ 
+-            return rename_func("MAKE_TIME")(self, expression)
++            total_seconds = seconds[0]
++            for term in seconds[1:]:
++                total_seconds = exp.Add(this=total_seconds, expression=term)
++
++            midnight = exp.cast(exp.Literal.string("00:00:00"), exp.DataType.Type.TIME)
++            interval = exp.Interval(this=exp.Paren(this=total_seconds), unit=exp.var("SECOND"))
++            return self.sql(exp.Add(this=midnight, expression=interval))
+ 
+         def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
+             sec = expression.args["sec"]
+@@ -2738,6 +2781,10 @@ class DuckDB(Dialect):
+ 
+                     timestamp = annotate_types(timestamp, dialect=self.dialect)
+ 
++                # DATE_TRUNC with a date-level unit on a DATE input already returns a DATE
++                if is_date_unit(unit) and timestamp.is_type(exp.DataType.Type.DATE):
++                    return result
++
+                 if timestamp.type and timestamp.is_type(
+                     exp.DataType.Type.TIME, exp.DataType.Type.TIMETZ
+                 ):
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index d2daf8f..ef5e919 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -6241,6 +6241,15 @@ class Cast(Func):
+     def to(self) -> DataType:
+         return self.args["to"]
+ 
++    @property
++    def type(self) -> t.Optional[DataType]:
++        return self.args.get("to")
++
++    @type.setter
++    def type(self, dtype: t.Optional[DataType | DataType.Type | str]) -> None:
++        # The type of a cast is always its target type, so there is nothing to store
++        pass
++
+     @property
+     def output_name(self) -> str:
+         return self.name
+diff --git a/sqlglot/typing/bigquery.py b/sqlglot/typing/bigquery.py
+index cbb1da4..9691868 100644
+--- a/sqlglot/typing/bigquery.py
++++ b/sqlglot/typing/bigquery.py
+@@ -27,6 +27,27 @@ def _annotate_math_functions(self: TypeAnnotator, expression: exp.Expression) ->
+     return expression
+ 
+ 
++SAFE_PARSE_TYPES = {
++    "PARSE_DATE": exp.DataType.Type.DATE,
++    "PARSE_DATETIME": exp.DataType.Type.DATETIME,
++    "PARSE_TIME": exp.DataType.Type.TIME,
++    "PARSE_TIMESTAMP": exp.DataType.Type.TIMESTAMPTZ,
++}
++
++
++def _annotate_dot(self: TypeAnnotator, expression: exp.Dot) -> exp.Dot:
++    """Annotates SAFE.<parse function>(...) calls, which are parsed as a Dot expression."""
++    func = expression.expression
++    if (
++        expression.this.name.upper() == "SAFE"
++        and isinstance(func, exp.Anonymous)
++        and func.name.upper() in SAFE_PARSE_TYPES
++    ):
++        return self._set_type(expression, SAFE_PARSE_TYPES[func.name.upper()])
++
++    return self._annotate_dot(expression)
++
++
+ def _annotate_safe_divide(self: TypeAnnotator, expression: exp.SafeDivide) -> exp.Expression:
+     """
+     +------------+------------+------------+-------------+---------+
+@@ -337,6 +358,7 @@ EXPRESSION_METADATA = {
+         expr_type: {"returns": exp.DataType.Type.TIMESTAMPTZ} for expr_type in TIMESTAMP_EXPRESSIONS
+     },
+     exp.ApproxTopK: {"annotator": lambda self, e: _annotate_by_args_approx_top(self, e)},
++    exp.Dot: {"annotator": lambda self, e: _annotate_dot(self, e)},
+     exp.ApproxTopSum: {"annotator": lambda self, e: _annotate_by_args_approx_top(self, e)},
+     exp.Array: {"annotator": _annotate_array},
+     exp.ArrayConcat: {
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 706dc00..f7c3783 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -9,6 +9,7 @@ EXPRESSION_METADATA = {
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+             exp.Acos,
++            exp.Atan,
+             exp.Corr,
+             exp.Cos,
+             exp.Cosh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 47b88fb..48b8614 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -9,4 +9,6 @@ EXPRESSION_METADATA = {
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atanh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Sec: {"returns": exp.DataType.Type.DOUBLE},
+ }

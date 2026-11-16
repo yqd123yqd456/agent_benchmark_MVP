@@ -1,0 +1,258 @@
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 4550f7e..2fa8e6e 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -52,7 +52,7 @@ class DatabricksGenerator(SparkGenerator):
+             exp.Select: transforms.preprocess(
+                 [
+                     transforms.eliminate_distinct_on,
+-                    transforms.unnest_to_explode,
++                    transforms.databricks_unnest_to_explode,
+                     transforms.any_to_exists,
+                 ]
+             ),
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index b0500b4..f8b4341 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -353,6 +353,9 @@ class PostgresGenerator(generator.Generator):
+         exp.BitwiseXor: lambda self, e: self.binary(e, "#"),
+         exp.BitwiseXorAgg: rename_func("BIT_XOR"),
+         exp.ColumnDef: transforms.preprocess([_auto_increment_to_serial, _serial_to_generated]),
++        exp.ConvertToCharset: lambda self, e: self.func(
++            "CONVERT", e.this, e.args["source"], e.args["dest"]
++        ),
+         exp.CurrentDate: no_paren_current_date_sql,
+         exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+         exp.CurrentUser: lambda *_: "CURRENT_USER",
+@@ -498,14 +501,28 @@ class PostgresGenerator(generator.Generator):
+         return ""
+ 
+     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+-        # PostgreSQL places parameter modes BEFORE parameter name
+-        param_constraint = expression.find(exp.InOutColumnConstraint)
+-
++        # PostgreSQL places parameter modes before the parameter name. Render a filtered copy
++        # so generation with copy=False does not mutate the parsed tree.
++        param_constraint = next(
++            (
++                c
++                for c in expression.args.get("constraints") or []
++                if isinstance(c, exp.InOutColumnConstraint)
++            ),
++            None,
++        )
+         if param_constraint:
+             mode_sql = self.sql(param_constraint)
+-            param_constraint.pop()  # Remove to prevent double-rendering
+-            base_sql = super().columndef_sql(expression, sep)
+-            return f"{mode_sql} {base_sql}"
++            column = expression.copy()
++            column.set(
++                "constraints",
++                [
++                    c
++                    for c in column.args.get("constraints") or []
++                    if not isinstance(c, exp.InOutColumnConstraint)
++                ],
++            )
++            return f"{mode_sql} {super().columndef_sql(column, sep)}"
+ 
+         return super().columndef_sql(expression, sep)
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 474051b..0792ce1 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5430,13 +5430,18 @@ class Parser:
+             if offset and len(expressions) < len(columns):
+                 offset = columns.pop()
+ 
++        bigquery_offset = False
+         if not offset and self._match_pair(TokenType.WITH, TokenType.OFFSET):
++            bigquery_offset = True
+             self._match(TokenType.ALIAS)
+             offset = self._parse_id_var(
+                 any_token=False, tokens=self.UNNEST_OFFSET_ALIAS_TOKENS
+             ) or exp.to_identifier("offset")
+ 
+-        return self.expression(exp.Unnest(expressions=expressions, alias=alias, offset=offset))
++        unnest = self.expression(exp.Unnest(expressions=expressions, alias=alias, offset=offset))
++        if bigquery_offset:
++            unnest.meta["bigquery_offset"] = True
++        return unnest
+ 
+     def _parse_derived_table_values(self, allow_value_synonym: bool = False) -> exp.Values | None:
+         is_derived = self._match_pair(TokenType.L_PAREN, TokenType.VALUES)
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index dc5362b..3c85957 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -197,6 +197,7 @@ class PostgresParser(parser.Parser):
+ 
+     FUNCTION_PARSERS = {
+         **parser.Parser.FUNCTION_PARSERS,
++        "CONVERT": lambda self: self._parse_postgres_convert(),
+         "DATE_PART": lambda self: self._parse_date_part(),
+         "JSON_AGG": lambda self: self.expression(
+             exp.JSONArrayAgg(this=self._parse_lambda(), order=self._parse_order())
+@@ -266,6 +267,19 @@ class PostgresParser(parser.Parser):
+ 
+     ARG_MODE_TOKENS: t.ClassVar = {TokenType.IN, TokenType.OUT, TokenType.INOUT, TokenType.VARIADIC}
+ 
++    def _parse_postgres_convert(self) -> exp.Expr:
++        args = self._parse_csv(self._parse_bitwise)
++        if len(args) == 3:
++            return self.expression(
++                exp.ConvertToCharset(this=args[0], source=args[1], dest=args[2])
++            )
++
++        # Preserve the generic parser's behavior for non-Postgres CONVERT forms.
++        if len(args) == 2:
++            return self.build_cast(strict=self.STRICT_CAST, this=args[0], to=args[1])
++        self.raise_error("Postgres CONVERT requires three arguments")
++        return self.expression(exp.Anonymous(this="CONVERT", expressions=args))
++
+     def _parse_parameter_mode(self) -> TokenType | None:
+         """
+         Parse PostgreSQL function parameter mode (IN, OUT, INOUT, VARIADIC).
+@@ -347,7 +361,8 @@ class PostgresParser(parser.Parser):
+             constraint = self._create_mode_constraint(param_mode)
+             if not column_def.args.get("constraints"):
+                 column_def.set("constraints", [])
+-            column_def.args["constraints"].insert(0, constraint)
++            constraints = column_def.args.get("constraints") or []
++            column_def.set("constraints", [constraint, *constraints])
+ 
+         return column_def
+ 
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 40ec06f..fc42542 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -411,6 +411,113 @@ def unnest_to_explode(
+     return expression
+ 
+ 
++def databricks_unnest_to_explode(expression: exp.Expr) -> exp.Expr:
++    """Convert UNNEST to Databricks lateral table functions without moving joins."""
++    if not isinstance(expression, exp.Select):
++        return expression
++
++    def convert(
++        unnest: exp.Unnest, *, lateral: bool, alias_override: exp.TableAlias | None = None
++    ) -> exp.Expr:
++        alias = alias_override.copy() if alias_override else unnest.args.get("alias")
++        args = unnest.expressions
++        multi = len(args) > 1
++        if multi:
++            value = exp.Anonymous(this="ARRAYS_ZIP", expressions=args)
++        else:
++            value = seq_get(args, 0)
++
++        offset = unnest.args.get("offset")
++        bigquery_offset = bool(unnest.meta.get("bigquery_offset"))
++        alias_columns = list(alias.args.get("columns") or []) if alias else []
++
++        if offset:
++            if (
++                not bigquery_offset
++                and alias
++                and isinstance(offset, exp.Identifier)
++                and not alias_columns
++            ):
++                # The parser treats a lone alias column as the ordinality name. In Databricks
++                # output it is the value column; ordinality defaults to "ordinality".
++                alias_columns.append(offset)
++                offset_name = exp.to_identifier("ordinality")
++            else:
++                offset_name = (
++                    offset
++                    if isinstance(offset, exp.Identifier)
++                    else exp.to_identifier("ordinality")
++                )
++            if bigquery_offset and not isinstance(offset, exp.Identifier):
++                offset_name = exp.to_identifier("offset")
++
++            output_columns = [*alias_columns, offset_name]
++            table_alias = (
++                exp.TableAlias(this=alias.this, columns=output_columns)
++                if alias and alias.this
++                else exp.TableAlias(this=exp.to_identifier("_t0"), columns=output_columns)
++                if bigquery_offset and alias
++                else exp.TableAlias(columns=output_columns)
++                if alias
++                else None
++            )
++            generator = exp.Posexplode(this=value)
++            pos = exp.to_identifier("pos")
++            if multi:
++                projected = exp.Column(this=exp.Star(), table=exp.to_identifier("col"))
++            else:
++                projected = exp.Star(except_=[pos.copy()])
++
++            ordinal = exp.alias_(
++                exp.column("pos")
++                if bigquery_offset
++                else exp.Add(
++                    this=exp.Cast(
++                        this=exp.column("pos"), to=exp.DataType(this=exp.DType.BIGINT)
++                    ),
++                    expression=exp.Literal.number(1),
++                ),
++                offset_name.copy(),
++            )
++            query = exp.select(projected, ordinal).from_(generator)
++            result: exp.Expr = query.subquery(alias=table_alias)
++        else:
++            output_alias = alias.copy() if alias else None
++            generator = exp.Inline(this=value) if multi else exp.Explode(this=value)
++            result = exp.Table(this=generator, alias=output_alias)
++
++        if lateral:
++            return exp.Lateral(this=result) if offset else exp.Lateral(
++                this=result.this, alias=result.args.get("alias")
++            )
++        return result
++
++    from_ = expression.args.get("from_")
++    if from_ and isinstance(from_.this, exp.Unnest):
++        unnest = from_.this
++        if unnest.args.get("offset"):
++            unnest.replace(convert(unnest, lateral=False))
++        else:
++            converted = convert(unnest, lateral=False)
++            unnest.replace(converted)
++
++    for join in expression.args.get("joins") or []:
++        join_expr = join.this
++        wrapped_lateral = isinstance(join_expr, exp.Lateral)
++        unnest = join_expr.this if wrapped_lateral else join_expr
++        if isinstance(unnest, exp.Unnest):
++            replacement = convert(
++                unnest,
++                lateral=True,
++                alias_override=join_expr.args.get("alias") if wrapped_lateral else None,
++            )
++            if wrapped_lateral and isinstance(replacement, exp.Lateral):
++                replacement.set("cross_apply", join_expr.args.get("cross_apply"))
++            join.set("this", replacement)
++
++    return expression
++
++
+ def explode_projection_to_unnest(
+     index_offset: int = 0,
+     unnest_map: bool = False,
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index c6f1fea..4bd5d69 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -45,6 +45,7 @@ EXPRESSION_METADATA = {
+         expr_type: {"returns": exp.DType.VARBINARY}
+         for expr_type in {
+             exp.Decode,
++            exp.ConvertToCharset,
+         }
+     },
+     **{

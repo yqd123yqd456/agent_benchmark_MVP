@@ -1,0 +1,276 @@
+diff --git a/sqlglot/generators/starrocks.py b/sqlglot/generators/starrocks.py
+index 84f1963..4d07bcd 100644
+--- a/sqlglot/generators/starrocks.py
++++ b/sqlglot/generators/starrocks.py
+@@ -9,6 +9,7 @@ from sqlglot.dialects.dialect import (
+     rename_func,
+     weekstart_unit_to_str,
+     inline_array_sql,
++    no_pivot_sql,
+     property_sql,
+     var_map_sql,
+ )
+@@ -41,6 +42,36 @@ def _eliminate_between_in_delete(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
++def _pivot_sql(self: Generator, expression: exp.Pivot) -> str:
++    # StarRocks supports PIVOT (since v3.3) but not UNPIVOT
++    # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/
++    if expression.unpivot:
++        return no_pivot_sql(self, expression)
++    return self.pivot_sql(expression)
++
++
++# https://docs.starrocks.io/docs/sql-reference/sql-functions/map-functions/map/
++def _to_map_sql(self: Generator, expression: exp.ToMap) -> str:
++    this = expression.this
++
++    # DuckDB parses a subscript that follows a MAP literal as part of the literal,
++    # e.g. MAP {'a': 1}['a'] is ToMap(this=Bracket(this=Struct(...))), so unwrap it here
++    if isinstance(this, exp.Bracket) and isinstance(this.this, exp.Struct):
++        bracket = this.copy()
++        bracket.set("this", exp.ToMap(this=bracket.this.pop()))
++        return self.sql(bracket)
++
++    if isinstance(this, exp.Struct) and all(
++        isinstance(e, exp.PropertyEQ) for e in this.expressions
++    ):
++        entries = ", ".join(
++            f"{self.sql(e, 'this')}:{self.sql(e, 'expression')}" for e in this.expressions
++        )
++        return f"MAP{{{entries}}}"
++
++    return f"MAP {self.sql(expression, 'this')}"
++
++
+ # https://docs.starrocks.io/docs/sql-reference/sql-functions/spatial-functions/st_distance_sphere/
+ def st_distance_sphere(self, expression: exp.StDistance) -> str:
+     point1 = expression.this
+@@ -123,6 +154,8 @@ class StarRocksGenerator(MySQLGenerator):
+         # Both MAP forms (two-array MAP([keys], [values]) and variadic MAP(k1, v1, ...))
+         # generate StarRocks' variadic MAP(k1, v1, k2, v2, ...) constructor
+         exp.Map: lambda self, e: var_map_sql(self, e, "MAP"),
++        exp.Pivot: _pivot_sql,
++        exp.ToMap: _to_map_sql,
+         exp.Property: property_sql,
+         exp.RegexpLike: rename_func("REGEXP"),
+         # Inherited from MySQL, minus operations StarRocks supports natively
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 96ce78e..67f82ca 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -7508,7 +7508,7 @@ class Parser:
+                         )
+                     )
+ 
+-                if isinstance(e.this, exp.Column):
++                if not parse_map and isinstance(e.this, exp.Column):
+                     e.this.replace(e.this.this)
+             else:
+                 e = self._to_prop_eq(e, index)
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index ef52652..4b6e9ed 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -11,7 +11,7 @@ from sqlglot.dialects.dialect import (
+     build_formatted_time,
+     isnull_to_is_null,
+ )
+-from sqlglot.helper import seq_get
++from sqlglot.helper import ensure_list, seq_get
+ from sqlglot.tokens import TokenType
+ 
+ 
+@@ -69,10 +69,10 @@ class MySQLParser(parser.Parser):
+         TokenType.CHARACTER_SET,
+     }
+ 
++    # MySQL precedence (loosest to tightest): OR, XOR, AND
+     CONJUNCTION = {
+         **parser.Parser.CONJUNCTION,
+         TokenType.DAMP: exp.And,
+-        TokenType.XOR: exp.Xor,
+     }
+ 
+     DISJUNCTION = {
+@@ -80,6 +80,19 @@ class MySQLParser(parser.Parser):
+         TokenType.DPIPE: exp.Or,
+     }
+ 
++    # Bitwise operators are parsed by dedicated tiers (see _parse_bitwise), so none are
++    # handled by the generic BITWISE loop. Note that ^ is an exponent-level operator here.
++    BITWISE: t.ClassVar = {}
++
++    EXPONENT: t.ClassVar[dict[TokenType, type[exp.Expr]]] = {
++        TokenType.CARET: exp.BitwiseXor,
++    }
++
++    UNARY_PARSERS: t.ClassVar = {
++        **parser.Parser.UNARY_PARSERS,
++        TokenType.NOT: lambda self: self._parse_not(),
++    }
++
+     TABLE_ALIAS_TOKENS = (
+         (parser.Parser.TABLE_ALIAS_TOKENS | {TokenType.ANTI, TokenType.SEMI})
+         - parser.Parser.TABLE_INDEX_HINT_TOKENS
+@@ -326,6 +339,80 @@ class MySQLParser(parser.Parser):
+ 
+         return super()._parse_column_constraint()
+ 
++    def _parse_disjunction(self) -> exp.Expr | None:
++        this = self._parse_exclusive_disjunction()
++        while self._match_set(self.DISJUNCTION):
++            comments = self._prev_comments
++            this = self.expression(
++                self.DISJUNCTION[self._prev.token_type](
++                    this=this, expression=self._parse_exclusive_disjunction()
++                ),
++                comments=comments,
++            )
++        return this
++
++    def _parse_exclusive_disjunction(self) -> exp.Expr | None:
++        this = self._parse_conjunction()
++        while self._match(TokenType.XOR):
++            comments = self._prev_comments
++            this = self.expression(
++                exp.Xor(this=this, expression=self._parse_conjunction()),
++                comments=comments,
++            )
++        return this
++
++    def _parse_not(self) -> exp.Expr | None:
++        # In MySQL, "!" is a unary operator that binds tighter than NOT, unlike the NOT keyword
++        if self._prev.text == "!":
++            this = self.expression(exp.Not(this=self._parse_unary()))
++            return self.expression(exp.Paren(this=this))
++
++        return self.expression(exp.Not(this=self._parse_equality()))
++
++    def _parse_bitwise(self) -> exp.Expr | None:
++        # MySQL precedence (loosest to tightest): |, &, << >>, + -, * / %, ^, unary
++        this = self._parse_bitwise_and()
++        while self._match(TokenType.PIPE):
++            comments = self._prev_comments
++            this = self.expression(
++                exp.BitwiseOr(this=this, expression=self._parse_bitwise_and()),
++                comments=comments,
++            )
++        return this
++
++    def _parse_bitwise_and(self) -> exp.Expr | None:
++        this = self._parse_bitwise_shift()
++        while self._match(TokenType.AMP):
++            comments = self._prev_comments
++            this = self.expression(
++                exp.BitwiseAnd(this=this, expression=self._parse_bitwise_shift()),
++                comments=comments,
++            )
++        return this
++
++    def _parse_bitwise_shift(self) -> exp.Expr | None:
++        this = self._parse_term()
++
++        while True:
++            if self._match_pair(TokenType.LT, TokenType.LT):
++                this = self.expression(
++                    exp.BitwiseLeftShift(this=this, expression=self._parse_term())
++                )
++            elif self._match_pair(TokenType.GT, TokenType.GT):
++                this = self.expression(
++                    exp.BitwiseRightShift(this=this, expression=self._parse_term())
++                )
++            elif self.JSON_OPERATORS and self._match_set(self.JSON_OPERATORS):
++                this = self.JSON_OPERATORS[self._prev.token_type](self, this, self._parse_term())
++            elif self._match(TokenType.DQMARK):
++                this = self.expression(
++                    exp.Coalesce(this=this, expressions=ensure_list(self._parse_term()))
++                )
++            else:
++                break
++
++        return this
++
+     def _parse_range(self, this: exp.Expr | None = None) -> exp.Expr | None:
+         this = this or self._parse_bitwise()
+ 
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..befb2ec 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -14,6 +14,24 @@ from sqlglot.tokens import TokenType
+ # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/
+ AGGREGATE_COLUMN_CONSTRAINTS = ("SUM", "MAX", "MIN", "REPLACE", "REPLACE_IF_NOT_NULL", "HLL_UNION")
+ 
++# Admin and job-control statements that aren't modeled and are kept as opaque commands
++# https://docs.starrocks.io/docs/sql-reference/sql-statements/
++STATEMENT_COMMAND_KEYWORDS = {
++    "ADMIN",
++    "BACKUP",
++    "RESTORE",
++    "RECOVER",
++    "CANCEL",
++    "EXPORT",
++    "SUBMIT",
++    "PAUSE",
++    "RESUME",
++    "STOP",
++    "DEALLOCATE",
++    "INSTALL",
++    "UNINSTALL",
++}
++
+ 
+ def _build_time_slice(args: list[exp.Expr]) -> exp.TimeSlice | None:
+     # TIME_SLICE(dt, INTERVAL n unit [, FLOOR | CEIL])
+@@ -45,6 +63,9 @@ class StarRocksParser(MySQLParser):
+     # Unlike MySQL, dropping a column requires the COLUMN keyword
+     ALTER_DROP_REQUIRES_COLUMN = True
+ 
++    # map{k: v} literals take arbitrary expressions as keys, e.g. map{t.k: 1}
++    MAP_KEYS_ARE_ARBITRARY_EXPRESSIONS = True
++
+     # StarRocks supports LEFT SEMI JOIN and LEFT ANTI JOIN natively
+     # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_JOIN/
+     TABLE_ALIAS_TOKENS = MySQLParser.TABLE_ALIAS_TOKENS - {TokenType.ANTI, TokenType.SEMI}
+@@ -88,6 +109,39 @@ class StarRocksParser(MySQLParser):
+         ),
+     }
+ 
++    def _parse_bracket(self, this: exp.Expr | None = None) -> exp.Expr | None:
++        # StarRocks' map literal: map{key: value, ...}, which is parsed as a ToMap
++        # https://docs.starrocks.io/docs/sql-reference/sql-functions/map-functions/map/
++        if (
++            isinstance(this, exp.Column)
++            and not this.table
++            and this.name.upper() == "MAP"
++            and self._match(TokenType.L_BRACE, advance=False)
++        ):
++            self._advance()
++            entries = self._parse_csv(lambda: self._parse_bracket_key_value(is_map=True))
++            if not self._match(TokenType.R_BRACE):
++                self.raise_error("Expected }")
++
++            struct = self.expression(
++                exp.Struct(expressions=self._kv_to_prop_eq(entries, parse_map=True))
++            )
++            return self._parse_bracket(self.expression(exp.ToMap(this=struct)))
++
++        return super()._parse_bracket(this)
++
++    def _parse_statement(self) -> exp.Expr | None:
++        if (
++            self._curr
++            and self._curr.token_type == TokenType.VAR
++            and self._curr.text.upper() in STATEMENT_COMMAND_KEYWORDS
++        ):
++            start = self._curr
++            self._advance()
++            return self._parse_as_command(start)
++
++        return super()._parse_statement()
++
+     def _parse_rollup_property(self) -> exp.RollupProperty:
+         # ROLLUP (rollup_name (col1, col2) [FROM from_index] [PROPERTIES (...)], ...)
+         def parse_rollup_index() -> exp.RollupIndex:

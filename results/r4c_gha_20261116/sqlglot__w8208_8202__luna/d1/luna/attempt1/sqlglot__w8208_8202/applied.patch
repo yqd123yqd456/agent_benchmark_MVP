@@ -1,0 +1,247 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index dfa215f..66218eb 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -501,10 +501,13 @@ class PythonExecutor:
+         if not math.isinf(step.limit):
+             sort_ctx.table.rows = sort_ctx.table.rows[0 : step.limit]
+ 
+-        output = Table(
+-            projection_columns,
+-            rows=[r[len(context.columns) : len(all_columns)] for r in sort_ctx.table.rows],
+-        )
++        if projection_columns:
++            output = Table(
++                projection_columns,
++                rows=[r[len(context.columns) : len(all_columns)] for r in sort_ctx.table.rows],
++            )
++        else:
++            output = Table(context.columns, rows=sort_ctx.table.rows)
+         return self.context({step.name: output})
+ 
+     def set_operation(self, step, context):
+diff --git a/sqlglot/optimizer/qualify.py b/sqlglot/optimizer/qualify.py
+index 87542a0..b3028f6 100644
+--- a/sqlglot/optimizer/qualify.py
++++ b/sqlglot/optimizer/qualify.py
+@@ -75,6 +75,7 @@ def qualify(
+         The qualified expression.
+     """
+     schema = ensure_schema(schema, dialect=dialect)
++    column_dialect = dialect or schema.dialect
+     dialect = Dialect.get_or_raise(dialect)
+ 
+     expression = normalize_identifiers(
+@@ -102,6 +103,7 @@ def qualify(
+             expand_stars=expand_stars,
+             infer_schema=infer_schema,
+             allow_partial_qualification=allow_partial_qualification,
++            dialect=column_dialect,
+         )
+ 
+     if quote_identifiers:
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..f1771d6 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -64,7 +64,7 @@ def qualify_columns(
+     schema = ensure_schema(schema, dialect=dialect)
+     annotator = TypeAnnotator(schema)
+     infer_schema = schema.empty if infer_schema is None else infer_schema
+-    dialect = schema.dialect or Dialect()
++    dialect = Dialect.get_or_raise(dialect) if dialect else schema.dialect or Dialect()
+     pseudocolumns = dialect.PSEUDOCOLUMNS
+ 
+     for scope in traverse_scope(expression):
+@@ -89,11 +89,20 @@ def qualify_columns(
+                 expand_only_groupby=dialect.EXPAND_ONLY_GROUP_ALIAS_REF,
+             )
+ 
++        if dialect.__class__.__name__.lower() == "snowflake":
++            _qualify_snowflake_positional_columns(
++                scope,
++                resolver,
++                schema,
++                allow_partial_qualification=allow_partial_qualification,
++            )
++
+         _convert_columns_to_dots(scope, resolver)
+         _qualify_columns(
+             scope,
+             resolver,
+             allow_partial_qualification=allow_partial_qualification,
++            dialect=dialect,
+         )
+ 
+         # Refresh classification caches: a column just qualified in place may have been cached as external
+@@ -641,13 +650,140 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         scope.clear_cache()
+ 
+ 
++def _qualify_snowflake_positional_columns(
++    scope: Scope,
++    resolver: Resolver,
++    schema: Schema,
++    allow_partial_qualification: bool,
++) -> None:
++    """Resolve Snowflake's source-relative ``t.$N`` column references when possible."""
++    for column in list(scope.columns):
++        parameter = column.this
++        if (
++            not column.table
++            or not isinstance(parameter, exp.Parameter)
++            or not isinstance(parameter.this, exp.Literal)
++            or not parameter.this.is_number
++        ):
++            continue
++
++        try:
++            position = int(parameter.this.this)
++        except (TypeError, ValueError):
++            continue
++        if position < 1:
++            continue
++
++        source_name = column.table
++        source = scope.sources.get(source_name)
++        if source is None:
++            continue
++
++        selected = scope.selected_sources.get(source_name)
++        selected_node = selected[0] if selected else source
++        source_expression = selected[1] if selected else source
++        pivots = (
++            selected_node.args.get("pivots")
++            if isinstance(selected_node, exp.Table)
++            else None
++        )
++        if pivots:
++            last_pivot = pivots[-1]
++            if not last_pivot.unpivot:
++                # A PIVOT produces a new source named by its alias. Positional references
++                # cannot be resolved against its output without a reliable column mapping.
++                if last_pivot.alias:
++                    column.set("table", exp.to_identifier(last_pivot.alias))
++            continue
++
++        try:
++            source_columns = list(resolver.get_source_columns(source_name, only_visible=True))
++        except OptimizeError:
++            continue
++
++        # A pivot alias can itself be used as the qualifier. Leave its positional column
++        # intact; ordinary (non-pivoted) sources proceed through the resolution below.
++        if any(
++            isinstance(candidate, exp.Table)
++            and candidate.args.get("pivots")
++            and candidate.args["pivots"][-1].alias == source_name
++            for candidate, _ in scope.selected_sources.values()
++        ):
++            continue
++
++        # A table's schema (possibly narrowed to visible columns) establishes a complete
++        # column list. Query sources establish one through their named projections, unless
++        # they project an unresolved star. Alias columns alone provide a resolvable prefix
++        # for an otherwise unknown table, but do not make that list complete.
++        complete = False
++        if isinstance(source, Scope):
++            complete = bool(source_columns) and all(
++                name is not None and name != "*" for name in source_columns
++            )
++        elif isinstance(source, exp.Table):
++            complete = bool(schema.column_names(source, only_visible=False)) and all(
++                name is not None and name != "*" for name in source_columns
++            )
++
++        if complete and position > len(source_columns):
++            if not allow_partial_qualification:
++                raise OptimizeError(
++                    f"Positional reference ${position} is out of range for source '{source_name}'"
++                )
++            continue
++
++        if position > len(source_columns):
++            continue
++
++        name = source_columns[position - 1]
++        if not name or name == "*" or source_columns.count(name) != 1:
++            continue
++
++        identifier = None
++        alias_columns = getattr(selected_node, "alias_column_names", [])
++        if position <= len(alias_columns):
++            alias = selected_node.args.get("alias")
++            identifiers = alias.args.get("columns") if alias else None
++            if identifiers and position <= len(identifiers):
++                identifier = identifiers[position - 1].copy()
++
++        if identifier is None:
++            projection_expression = (
++                source_expression.expression
++                if isinstance(source_expression, Scope)
++                else source_expression
++            )
++            if (
++                isinstance(projection_expression, exp.Select)
++                and position <= len(projection_expression.selects)
++            ):
++                selection = projection_expression.selects[position - 1]
++                if isinstance(selection, exp.Alias):
++                    alias = selection.args.get("alias")
++                    if isinstance(alias, exp.Identifier) and alias.name == name:
++                        identifier = alias.copy()
++                elif isinstance(selection, exp.Column) and selection.name == name:
++                    identifier = selection.this.copy()
++
++        identifier = identifier or exp.to_identifier(name)
++        column.replace(exp.column(identifier, table=column.args.get("table").copy()))
++        scope.clear_column_cache()
++
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+     allow_partial_qualification: bool,
++    dialect: Dialect,
+ ) -> None:
+     """Disambiguate columns, ensuring each column specifies a source"""
+     for column in scope.columns:
++        if (
++            dialect.__class__.__name__.lower() == "snowflake"
++            and isinstance(column.this, exp.Parameter)
++        ):
++            continue
++
+         column_table = column.table
+         column_name = column.name
+ 
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 325eb71..040948c 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -440,7 +440,7 @@ class SetOperation(Step):
+ 
+         limit: exp.Limit | None = expression.args.get("limit")
+ 
+-        if limit is not None:
++        if limit is not None and not expression.args.get("order"):
+             step.limit = int(limit.text("expression"))
+ 
+         return step
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index 98c2298..6fda441 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -24,8 +24,12 @@ EXPRESSION_METADATA = {
+             exp.Format,
+             exp.Hex,
+             exp.SplitPart,
++            exp.Normalize,
+         }
+     },
++    **{
++        exp.ToNumber: {"returns": exp.DType.DECIMAL},
++    },
+     **{
+         expr_type: {"returns": exp.DType.VARBINARY}
+         for expr_type in {

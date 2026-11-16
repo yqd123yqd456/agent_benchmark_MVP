@@ -1,0 +1,224 @@
+diff --git a/sqlglot/expressions/properties.py b/sqlglot/expressions/properties.py
+index 261c868..1d98855 100644
+--- a/sqlglot/expressions/properties.py
++++ b/sqlglot/expressions/properties.py
+@@ -71,6 +71,10 @@ class CharacterSetProperty(Property):
+     arg_types = {"this": True, "default": True}
+ 
+ 
++class CalledOnNullInputProperty(Property):
++    arg_types = {}
++
++
+ class ChecksumProperty(Property):
+     arg_types = {"on": False, "default": False}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 6dd4294..5a4125b 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -209,6 +209,7 @@ class Generator:
+         exp.JSONObject: lambda self, e: self._jsonobject_sql(e),
+         exp.JSONObjectAgg: lambda self, e: self._jsonobject_sql(e),
+         exp.LanguageProperty: lambda self, e: self.naked_property(e),
++        exp.CalledOnNullInputProperty: lambda self, e: "CALLED ON NULL INPUT",
+         exp.LocationProperty: lambda self, e: self.naked_property(e),
+         exp.LogProperty: lambda _, e: f"{'NO ' if e.args.get('no') else ''}LOG",
+         exp.MaskingProperty: lambda *_: "MASKING",
+@@ -678,6 +679,7 @@ class Generator:
+         exp.BackupProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.BlockCompressionProperty: exp.Properties.Location.POST_NAME,
+         exp.CatalogProperty: exp.Properties.Location.POST_CREATE,
++        exp.CalledOnNullInputProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.CharacterSetProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.ChecksumProperty: exp.Properties.Location.POST_NAME,
+         exp.CollateProperty: exp.Properties.Location.POST_SCHEMA,
+@@ -3932,6 +3934,11 @@ class Generator:
+         return f"REFERENCES {this}{expressions}{options}"
+ 
+     def anonymous_sql(self, expression: exp.Anonymous) -> str:
++        if isinstance(expression.this, exp.DynamicIdentifier):
++            if self.dialect.__class__.__name__.lower() != "snowflake":
++                self.unsupported("Dynamic function calls are only supported in Snowflake.")
++            return f"{self.sql(expression, 'this')}{self.func('', *expression.expressions)}"
++
+         # We don't normalize qualified functions such as a.b.foo(), because they can be case-sensitive
+         parent = expression.parent
+         is_qualified = isinstance(parent, exp.Dot) and expression is parent.expression
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index d2b5381..e95b375 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -280,6 +280,7 @@ class ClickHouseGenerator(generator.Generator):
+         exp.ArrayConcat: rename_func("arrayConcat"),
+         exp.ArrayContains: rename_func("has"),
+         exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
++        exp.Transform: lambda self, e: self.func("arrayMap", e.expression, e.this),
+         exp.ArrayRemove: remove_from_array_using_filter,
+         exp.ArrayReverse: rename_func("arrayReverse"),
+         exp.ArraySlice: rename_func("arraySlice"),
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 0486457..e3fae41 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -729,6 +729,12 @@ class TypeAnnotator:
+ 
+         left_type, right_type = left.type.this, right.type.this  # type: ignore
+ 
++        if isinstance(expression, exp.IntDiv) and self.dialect.__class__.__name__.lower() in {
++            "hive", "spark2", "spark", "databricks"
++        }:
++            self._set_type(expression, exp.DType.BIGINT)
++            return expression
++
+         # TODO (mypyc): should be isinstance(expression, (exp.Connector, exp.Predicate)) but
+         # mypyc narrows the variable to the first type in a tuple/or isinstance check when
+         # the types are sibling @trait classes, rejecting instances of the second type.
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index 4e1e839..85c677d 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -155,7 +155,12 @@ class Resolver:
+             elif isinstance(source, Scope) and isinstance(
+                 source_expr := source.expression, (exp.Values, exp.Unnest, exp.Lateral)
+             ):
+-                columns = source_expr.named_selects
++                if isinstance(source_expr, exp.Lateral) and isinstance(
++                    source_expr.this, exp.Subquery
++                ):
++                    columns = source_expr.this.this.named_selects
++                else:
++                    columns = source_expr.named_selects
+ 
+                 # in bigquery, unnest structs are automatically scoped as tables, so you can directly select
+                 # a struct field in a query. This handles the case where the unnest is statically defined.
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 57a645f..3a22b88 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2387,7 +2387,13 @@ class Parser:
+ 
+         if not create_token:
+             # exp.Properties.Location.POST_CREATE
+-            properties = self._parse_properties()
++            properties = self._parse_properties(
++                parse_function_value=not (
++                    self.dialect.__class__.__name__.lower() == "snowflake"
++                    and self._curr.text.upper() == "DYNAMIC"
++                    and self._next.text.upper() == "TABLE"
++                )
++            )
+             create_token = self._match_set(self.CREATABLES) and self._prev
+ 
+             if not properties or not create_token:
+@@ -2792,7 +2798,12 @@ class Parser:
+     def _parse_wrapped_properties(self) -> list[exp.Expr | list[exp.Expr]]:
+         return self._parse_wrapped_csv(self._parse_property)
+ 
+-    def _parse_property(self) -> exp.Expr | list[exp.Expr] | None:
++    def _parse_property(
++        self, parse_function_value: bool = True
++    ) -> exp.Expr | list[exp.Expr] | None:
++        if self._match_text_seq("CALLED", "ON", "NULL", "INPUT"):
++            return self.expression(exp.CalledOnNullInputProperty())
++
+         if self._match_texts(self.PROPERTY_PARSERS):
+             return self.PROPERTY_PARSERS[self._prev.text.upper()](self)
+ 
+@@ -2822,7 +2833,10 @@ class Parser:
+         if isinstance(key, exp.Column):
+             key = key.to_dot() if len(key.parts) > 1 else exp.var(key.name)
+ 
+-        value = self._parse_bitwise() or self._parse_var(any_token=True)
++        if not parse_function_value and self._next.token_type == TokenType.L_PAREN:
++            value = self._parse_var(any_token=True)
++        else:
++            value = self._parse_bitwise() or self._parse_var(any_token=True)
+ 
+         # Transform the value to exp.Var if it was parsed as exp.Column(exp.Identifier())
+         if isinstance(value, exp.Column):
+@@ -2866,13 +2880,17 @@ class Parser:
+ 
+         return self.expression(exp_class(this=self._parse_unquoted_field(), **kwargs))
+ 
+-    def _parse_properties(self, before: bool | None = None) -> exp.Properties | None:
++    def _parse_properties(
++        self, before: bool | None = None, parse_function_value: bool = True
++    ) -> exp.Properties | None:
+         properties = []
+         while True:
+             if before:
+                 prop = self._parse_property_before()
++                if not prop and self._next.token_type == TokenType.EQ:
++                    prop = self._parse_property(parse_function_value=False)
+             else:
+-                prop = self._parse_property()
++                prop = self._parse_property(parse_function_value=parse_function_value)
+             if not prop:
+                 break
+             for p in ensure_list(prop):
+@@ -7077,7 +7095,9 @@ class Parser:
+         # as a property.
+         properties = []
+         while True:
+-            if self._match_texts(self.PROPERTY_PARSERS):
++            if self._match_text_seq("CALLED", "ON", "NULL", "INPUT"):
++                prop = self.expression(exp.CalledOnNullInputProperty())
++            elif self._match_texts(self.PROPERTY_PARSERS):
+                 prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self)
+             elif self._match(TokenType.DEFAULT) and self._match_texts(self.PROPERTY_PARSERS):
+                 prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self, default=True)
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 45bdf03..708cca8 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -254,6 +254,12 @@ class ClickHouseParser(parser.Parser):
+         **{f"TOSTARTOF{unit}": _build_timestamp_trunc(unit=unit) for unit in TIMESTAMP_TRUNC_UNITS},
+         "ANY": exp.AnyValue.from_arg_list,
+         "ARRAYCOMPACT": exp.ArrayCompact.from_arg_list,
++        "ARRAYMAP": lambda args: exp.Transform(
++            this=seq_get(args, 1), expression=seq_get(args, 0)
++        ),
++        "ARRAYFILTER": lambda args: exp.ArrayFilter(
++            this=seq_get(args, 1), expression=seq_get(args, 0)
++        ),
+         "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
+         "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+         "ARRAYEXCEPT": exp.ArrayExcept.from_arg_list,
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index c19a6c8..3341dcb 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -1143,6 +1143,32 @@ class SnowflakeParser(parser.Parser):
+ 
+         return table
+ 
++    def _parse_function_call(
++        self,
++        functions: dict[str, t.Callable] | None = None,
++        anonymous: bool = False,
++        optional_parens: bool = True,
++        any_token: bool = False,
++    ) -> exp.Expr | None:
++        if (
++            self._curr
++            and self._curr.text.upper() == "IDENTIFIER"
++            and self._next.token_type == TokenType.L_PAREN
++        ):
++            dynamic_identifier = self._parse_id_var(any_token=any_token)
++            if dynamic_identifier and self._match(TokenType.L_PAREN):
++                args = self._parse_function_args()
++                self._match_r_paren()
++                return self.expression(exp.Anonymous(this=dynamic_identifier, expressions=args))
++            return dynamic_identifier
++
++        return super()._parse_function_call(
++            functions=functions,
++            anonymous=anonymous,
++            optional_parens=optional_parens,
++            any_token=any_token,
++        )
++
+     def _parse_id_var(
+         self,
+         any_token: bool = True,

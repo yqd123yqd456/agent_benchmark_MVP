@@ -1,0 +1,237 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index db0f883..25ce2b9 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -601,6 +601,9 @@ class Dialect(metaclass=_Dialect):
+         SELECT t FROM my_table AS t  -- Returns entire row as a struct
+     """
+ 
++    # Whether positional column references of the form `source.$N` (1-based) are supported
++    SUPPORTS_POSITIONAL_COLUMN_REFS = False
++
+     SUPPORTS_STRUCT_STAR_EXPANSION = False
+     """
+     Whether the dialect supports expanding struct fields using star notation (e.g., struct_col.*).
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index b531f1c..bb38736 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -22,6 +22,7 @@ class Snowflake(Dialect):
+     TIME_FORMAT = "'YYYY-MM-DD HH24:MI:SS'"
+     SUPPORTS_USER_DEFINED_TYPES = False
+     PREFER_CTE_ALIAS_COLUMN = True
++    SUPPORTS_POSITIONAL_COLUMN_REFS = True
+     TABLESAMPLE_SIZE_IS_PERCENT = True
+     COPY_PARAMS_ARE_CSV = False
+     ARRAY_AGG_INCLUDES_NULLS = None
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..6c562af 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -77,6 +77,8 @@ def qualify_columns(
+         _separate_pseudocolumns(scope, pseudocolumns)
+ 
+         resolver = Resolver(scope, schema, infer_schema=infer_schema)
++        if dialect.SUPPORTS_POSITIONAL_COLUMN_REFS:
++            _qualify_positional_columns(scope, resolver, allow_partial_qualification)
+         _pop_table_column_aliases(scope.ctes)
+         _pop_table_column_aliases(scope.derived_tables)
+         using_column_tables = _expand_using(scope, resolver)
+@@ -641,6 +643,130 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         scope.clear_cache()
+ 
+ 
++def _is_positional_column(column: exp.Column) -> bool:
++    """Whether `column` is a positional reference, i.e. `source.$N`."""
++    return _positional_index(column) is not None
++
++
++def _positional_index(column: exp.Column) -> int | None:
++    param = column.this
++    if not isinstance(param, exp.Parameter):
++        return None
++    literal = param.this
++    if not isinstance(literal, exp.Literal) or literal.is_string or not literal.name.isdigit():
++        return None
++    index = int(literal.name)
++    return index if index > 0 else None
++
++
++def _qualify_positional_columns(
++    scope: Scope, resolver: Resolver, allow_partial_qualification: bool
++) -> None:
++    """
++    Replaces positional references `source.$N` (1-based) by the N-th column of `source`.
++
++    References whose source column list is unknown, or whose N-th column name is ambiguous, are kept.
++    Pivoted sources only have their qualifier adjusted, to the output of the last pivot operator.
++    """
++    for column in list(scope.columns):
++        index = _positional_index(column)
++        table = column.args.get("table")
++        if index is None or not table:
++            continue
++
++        pivoted = _find_pivoted_table(scope, resolver, table)
++        if pivoted is not None:
++            last = pivoted.args["pivots"][-1]
++            if not last.args.get("unpivot"):
++                column.set("table", exp.to_identifier(last.alias))
++            continue
++
++        if table.name not in scope.sources:
++            continue
++
++        identifiers, complete = _positional_source_identifiers(scope, resolver, table.name)
++        if index > len(identifiers):
++            if complete and not allow_partial_qualification:
++                raise OptimizeError(
++                    f"Positional reference ${index} is out of range for source '{table.name}'"
++                )
++            continue
++
++        identifier = identifiers[index - 1]
++        normalized = [resolver.dialect.normalize_identifier(i).name for i in identifiers]
++        if normalized.count(normalized[index - 1]) > 1:
++            continue
++
++        column.replace(exp.column(identifier.copy(), table=table.copy()))
++
++    scope.clear_cache()
++
++
++def _find_pivoted_table(
++    scope: Scope, resolver: Resolver, table: exp.Identifier
++) -> exp.Table | None:
++    """Returns the pivoted `Table` that `table` refers to, either by its name or by its alias."""
++    normalize = resolver.dialect.normalize_identifier
++    name = normalize(table).name
++    for source in scope.sources.values():
++        if (
++            isinstance(source, exp.Table)
++            and source.args.get("pivots")
++            and name in (normalize(source.this).name, source.alias_or_name)
++        ):
++            return source
++    return None
++
++
++def _positional_source_identifiers(
++    scope: Scope, resolver: Resolver, name: str
++) -> tuple[list[exp.Identifier], bool]:
++    """
++    Returns the ordered column identifiers of source `name`, and whether the list is complete.
++    """
++    source = scope.sources[name]
++
++    if isinstance(source, exp.Table):
++        alias = source.args.get("alias")
++        alias_columns = list(alias.columns) if alias and alias.columns else []
++        schema_columns = resolver.schema.column_names(source, only_visible=True)
++        if not schema_columns:
++            # Unknown table: only the alias column list (if any) is known
++            return alias_columns, False
++        identifiers = [exp.to_identifier(c) for c in schema_columns]
++        return alias_columns + identifiers[len(alias_columns) :], True
++
++    if not isinstance(source, Scope):
++        return [], False
++
++    node: exp.Expr = source.expression
++    while isinstance(node, exp.SetOperation):
++        node = node.this
++    select = node.unnest()
++    if not isinstance(select, exp.Select):
++        return [], False
++
++    identifiers: list[exp.Identifier] = []
++    for projection in select.expressions:
++        if isinstance(projection, exp.Star) or (
++            isinstance(projection, exp.Column) and isinstance(projection.this, exp.Star)
++        ):
++            return [], False
++        if isinstance(projection, exp.Alias):
++            identifiers.append(projection.args["alias"])
++        elif isinstance(projection, exp.Column):
++            identifiers.append(projection.this)
++        elif projection.alias_or_name:
++            identifiers.append(exp.to_identifier(projection.alias_or_name))
++        else:
++            return [], False
++
++    parent = source.expression.parent
++    alias = parent.args.get("alias") if isinstance(parent, (exp.CTE, exp.Subquery)) else None
++    alias_columns = list(alias.columns) if alias and alias.columns else []
++    return alias_columns + identifiers[len(alias_columns) :], True
++
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+@@ -651,6 +777,10 @@ def _qualify_columns(
+         column_table = column.table
+         column_name = column.name
+ 
++        if resolver.dialect.SUPPORTS_POSITIONAL_COLUMN_REFS and _is_positional_column(column):
++            # Positional references that couldn't be resolved are left as they are
++            continue
++
+         if column_table and column_table in scope.sources:
+             column_source = scope.sources[column_table]
+             source_columns = resolver.get_source_columns(column_table)
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 325eb71..3892472 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -221,9 +221,15 @@ class Step:
+             sort.name = step.name
+             sort.key = order.expressions
+             sort.add_dependency(step)
++            if isinstance(expression, exp.SetOperation):
++                # The set operation's output columns are the sort's projections
++                sort.projections = [
++                    exp.column(name, step.name) for name in expression.named_selects
++                ]
+             step = sort
+ 
+-        step.projections = projections
++        if not (isinstance(expression, exp.SetOperation) and isinstance(step, Sort)):
++            step.projections = projections
+ 
+         if isinstance(expression, exp.Select) and expression.args.get("distinct"):
+             distinct = Aggregate()
+@@ -438,9 +444,10 @@ class SetOperation(Step):
+         step.add_dependency(left)
+         step.add_dependency(right)
+ 
++        # If there's an ORDER BY, the LIMIT applies after sorting, so it's handled by the Sort step
+         limit: exp.Limit | None = expression.args.get("limit")
+ 
+-        if limit is not None:
++        if limit is not None and not expression.args.get("order"):
+             step.limit = int(limit.text("expression"))
+ 
+         return step
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index 98c2298..97af719 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -23,9 +23,18 @@ EXPRESSION_METADATA = {
+             exp.Pad,
+             exp.Format,
+             exp.Hex,
++            exp.Normalize,
+             exp.SplitPart,
+         }
+     },
++    **{
++        expr_type: {
++            "annotator": lambda self, e: self._set_type(
++                e, exp.DataType.build("NUMERIC", dialect="postgres")
++            )
++        }
++        for expr_type in (exp.ToNumber,)
++    },
+     **{
+         expr_type: {"returns": exp.DType.VARBINARY}
+         for expr_type in {

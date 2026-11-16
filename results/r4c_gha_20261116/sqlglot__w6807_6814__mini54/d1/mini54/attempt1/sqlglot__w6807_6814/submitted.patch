@@ -1,0 +1,132 @@
+diff --git a/sqlglot/dialects/databricks.py b/sqlglot/dialects/databricks.py
+index b1cfb8f..372adda 100644
+--- a/sqlglot/dialects/databricks.py
++++ b/sqlglot/dialects/databricks.py
+@@ -42,6 +42,10 @@ class Databricks(Spark):
+     class JSONPathTokenizer(jsonpath.JSONPathTokenizer):
+         IDENTIFIERS = ["`", '"']
+ 
++
++    def _array_prepend_sql(self, expression: exp.ArrayPrepend) -> str:
++        return self.func("ARRAY_PREPEND", exp.Coalesce(this=expression.this, expressions=[exp.Array()]), expression.expression)
++
+     class Tokenizer(Spark.Tokenizer):
+         KEYWORDS = {
+             **Spark.Tokenizer.KEYWORDS,
+diff --git a/sqlglot/dialects/hive.py b/sqlglot/dialects/hive.py
+index 8f03d70..9a2b6e9 100644
+--- a/sqlglot/dialects/hive.py
++++ b/sqlglot/dialects/hive.py
+@@ -351,7 +351,9 @@ class Hive(Dialect):
+             "LAST_VALUE": _build_with_ignore_nulls(exp.LastValue),
+             "MAP": parser.build_var_map,
+             "MONTH": lambda args: exp.Month(this=exp.TsOrDsToDate.from_arg_list(args)),
+-            "PERCENTILE_APPROX": exp.ApproxQuantile.from_arg_list,
++            "PERCENTILE_APPROX": lambda args: exp.ApproxQuantile(
++                this=args[0], quantile=args[1], accuracy=args[2] if len(args) > 2 else None
++            ),
+             "REGEXP_EXTRACT": build_regexp_extract(exp.RegexpExtract),
+             "REGEXP_EXTRACT_ALL": build_regexp_extract(exp.RegexpExtractAll),
+             "SEQUENCE": exp.GenerateSeries.from_arg_list,
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index adcfee3..79480e0 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -1669,13 +1669,7 @@ class Snowflake(Dialect):
+             exp.Stuff: rename_func("INSERT"),
+             exp.StPoint: rename_func("ST_MAKEPOINT"),
+             exp.TimeAdd: date_delta_sql("TIMEADD"),
+-            exp.TimeSlice: lambda self, e: self.func(
+-                "TIME_SLICE",
+-                e.this,
+-                e.expression,
+-                unit_to_str(e),
+-                e.args.get("kind"),
+-            ),
++            exp.TimeSlice: lambda self, e: self._time_slice_sql(e),
+             exp.Timestamp: no_timestamp_sql,
+             exp.TimestampAdd: date_delta_sql("TIMESTAMPADD"),
+             exp.TimestampDiff: lambda self, e: self.func(
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index 9008c12..92bc734 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -239,6 +239,7 @@ class Spark(Spark2):
+             exp.SafeSubtract: rename_func("TRY_SUBTRACT"),
+             exp.StartsWith: rename_func("STARTSWITH"),
+             exp.TimeAdd: date_delta_to_binary_interval_op(cast=False),
++            exp.ArrayPrepend: lambda self, e: self._array_prepend_sql(e),
+             exp.TimeSub: date_delta_to_binary_interval_op(cast=False),
+             exp.TsOrDsAdd: _dateadd_sql,
+             exp.TimestampAdd: _dateadd_sql,
+diff --git a/sqlglot/dialects/spark2.py b/sqlglot/dialects/spark2.py
+index 5b0903f..5deacb1 100644
+--- a/sqlglot/dialects/spark2.py
++++ b/sqlglot/dialects/spark2.py
+@@ -139,7 +139,9 @@ class Spark2(Hive):
+         FUNCTIONS = {
+             **Hive.Parser.FUNCTIONS,
+             "AGGREGATE": exp.Reduce.from_arg_list,
+-            "APPROX_PERCENTILE": exp.ApproxQuantile.from_arg_list,
++            "APPROX_PERCENTILE": lambda args: exp.ApproxQuantile(
++                this=args[0], quantile=args[1], accuracy=args[2] if len(args) > 2 else None
++            ),
+             "BOOLEAN": _build_as_cast("boolean"),
+             "DATE": _build_as_cast("date"),
+             "DATE_TRUNC": lambda args: exp.TimestampTrunc(
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..d27a200 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -55,12 +55,30 @@ class StarRocks(MySQL):
+         }
+ 
+         PROPERTY_PARSERS = {
++            "ROLLUP": lambda self: self._parse_rollup_property(),
+             **MySQL.Parser.PROPERTY_PARSERS,
+             "PARTITION BY": lambda self: self._parse_partition_by_opt_range(),
+             "PROPERTIES": lambda self: self._parse_wrapped_properties(),
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
+         }
+ 
++
++        def _parse_rollup_property(self) -> exp.Rollup:
++            expressions = []
++            while True:
++                name = self._parse_id_var()
++                cols = self._parse_wrapped_csv(self._parse_id_var)
++                base = None
++                props = None
++                if self._match_text_seq("FROM"):
++                    base = self._parse_id_var()
++                if self._match_text_seq("PROPERTIES"):
++                    props = self._parse_wrapped_properties()
++                expressions.append(self.expression(exp.Rollup, this=name, expressions=cols, base=base, properties=props))
++                if not self._match(TokenType.COMMA):
++                    break
++            return self.expression(exp.Properties, expressions=expressions)
++
+         def _parse_create(self) -> exp.Create | exp.Command:
+             create = super()._parse_create()
+ 
+@@ -163,6 +181,7 @@ class StarRocks(MySQL):
+             exp.JSONExtractScalar: arrow_json_extract_sql,
+             exp.JSONExtract: arrow_json_extract_sql,
+             exp.Property: property_sql,
++            exp.Rollup: lambda self, e: self._rollup_sql(e),
+             exp.RegexpLike: rename_func("REGEXP"),
+             exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),
+             exp.StDistance: st_distance_sphere,
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 0745fdc..aff0e09 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -1320,6 +1320,8 @@ class Parser(metaclass=_Parser):
+         "OPENJSON": lambda self: self._parse_open_json(),
+         "OVERLAY": lambda self: self._parse_overlay(),
+         "POSITION": lambda self: self._parse_position(),
++        "PERCENTILE_APPROX": lambda self: self._parse_approx_quantile(),
++        "APPROX_PERCENTILE": lambda self: self._parse_approx_quantile(),
+         "SAFE_CAST": lambda self: self._parse_cast(False, safe=True),
+         "STRING_AGG": lambda self: self._parse_string_agg(),
+         "SUBSTRING": lambda self: self._parse_substring(),

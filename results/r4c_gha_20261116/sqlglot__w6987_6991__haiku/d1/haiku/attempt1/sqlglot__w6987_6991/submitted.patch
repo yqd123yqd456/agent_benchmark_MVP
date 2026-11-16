@@ -1,0 +1,77 @@
+diff --git a/sqlglot/dialects/mysql.py b/sqlglot/dialects/mysql.py
+index dcda0d7..73ed544 100644
+--- a/sqlglot/dialects/mysql.py
++++ b/sqlglot/dialects/mysql.py
+@@ -290,6 +290,8 @@ class MySQL(Dialect):
+         COMMANDS = {*tokens.Tokenizer.COMMANDS, TokenType.REPLACE} - {TokenType.SHOW}
+ 
+     class Parser(parser.Parser):
++        SUPPORTS_NAMED_PRIMARY_KEY = True
++
+         FUNC_TOKENS = {
+             *parser.Parser.FUNC_TOKENS,
+             TokenType.DATABASE,
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 04d3bba..8fdac43 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -428,6 +428,7 @@ class Postgres(Dialect):
+ 
+         FUNCTIONS = {
+             **parser.Parser.FUNCTIONS,
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             "ARRAY_PREPEND": lambda args: exp.ArrayPrepend(
+                 this=seq_get(args, 1), expression=seq_get(args, 0)
+             ),
+diff --git a/sqlglot/dialects/trino.py b/sqlglot/dialects/trino.py
+index e12ca99..84315ee 100644
+--- a/sqlglot/dialects/trino.py
++++ b/sqlglot/dialects/trino.py
+@@ -24,6 +24,11 @@ class Trino(Presto):
+         }
+ 
+     class Parser(Presto.Parser):
++        FUNCTIONS = {
++            **Presto.Parser.FUNCTIONS,
++            "VERSION": exp.CurrentVersion.from_arg_list,
++        }
++
+         FUNCTION_PARSERS = {
+             **Presto.Parser.FUNCTION_PARSERS,
+             "TRIM": lambda self: self._parse_trim(),
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 9ba8fd5..a0fe077 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -1622,6 +1622,9 @@ class Parser(metaclass=_Parser):
+     # Whether the SET command needs a delimiter (e.g. "=") for assignments
+     SET_REQUIRES_ASSIGNMENT_DELIMITER = True
+ 
++    # Whether a named primary key (PRIMARY KEY name (...)) is supported
++    SUPPORTS_NAMED_PRIMARY_KEY = False
++
+     # Whether the TRIM function expects the characters to trim as its first argument
+     TRIM_PATTERN_FIRST = False
+ 
+@@ -6687,7 +6690,8 @@ class Parser(metaclass=_Parser):
+ 
+         this = None
+         if (
+-            self._curr.text.upper() not in self.CONSTRAINT_PARSERS
++            self.SUPPORTS_NAMED_PRIMARY_KEY
++            and self._curr.text.upper() not in self.CONSTRAINT_PARSERS
+             and self._next
+             and self._next.token_type == TokenType.L_PAREN
+         ):
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 72880a9..d6f36df 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -50,4 +50,7 @@ EXPRESSION_METADATA = {
+     },
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+     exp.Reverse: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
++    exp.RegexpSplit: {
++        "annotator": lambda self, e: self._set_type(e, exp.DataType.build("ARRAY<STRING>"))
++    },
+ }

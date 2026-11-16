@@ -1,0 +1,73 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 4c1c41a..68b2fb2 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -1052,13 +1052,21 @@ class TypeAnnotator:
+         return expression
+ 
+     def _annotate_subquery(self, expression: exp.Subquery) -> exp.Subquery:
+-        # For scalar subqueries (subqueries with a single projection), infer the type
+-        # from that single projection. This allows type propagation in cases like:
+-        # SELECT (SELECT 1 AS c) AS c
+         query = expression.unnest()
+ 
+         if isinstance(query, exp.Query):
+             selects = query.selects
++            if query.args.get('kind') == 'STRUCT' and selects:
++                fields = []
++                for select in selects:
++                    if not select.type or select.type.is_type(exp.DType.UNKNOWN):
++                        self._set_type(expression, exp.DType.UNKNOWN)
++                        return expression
++                    fields.append(exp.ColumnDef(this=select.alias_or_name, kind=select.type))
++                return self._set_type(
++                    expression,
++                    exp.DataType(this=exp.DType.STRUCT, expressions=fields, nested=True),
++                )
+             if len(selects) == 1:
+                 self._set_type(expression, selects[0].type)
+                 return expression
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b432581..b5594b8 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -90,12 +90,20 @@ def unnest(select, parent_select, next_alias_name):
+ 
+         clause_parent_select = clause.parent_select if clause else None
+ 
++        def _inside_same_query_aggregate(node):
++            while node and node is not parent_select:
++                if isinstance(node, exp.AggFunc):
++                    return True
++                node = node.parent
++            return False
++
+         if (isinstance(clause, exp.Having) and clause_parent_select is parent_select) or (
+             (not clause or clause_parent_select is not parent_select)
+             and (
+                 parent_select.args.get("group")
+                 or any(find_in_scope(select, exp.AggFunc) for select in parent_select.selects)
+             )
++            and not _inside_same_query_aggregate(select)
+         ):
+             column = exp.Max(this=column)
+         elif not isinstance(select.parent, exp.Subquery):
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 933b4e3..0d045d9 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -259,8 +259,12 @@ class DuckDBParser(parser.Parser):
+     PLACEHOLDER_PARSERS = {
+         **parser.Parser.PLACEHOLDER_PARSERS,
+         TokenType.PARAMETER: lambda self: (
+-            self.expression(exp.Placeholder(this=self._prev.text))
+-            if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS)
++            self.expression(
++                exp.Placeholder(
++                    this=exp.to_identifier(self._prev.text, quoted=self._match(TokenType.STRING))
++                )
++            )
++            if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS) or self._match(TokenType.STRING)
+             else None
+         ),
+     }

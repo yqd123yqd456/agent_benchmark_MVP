@@ -1,0 +1,118 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..a165b23 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -91,6 +91,57 @@ WEEK_START_DAY_TO_DOW = {
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
++def _next_previous_day_sql(self: DuckDB.Generator, expression: exp.Expression) -> str:
++    date_sql = self.sql(expression.this)
++    day_name = expression.expression
++
++    if isinstance(day_name, exp.Literal) and day_name.is_string:
++        day_number = next(
++            (
++                number
++                for day, number in WEEK_START_DAY_TO_DOW.items()
++                if day.startswith(day_name.this[:2].upper())
++            ),
++            None,
++        )
++        if day_number is not None:
++            day_number_sql = str(day_number)
++        else:
++            day_number_sql = self.sql(_day_name_to_number(day_name))
++    else:
++        day_number_sql = self.sql(_day_name_to_number(day_name))
++
++    if isinstance(expression, exp.NextDay):
++        interval = f"(((({day_number_sql} - ISODOW({date_sql})) + 6) % 7) + 1)"
++        return f"CAST({date_sql} + INTERVAL {interval} DAY AS DATE)"
++
++    interval = f"((((ISODOW({date_sql}) - {day_number_sql}) + 6) % 7) + 1)"
++    return f"CAST({date_sql} - INTERVAL {interval} DAY AS DATE)"
++
++
++def _day_name_to_number(day_name: exp.Expression) -> exp.Case:
++    return exp.Case(
++        ifs=[
++            exp.If(
++                this=exp.StartsWith(
++                    this=exp.Upper(this=day_name.copy()),
++                    expression=exp.Literal.string(prefix),
++                ),
++                true=exp.Literal.number(number),
++            )
++            for prefix, number in (
++                ("MO", 1),
++                ("TU", 2),
++                ("WE", 3),
++                ("TH", 4),
++                ("FR", 5),
++                ("SA", 6),
++                ("SU", 7),
++            )
++        ]
++    )
++
++
+ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     """
+     DuckDB's LAST_DAY only supports finding the last day of a month.
+@@ -1432,6 +1483,8 @@ class DuckDB(Dialect):
+                 if e.args.get("abbreviated")
+                 else self.func("DAYNAME", e.this)
+             ),
++            exp.NextDay: _next_previous_day_sql,
++            exp.PreviousDay: _next_previous_day_sql,
+             exp.Monthname: lambda self, e: (
+                 self.func("STRFTIME", e.this, exp.Literal.string("%b"))
+                 if e.args.get("abbreviated")
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..13db4fa 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -26,7 +26,7 @@ def unnest_subqueries(expression):
+     for scope in traverse_scope(expression):
+         select = scope.expression
+         parent = select.parent_select
+-        if not parent:
++        if not parent or select.find_ancestor(exp.GenerateSeries):
+             continue
+         if scope.external_columns:
+             decorrelate(select, parent, scope.external_columns, next_alias_name)
+@@ -37,6 +37,9 @@ def unnest_subqueries(expression):
+ 
+ 
+ def unnest(select, parent_select, next_alias_name):
++    if select.find_ancestor(exp.GenerateSeries):
++        return
++
+     if len(select.selects) > 1:
+         return
+ 
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 9bb9d17..1be33d0 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -5,6 +5,7 @@ from sqlglot.typing.spark2 import EXPRESSION_METADATA
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
+     exp.CurrentTimezone: {"returns": exp.DataType.Type.VARCHAR},
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},

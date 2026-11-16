@@ -1,0 +1,241 @@
+diff --git a/sqlglot/expressions/core.py b/sqlglot/expressions/core.py
+index c2cbee6..7165afc 100644
+--- a/sqlglot/expressions/core.py
++++ b/sqlglot/expressions/core.py
+@@ -1812,6 +1812,11 @@ class DynamicIdentifier(Expression, Func):
+     pass
+ 
+ 
++class DynamicIdentifierCall(Expression):
++    # A call of a function that is resolved dynamically, e.g. IDENTIFIER('my_func')(1, 2)
++    arg_types = {"this": True, "expressions": False}
++
++
+ class Opclass(Expression):
+     arg_types = {"this": True, "expression": True}
+ 
+diff --git a/sqlglot/expressions/properties.py b/sqlglot/expressions/properties.py
+index 261c868..3654fa6 100644
+--- a/sqlglot/expressions/properties.py
++++ b/sqlglot/expressions/properties.py
+@@ -390,6 +390,10 @@ class ReturnsProperty(Property):
+     arg_types = {"this": False, "is_table": False, "table": False, "null": False}
+ 
+ 
++class CalledOnNullInputProperty(Property):
++    arg_types = {}
++
++
+ class StrictProperty(Property):
+     arg_types = {}
+ 
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 7bd2be7..386d5ba 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -803,6 +803,15 @@ class Lateral(Expression, UDTF):
+         "ordinality": False,
+     }
+ 
++    @property
++    def named_selects(self) -> list[str]:
++        # The columns exposed by a lateral subquery are its output columns, where an alias column
++        # list (if any) renames the leading ones
++        alias = self.args.get("alias")
++        aliases = [column.name for column in alias.columns] if alias and alias.columns else []
++        inner = self.this.named_selects if isinstance(self.this, DerivedTable) else []
++        return aliases + inner[len(aliases) :]
++
+ 
+ class TableFromRows(Expression, UDTF):
+     arg_types = {
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 6dd4294..fa8cedd 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -260,6 +260,7 @@ class Generator:
+         exp.StabilityProperty: lambda _, e: e.name,
+         exp.Stream: lambda self, e: f"STREAM {self.sql(e, 'this')}",
+         exp.StreamingTableProperty: lambda *_: "STREAMING",
++        exp.CalledOnNullInputProperty: lambda *_: "CALLED ON NULL INPUT",
+         exp.StrictProperty: lambda *_: "STRICT",
+         exp.SwapTable: lambda self, e: f"SWAP WITH {self.sql(e, 'this')}",
+         exp.TableColumn: lambda self, e: self.sql(e.this),
+@@ -763,6 +764,7 @@ class Generator:
+         exp.StabilityProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.StorageHandlerProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.StreamingTableProperty: exp.Properties.Location.POST_CREATE,
++        exp.CalledOnNullInputProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.StrictProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.Tags: exp.Properties.Location.POST_WITH,
+         exp.TemporaryProperty: exp.Properties.Location.POST_CREATE,
+@@ -1962,6 +1964,10 @@ class Generator:
+         self.unsupported("IDENTIFIER() with non-literal arguments is not supported")
+         return self.func("IDENTIFIER", this)
+ 
++    def dynamicidentifiercall_sql(self, expression: exp.DynamicIdentifierCall) -> str:
++        self.unsupported("Calling a function through IDENTIFIER() is not supported")
++        return f"{self.sql(expression, 'this')}({self.expressions(expression, flat=True)})"
++
+     def identifier_sql(self, expression: exp.Identifier) -> str:
+         text = expression.name
+         lower = text.lower()
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index d2b5381..e95b375 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -280,6 +280,7 @@ class ClickHouseGenerator(generator.Generator):
+         exp.ArrayConcat: rename_func("arrayConcat"),
+         exp.ArrayContains: rename_func("has"),
+         exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
++        exp.Transform: lambda self, e: self.func("arrayMap", e.expression, e.this),
+         exp.ArrayRemove: remove_from_array_using_filter,
+         exp.ArrayReverse: rename_func("arrayReverse"),
+         exp.ArraySlice: rename_func("arraySlice"),
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index 401188f..808994f 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -617,6 +617,10 @@ class SnowflakeGenerator(generator.Generator):
+         ),
+     }
+ 
++
++    def dynamicidentifiercall_sql(self, expression: exp.DynamicIdentifierCall) -> str:
++        return f"{self.sql(expression, 'this')}({self.expressions(expression, flat=True)})"
++
+     def sortarray_sql(self, expression: exp.SortArray) -> str:
+         asc = expression.args.get("asc")
+         nulls_first = expression.args.get("nulls_first")
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 57a645f..b07f4bb 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -1237,6 +1237,9 @@ class Parser:
+         ),
+         "BLOCKCOMPRESSION": lambda self: self._parse_blockcompression(),
+         "CHARSET": lambda self, **kwargs: self._parse_character_set(**kwargs),
++        "CALLED": lambda self: self.expression(exp.CalledOnNullInputProperty())
++        if self._match_text_seq("ON", "NULL", "INPUT")
++        else None,
+         "CHARACTER SET": lambda self, **kwargs: self._parse_character_set(**kwargs),
+         "CHECKSUM": lambda self: self._parse_checksum(),
+         "CLUSTER BY": lambda self: self._parse_cluster_property(),
+@@ -1809,6 +1812,9 @@ class Parser:
+     # Whether a PARTITION clause can follow a table reference
+     SUPPORTS_PARTITION_SELECTION: t.ClassVar = False
+ 
++    # Whether KEY = VALUE properties can appear between the table name and its column definitions
++    SUPPORTS_PROPERTIES_BEFORE_SCHEMA: t.ClassVar = False
++
+     # Whether the `name AS expr` schema/column constraint requires parentheses around `expr`
+     WRAPPED_TRANSFORM_COLUMN_CONSTRAINT: t.ClassVar = True
+ 
+@@ -2553,6 +2559,12 @@ class Parser:
+             self._match(TokenType.COMMA)
+             extend_props(self._parse_properties(before=True))
+ 
++            if self.SUPPORTS_PROPERTIES_BEFORE_SCHEMA and create_token_type in (
++                TokenType.TABLE,
++                TokenType.VIEW,
++            ):
++                extend_props(self._parse_key_value_properties_before_schema())
++
+             this = self._parse_schema(this=table_parts)
+ 
+             # exp.Properties.Location.POST_SCHEMA and POST_WITH
+@@ -2643,6 +2655,23 @@ class Parser:
+             )
+         )
+ 
++    def _parse_key_value_properties_before_schema(self) -> exp.Properties | None:
++        properties = []
++        while True:
++            index = self._index
++            key = self._parse_var(any_token=True)
++            if not key or not self._match(TokenType.EQ):
++                self._retreat(index)
++                break
++
++            value = self._parse_string() or self._parse_number() or self._parse_var(any_token=True)
++            properties.append(self.expression(exp.Property(this=key, value=value)))
++
++        if properties:
++            return self.expression(exp.Properties(expressions=properties))
++
++        return None
++
+     def _parse_sequence_properties(self) -> exp.SequenceProperties | None:
+         seq = exp.SequenceProperties()
+ 
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 45bdf03..cef63d0 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -254,6 +254,10 @@ class ClickHouseParser(parser.Parser):
+         **{f"TOSTARTOF{unit}": _build_timestamp_trunc(unit=unit) for unit in TIMESTAMP_TRUNC_UNITS},
+         "ANY": exp.AnyValue.from_arg_list,
+         "ARRAYCOMPACT": exp.ArrayCompact.from_arg_list,
++        "ARRAYFILTER": lambda args: exp.ArrayFilter(
++            this=seq_get(args, 1), expression=seq_get(args, 0)
++        ),
++        "ARRAYMAP": lambda args: exp.Transform(this=seq_get(args, 1), expression=seq_get(args, 0)),
+         "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
+         "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+         "ARRAYEXCEPT": exp.ArrayExcept.from_arg_list,
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index c19a6c8..7e80981 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -327,6 +327,8 @@ def _show_parser(*args: t.Any, **kwargs: t.Any) -> t.Callable[[SnowflakeParser],
+ 
+ 
+ class SnowflakeParser(parser.Parser):
++    SUPPORTS_PROPERTIES_BEFORE_SCHEMA = True
++
+     IDENTIFY_PIVOT_STRINGS = True
+     TYPED_LAMBDA_ARGS = True
+     DEFAULT_SAMPLING_METHOD = "BERNOULLI"
+@@ -1143,6 +1145,30 @@ class SnowflakeParser(parser.Parser):
+ 
+         return table
+ 
++    def _parse_function_call(
++        self,
++        functions: dict[str, t.Callable] | None = None,
++        anonymous: bool = False,
++        optional_parens: bool = True,
++        any_token: bool = False,
++    ) -> exp.Expr | None:
++        this = super()._parse_function_call(
++            functions=functions,
++            anonymous=anonymous,
++            optional_parens=optional_parens,
++            any_token=any_token,
++        )
++
++        # A function invoked under a dynamically resolved name, e.g. IDENTIFIER('my_func')(1, 2)
++        if isinstance(this, exp.DynamicIdentifier) and self._match(TokenType.L_PAREN):
++            expressions = self._parse_function_args()
++            self._match_r_paren()
++            return self._parse_window(
++                self.expression(exp.DynamicIdentifierCall(this=this, expressions=expressions))
++            )
++
++        return this
++
+     def _parse_id_var(
+         self,
+         any_token: bool = True,
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 6a86fe7..0998828 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -54,6 +54,7 @@ EXPRESSION_METADATA = {
+         }
+     },
+     exp.PercentileDisc: {"returns": exp.DType.DOUBLE},
++    exp.IntDiv: {"returns": exp.DType.BIGINT},
+     **{
+         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
+         for expr_type in {
