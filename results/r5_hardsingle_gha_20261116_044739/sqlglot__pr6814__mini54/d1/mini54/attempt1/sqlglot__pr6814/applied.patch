@@ -1,0 +1,87 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..8a1ce60 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -58,9 +58,37 @@ class StarRocks(MySQL):
+             **MySQL.Parser.PROPERTY_PARSERS,
+             "PARTITION BY": lambda self: self._parse_partition_by_opt_range(),
+             "PROPERTIES": lambda self: self._parse_wrapped_properties(),
++            "ROLLUP": lambda self: self._parse_rollup_property(),
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
+         }
+ 
++        def _parse_rollup_property(self) -> exp.RollupProperty:
++            rollups = []
++            self._match(TokenType.L_PAREN)
++            while True:
++                name = self._parse_id_var()
++                self._match(TokenType.L_PAREN)
++                cols = self._parse_csv(self._parse_function_parameter)
++                self._match_r_paren()
++                from_ = None
++                props = None
++                if self._match_text_seq("FROM"):
++                    from_ = self._parse_id_var()
++                if self._match_text_seq("PROPERTIES"):
++                    props = self._parse_wrapped_properties()
++                rollups.append(
++                    exp.RollupIndex(
++                        this=name,
++                        expressions=cols,
++                        **({"from": from_} if from_ else {}),
++                        **({"properties": exp.Properties(expressions=props)} if props else {}),
++                    )
++                )
++                if not self._match(TokenType.COMMA):
++                    break
++            self._match_r_paren()
++            return self.expression(exp.RollupProperty, expressions=rollups)
++
+         def _parse_create(self) -> exp.Create | exp.Command:
+             create = super()._parse_create()
+ 
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 4b0f037..908d6f9 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -3145,6 +3145,14 @@ class RefreshTriggerProperty(Property):
+ 
+ 
+ # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/
++class RollupProperty(Property):
++    arg_types = {"expressions": True}
++
++
++class RollupIndex(Expression):
++    arg_types = {"this": True, "expressions": True, "from": False, "properties": False}
++
++
+ class UniqueKeyProperty(Property):
+     arg_types = {"expressions": True}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 78dd6c0..d7ef6af 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3591,6 +3591,21 @@ class Generator(metaclass=_Generator):
+     def command_sql(self, expression: exp.Command) -> str:
+         return f"{self.sql(expression, 'this')} {expression.text('expression').strip()}"
+ 
++    def rollupproperty_sql(self, expression: exp.RollupProperty) -> str:
++        rollups = []
++        for rollup in expression.expressions:
++            name = self.sql(rollup, "this")
++            cols = self.expressions(rollup)
++            from_ = self.sql(rollup, "from")
++            props = self.sql(rollup, "properties")
++            part = f"{name}({cols})"
++            if from_:
++                part += f" FROM {from_}"
++            if props:
++                part += f" PROPERTIES ({props})"
++            rollups.append(part)
++        return f"ROLLUP ({', '.join(rollups)})"
++
+     def comment_sql(self, expression: exp.Comment) -> str:
+         this = self.sql(expression, "this")
+         kind = expression.args["kind"]

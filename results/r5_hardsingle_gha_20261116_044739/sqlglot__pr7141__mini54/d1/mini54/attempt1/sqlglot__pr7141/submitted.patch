@@ -1,0 +1,56 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index 2b8b494..bc02fb7 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -1373,6 +1373,20 @@ class ClickHouse(Dialect):
+             return self.func("match", expression.this, regex)
+ 
+         def datatype_sql(self, expression: exp.DataType) -> str:
++            if expression.this == exp.DataType.Type.JSON and expression.expressions:
++                args = []
++                for arg in expression.expressions:
++                    if isinstance(arg, exp.Alias):
++                        args.append(f"{self.sql(arg.this)} {self.sql(arg.alias)}")
++                    elif isinstance(arg, exp.EQ):
++                        args.append(f"{self.sql(arg.this)} = {self.sql(arg.expression)}")
++                    elif isinstance(arg, exp.Anonymous) and arg.this == "SKIP REGEXP":
++                        pattern = self.sql(arg.expressions[0]) if arg.expressions else ""
++                        args.append(f"SKIP REGEXP {pattern}")
++                    else:
++                        args.append(self.sql(arg))
++                return f"JSON({', '.join(args)})" if args else "JSON"
++
+             # String is the standard ClickHouse type, every other variant is just an alias.
+             # Additionally, any supplied length parameter will be ignored.
+             #
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 5563267..bd59dad 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5832,11 +5832,22 @@ class Parser(metaclass=_Parser):
+                         )
+                     )
+             else:
+-                expressions = self._parse_csv(self._parse_type_size)
++                if type_token == TokenType.JSON:
++                    expressions = []
++                    while True:
++                        if self._match_text_seq("SKIP", "REGEXP"):
++                            expressions.append(self.expression(exp.Anonymous, this="SKIP REGEXP", expressions=[self._parse_expression()]))
++                        else:
++                            expr = self._parse_types(check_func=True, allow_identifiers=True) or self._parse_expression()
++                            expressions.append(expr)
++                        if not self._match(TokenType.COMMA):
++                            break
++                else:
++                    expressions = self._parse_csv(self._parse_type_size)
+ 
+-                # https://docs.snowflake.com/en/sql-reference/data-types-vector
+-                if type_token == TokenType.VECTOR and len(expressions) == 2:
+-                    expressions = self._parse_vector_expressions(expressions)
++                    # https://docs.snowflake.com/en/sql-reference/data-types-vector
++                    if type_token == TokenType.VECTOR and len(expressions) == 2:
++                        expressions = self._parse_vector_expressions(expressions)
+ 
+             if not self._match(TokenType.R_PAREN):
+                 self._retreat(index)

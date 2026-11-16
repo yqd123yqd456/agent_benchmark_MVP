@@ -1,0 +1,50 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 4c1c41a..6d5b648 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -352,6 +352,10 @@ class TypeAnnotator:
+ 
+             elif isinstance(source, Scope):
+                 selects = self._get_source_scope_selects(source)
++                if len(selects) == 1:
++                    only_type = next(iter(selects.values()), None)
++                    if isinstance(only_type, exp.DataType) and only_type.is_type(exp.DType.STRUCT):
++                        return selects
+ 
+             self._scope_source_selects[key] = selects
+ 
+@@ -1060,9 +1064,16 @@ class TypeAnnotator:
+         if isinstance(query, exp.Query):
+             selects = query.selects
+             if len(selects) == 1:
+-                self._set_type(expression, selects[0].type)
++                projection_type = selects[0].type
++                self._set_type(expression, projection_type)
+                 return expression
+ 
++            if isinstance(query, exp.Select) and query.args.get("kind") == "struct":
++                row_type = self._build_row_type(query)
++                if row_type:
++                    self._set_type(expression, row_type)
++                    return expression
++
+         self._set_type(expression, exp.DType.UNKNOWN)
+         return expression
+ 
+@@ -1105,6 +1116,16 @@ class TypeAnnotator:
+         )
+         return expression
+ 
++    def _build_row_type(self, query: exp.Query) -> exp.DataType | exp.DType | None:
++        fields: list[exp.ColumnDef] = []
++        for select in query.selects:
++            field_type = select.type
++            if not field_type or field_type.is_type(exp.DType.UNKNOWN):
++                return exp.DType.UNKNOWN
++            fields.append(exp.ColumnDef(this=exp.to_identifier(select.alias_or_name), kind=field_type))
++
++        return exp.DataType.build("STRUCT", expressions=fields, nested=True)
++
+     @t.overload
+     def _annotate_map(self, expression: exp.Map) -> exp.Map: ...
+ 

@@ -1,0 +1,80 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..cda047d 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -617,7 +617,6 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+             root, *parts = column.parts
+ 
+             if isinstance(root, exp.Identifier) and root.name in scope.selected_sources:
+-                # The struct is already qualified, but we still need to change the AST
+                 column_table = root
+                 root, *parts = parts
+                 was_qualified = True
+@@ -630,27 +629,64 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+                 new_column = exp.column(root, table=column_table)
+ 
+                 if dot_parts:
+-                    # Remove the actual column parts from the rest of dot parts
+                     new_column.meta["dot_parts"] = dot_parts[2 if was_qualified else 1 :]
+ 
+                 column.replace(exp.Dot.build([new_column, *parts]))
+ 
+     if converted:
+-        # We want to re-aggregate the converted columns, otherwise they'd be skipped in
+-        # a `for column in scope.columns` iteration, even though they shouldn't be
+         scope.clear_cache()
+ 
+ 
++def _qualify_snowflake_positional_reference(
++    column: exp.Column,
++    scope: Scope,
++    resolver: Resolver,
++    allow_partial_qualification: bool,
++) -> bool:
++    if not isinstance(column.this, exp.Parameter) or not column.this.this.is_int:
++        return False
++
++    table = column.table
++    if not table or table not in scope.sources:
++        return False
++
++    source = scope.sources[table]
++    source_columns = resolver.get_source_columns(table, only_visible=True)
++    if not source_columns:
++        source_columns = resolver.get_source_columns(table)
++
++    index = int(column.this.this.name) - 1
++    if isinstance(source, exp.Table) and (pivots := source.args.get("pivots")):
++        for pivot in pivots:
++            source_columns = pivot.output_columns(source_columns)
++
++    if index < 0 or index >= len(source_columns):
++        if allow_partial_qualification or not source_columns or "*" in source_columns:
++            return True
++        raise OptimizeError(f"Positional reference ${column.this.this.name} is out of range for source '{table}'")
++
++    resolved = source_columns[index]
++    column.set("this", exp.to_identifier(resolved, quoted=column.this.quoted if isinstance(column.this, exp.Identifier) else False))
++    return True
++
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+     allow_partial_qualification: bool,
+ ) -> None:
+     """Disambiguate columns, ensuring each column specifies a source"""
++    dialect = resolver.dialect
++
+     for column in scope.columns:
+         column_table = column.table
+         column_name = column.name
+ 
++        if dialect.__class__.__name__ == "Snowflake" and _qualify_snowflake_positional_reference(
++            column, scope, resolver, allow_partial_qualification
++        ):
++            continue
++
+         if column_table and column_table in scope.sources:
+             column_source = scope.sources[column_table]
+             source_columns = resolver.get_source_columns(column_table)

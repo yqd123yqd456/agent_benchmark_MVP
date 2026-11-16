@@ -1,0 +1,59 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 4edff0b..441df7d 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1881,6 +1881,7 @@ class DuckDB(Dialect):
+         LAST_DAY_SUPPORTS_DATE_PART = False
+         JSON_KEY_VALUE_PAIR_SEP = ","
+         IGNORE_NULLS_IN_FUNC = True
++        IGNORE_NULLS_AFTER_ORDER_BY = True
+         JSON_PATH_BRACKETED_KEY_SUPPORTED = False
+         SUPPORTS_CREATE_TABLE_LIKE = False
+         MULTI_ARG_DISTINCT = False
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index cba2265..4c99279 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -256,6 +256,8 @@ class Generator(metaclass=_Generator):
+     # Whether ignore nulls is inside the agg or outside.
+     # FIRST(x IGNORE NULLS) OVER vs FIRST (x) IGNORE NULLS OVER
+     IGNORE_NULLS_IN_FUNC = False
++    # Whether IGNORE/RESPECT NULLS is written after the ORDER BY inside the function call
++    IGNORE_NULLS_AFTER_ORDER_BY = False
+ 
+     # Whether locking reads (i.e. SELECT ... FOR UPDATE/SHARE) are supported
+     LOCKING_READS_SUPPORTED = False
+@@ -4818,7 +4820,9 @@ class Generator(metaclass=_Generator):
+                 else (1 if isinstance(x, exp.Order) else 2),
+             )
+ 
+-            if mods:
++            if mods and not (
++                self.IGNORE_NULLS_AFTER_ORDER_BY and isinstance(mods[0], exp.Order)
++            ):
+                 mod = mods[0]
+                 this = expression.__class__(this=mod.this.copy())
+                 this.meta["inline"] = True
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index de6475b..6afae8e 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6500,9 +6500,15 @@ class Parser(metaclass=_Parser):
+         else:
+             this = self._parse_select_or_expression(alias=alias)
+ 
+-        return self._parse_limit(
+-            self._parse_order(self._parse_having_max(self._parse_respect_or_ignore_nulls(this)))
+-        )
++        this = self._parse_respect_or_ignore_nulls(this)
++        this = self._parse_having_max(this)
++        this = self._parse_order(this)
++        # e.g. LAST_VALUE(x ORDER BY x IGNORE NULLS): the modifier may also follow ORDER BY
++        if isinstance(this, exp.Order):
++            ordered = self._parse_respect_or_ignore_nulls(this.this)
++            if ordered is not this.this:
++                this.set("this", ordered)
++        return self._parse_limit(this)
+ 
+     def _parse_schema(self, this: t.Optional[exp.Expr] = None) -> t.Optional[exp.Expr]:
+         index = self._index

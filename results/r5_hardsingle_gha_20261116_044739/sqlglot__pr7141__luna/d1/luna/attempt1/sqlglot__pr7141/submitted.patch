@@ -1,0 +1,101 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index 2b8b494..7d8fffa 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -676,9 +676,18 @@ class ClickHouse(Dialect):
+         def _parse_types(
+             self, check_func: bool = False, schema: bool = False, allow_identifiers: bool = True
+         ) -> t.Optional[exp.Expression]:
+-            dtype = super()._parse_types(
+-                check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+-            )
++            if self._match(TokenType.JSON):
++                expressions = None
++                if self._match(TokenType.L_PAREN):
++                    expressions = self._parse_csv(self._parse_json_type_argument)
++                    if not self._match(TokenType.R_PAREN):
++                        self.raise_error("Expected ) after JSON type arguments")
++                dtype = exp.DataType(this=exp.DataType.Type.JSON, expressions=expressions)
++            else:
++                dtype = super()._parse_types(
++                    check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
++                )
++
+             if isinstance(dtype, exp.DataType) and dtype.args.get("nullable") is not True:
+                 # Mark every type as non-nullable which is ClickHouse's default, unless it's
+                 # already marked as nullable. This marker helps us transpile types from other
+@@ -689,6 +698,34 @@ class ClickHouse(Dialect):
+ 
+             return dtype
+ 
++        def _parse_json_type_argument(self) -> t.Optional[exp.Expression]:
++            if self._match_text_seq("SKIP"):
++                if self._match_text_seq("REGEXP"):
++                    pattern = self._parse_string()
++                    return (
++                        exp.Anonymous(this="SKIP REGEXP", expressions=[pattern])
++                        if pattern
++                        else None
++                    )
++
++                path = self._parse_column()
++                return exp.Anonymous(this="SKIP", expressions=[path]) if path else None
++
++            index = self._index
++            path = self._parse_column()
++            if not path:
++                return None
++
++            if self._match(TokenType.EQ):
++                return self.expression(exp.EQ, this=path, expression=self._parse_disjunction())
++
++            data_type = self._parse_types(check_func=True, allow_identifiers=False)
++            if data_type:
++                return self.expression(exp.DataTypeParam, this=path, expression=data_type)
++
++            self._retreat(index)
++            return None
++
+         def _parse_extract(self) -> exp.Extract | exp.Anonymous:
+             index = self._index
+             this = self._parse_bitwise()
+@@ -1373,14 +1410,35 @@ class ClickHouse(Dialect):
+             return self.func("match", expression.this, regex)
+ 
+         def datatype_sql(self, expression: exp.DataType) -> str:
++            if expression.is_type(exp.DataType.Type.JSON):
++                arguments = []
++                for argument in expression.expressions:
++                    if isinstance(argument, exp.DataTypeParam):
++                        arguments.append(
++                            f"{self.sql(argument, 'this')} {self.sql(argument, 'expression')}"
++                        )
++                    elif isinstance(argument, exp.Anonymous) and argument.this in (
++                        "SKIP",
++                        "SKIP REGEXP",
++                    ):
++                        arguments.append(f"{argument.this} {self.sql(argument.expressions[0])}")
++                    elif isinstance(argument, exp.EQ):
++                        arguments.append(
++                            f"{self.sql(argument, 'this')} = {self.sql(argument, 'expression')}"
++                        )
++                    else:
++                        arguments.append(self.sql(argument))
++                dtype = "JSON" + (f"({', '.join(arguments)})" if arguments else "")
+             # String is the standard ClickHouse type, every other variant is just an alias.
+             # Additionally, any supplied length parameter will be ignored.
+             #
+             # https://clickhouse.com/docs/en/sql-reference/data-types/string
+-            if expression.this in self.STRING_TYPE_MAPPING:
+-                dtype = "String"
+-            else:
+-                dtype = super().datatype_sql(expression)
++            is_json = expression.is_type(exp.DataType.Type.JSON)
++            if not is_json:
++                if expression.this in self.STRING_TYPE_MAPPING:
++                    dtype = "String"
++                else:
++                    dtype = super().datatype_sql(expression)
+ 
+             # This section changes the type to `Nullable(...)` if the following conditions hold:
+             # - It's marked as nullable - this ensures we won't wrap ClickHouse types with `Nullable`

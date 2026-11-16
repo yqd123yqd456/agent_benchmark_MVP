@@ -1,0 +1,90 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index b9e0d31..157f101 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -150,6 +150,39 @@ def _base64_decode_sql(self: DuckDB.Generator, expression: exp.Expr, to_string:
+     return self.sql(input_expr)
+ 
+ 
++def _array_slice_sql(self: DuckDB.Generator, expression: exp.ArraySlice) -> str:
++    if not expression.args.get("zero_based"):
++        return self.function_fallback_sql(expression)
++
++    start = expression.args["start"]
++    end = expression.args.get("end")
++
++    start = exp.Case(
++        ifs=[
++            exp.If(
++                this=exp.GTE(this=start.copy(), expression=exp.Literal.number(0)),
++                true=exp.Add(this=start.copy(), expression=exp.Literal.number(1)),
++            )
++        ],
++        default=start.copy(),
++    )
++    end = (
++        exp.Case(
++            ifs=[
++                exp.If(
++                    this=exp.LT(this=end.copy(), expression=exp.Literal.number(0)),
++                    true=exp.Sub(this=end.copy(), expression=exp.Literal.number(1)),
++                )
++            ],
++            default=end.copy(),
++        )
++        if end is not None
++        else None
++    )
++
++    return self.func("ARRAY_SLICE", expression.this, start, end, expression.args.get("step"))
++
++
+ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     """
+     DuckDB's LAST_DAY only supports finding the last day of a month.
+@@ -1929,6 +1962,7 @@ class DuckDB(Dialect):
+             exp.ArrayRemoveAt: _array_remove_at_sql,
+             exp.ArrayRemove: remove_from_array_using_filter,
+             exp.ArraySort: _array_sort_sql,
++            exp.ArraySlice: _array_slice_sql,
+             exp.ArrayPrepend: array_append_sql("LIST_PREPEND", swap_params=True),
+             exp.ArraySum: rename_func("LIST_SUM"),
+             exp.ArrayMax: rename_func("LIST_MAX"),
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index cf2d13e..0fce341 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -65,6 +65,12 @@ def _build_strtok(args: t.List) -> exp.SplitPart:
+     return exp.SplitPart.from_arg_list(args)
+ 
+ 
++def _build_array_slice(args: t.List) -> exp.ArraySlice:
++    expression = exp.ArraySlice.from_arg_list(args)
++    expression.set("zero_based", True)
++    return expression
++
++
+ def _build_approx_top_k(args: t.List) -> exp.ApproxTopK:
+     """
+     Normalizes APPROX_TOP_K arguments to match Snowflake semantics.
+@@ -860,6 +866,7 @@ class Snowflake(Dialect):
+                 expression=seq_get(args, 0),
+                 zero_based=True,
+             ),
++            "ARRAY_SLICE": _build_array_slice,
+             "ARRAY_SORT": exp.SortArray.from_arg_list,
+             "ARRAY_FLATTEN": exp.Flatten.from_arg_list,
+             "BITAND": _build_bitwise(exp.BitwiseAnd, "BITAND"),
+diff --git a/sqlglot/expressions/array.py b/sqlglot/expressions/array.py
+index 9f77cb2..628b779 100644
+--- a/sqlglot/expressions/array.py
++++ b/sqlglot/expressions/array.py
+@@ -84,7 +84,7 @@ class ArrayReverse(Expression, Func):
+ 
+ 
+ class ArraySlice(Expression, Func):
+-    arg_types = {"this": True, "start": True, "end": False, "step": False}
++    arg_types = {"this": True, "start": True, "end": False, "step": False, "zero_based": False}
+ 
+ 
+ class ArraySort(Expression, Func):

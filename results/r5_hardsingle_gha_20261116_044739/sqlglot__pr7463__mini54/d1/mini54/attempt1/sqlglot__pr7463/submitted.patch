@@ -1,0 +1,119 @@
+diff --git a/sqlglot/expressions/functions.py b/sqlglot/expressions/functions.py
+index 4f52069..fd99384 100644
+--- a/sqlglot/expressions/functions.py
++++ b/sqlglot/expressions/functions.py
+@@ -329,6 +329,26 @@ class GenerateEmbedding(Expression, Func):
+     arg_types = {"this": True, "expression": True, "params_struct": False, "is_text": False}
+ 
+ 
++class GenerateText(Expression, Func):
++    arg_types = {"this": True, "expression": True, "params_struct": False}
++
++
++class GenerateTable(Expression, Func):
++    arg_types = {"this": True, "expression": True, "params_struct": False}
++
++
++class GenerateBool(Expression, Func):
++    arg_types = {"this": True, "expression": True, "params_struct": False}
++
++
++class GenerateInt(Expression, Func):
++    arg_types = {"this": True, "expression": True, "params_struct": False}
++
++
++class GenerateDouble(Expression, Func):
++    arg_types = {"this": True, "expression": True, "params_struct": False}
++
++
+ class MLForecast(Expression, Func):
+     arg_types = {"this": True, "expression": False, "params_struct": False}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index b342ed1..d35d03e 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -4662,6 +4662,30 @@ class Generator:
+         name = "GENERATE_TEXT_EMBEDDING" if expression.args.get("is_text") else "GENERATE_EMBEDDING"
+         return self._ml_sql(expression, name)
+ 
++    def _generate_ai_sql(self, expression: exp.Func, name: str) -> str:
++        model = f"MODEL {self.sql(expression, 'this')}"
++        expr = expression.expression
++        expr_sql = self.sql(expression, "expression")
++        if isinstance(expr, exp.Table):
++            expr_sql = f"TABLE {expr_sql}"
++        parameters = self.sql(expression, "params_struct") or None
++        return self.func(name, model, expr_sql, parameters)
++
++    def generatetext_sql(self, expression: exp.GenerateText) -> str:
++        return self._generate_ai_sql(expression, "GENERATE_TEXT")
++
++    def generatetable_sql(self, expression: exp.GenerateTable) -> str:
++        return self._generate_ai_sql(expression, "GENERATE_TABLE")
++
++    def generatebool_sql(self, expression: exp.GenerateBool) -> str:
++        return self._generate_ai_sql(expression, "GENERATE_BOOL")
++
++    def generateint_sql(self, expression: exp.GenerateInt) -> str:
++        return self._generate_ai_sql(expression, "GENERATE_INT")
++
++    def generatedouble_sql(self, expression: exp.GenerateDouble) -> str:
++        return self._generate_ai_sql(expression, "GENERATE_DOUBLE")
++
+     def mltranslate_sql(self, expression: exp.MLTranslate) -> str:
+         return self._ml_sql(expression, "TRANSLATE")
+ 
+diff --git a/sqlglot/parsers/bigquery.py b/sqlglot/parsers/bigquery.py
+index 27944c1..8e791a9 100644
+--- a/sqlglot/parsers/bigquery.py
++++ b/sqlglot/parsers/bigquery.py
+@@ -282,6 +282,11 @@ class BigQueryParser(parser.Parser):
+         "FEATURES_AT_TIME": lambda self: self._parse_features_at_time(),
+         "GENERATE_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding),
+         "GENERATE_TEXT_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding, is_text=True),
++        "GENERATE_TEXT": lambda self: self._parse_generate_ai(exp.GenerateText),
++        "GENERATE_TABLE": lambda self: self._parse_generate_ai(exp.GenerateTable),
++        "GENERATE_BOOL": lambda self: self._parse_generate_ai(exp.GenerateBool),
++        "GENERATE_INT": lambda self: self._parse_generate_ai(exp.GenerateInt),
++        "GENERATE_DOUBLE": lambda self: self._parse_generate_ai(exp.GenerateDouble),
+         "VECTOR_SEARCH": lambda self: self._parse_vector_search(),
+         "FORECAST": lambda self: self._parse_forecast(),
+     }
+@@ -573,6 +578,19 @@ class BigQueryParser(parser.Parser):
+ 
+         return expr
+ 
++    def _parse_generate_ai(self, expr_type: type[E]) -> E:
++        self._match_text_seq("MODEL")
++        this = self._parse_table()
++
++        self._match(TokenType.COMMA)
++        expression = self._parse_table() or self._parse_bitwise()
++
++        params_struct = None
++        if self._match(TokenType.COMMA):
++            params_struct = self._parse_bitwise()
++
++        return self.expression(expr_type(this=this, expression=expression, params_struct=params_struct))
++
+     def _parse_ml(self, expr_type: type[E], **kwargs: t.Any) -> E:
+         self._match_text_seq("MODEL")
+         this = self._parse_table()
+@@ -694,6 +712,16 @@ class BigQueryParser(parser.Parser):
+                 func = exp.NetFunc
+             elif prefix == "SAFE":
+                 func = exp.SafeFunc
++            elif prefix == "ML" and isinstance(this.expression, exp.Anonymous):
++                name = this.expression.name.upper()
++                mapping = {
++                    "GENERATE_TEXT": exp.GenerateText,
++                    "GENERATE_TABLE": exp.GenerateTable,
++                    "GENERATE_BOOL": exp.GenerateBool,
++                    "GENERATE_INT": exp.GenerateInt,
++                    "GENERATE_DOUBLE": exp.GenerateDouble,
++                }
++                func = mapping.get(name)
+ 
+             if func:
+                 # Retreat to try and parse a known function instead of an anonymous one,

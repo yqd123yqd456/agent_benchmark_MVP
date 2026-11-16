@@ -1,0 +1,115 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index bf5dadc..d04e9e1 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -442,11 +442,11 @@ class QueryBand(Expression):
+ 
+ 
+ class RecursiveWithSearch(Expression):
+-    arg_types = {"kind": True, "this": True, "expression": True, "using": False}
++    arg_types = {"kind": True, "this": True, "expression": True, "to": False, "default": False, "using": False}
+ 
+ 
+ class With(Expression):
+-    arg_types = {"expressions": False, "recursive": False, "search": False, "udfs": False}
++    arg_types = {"expressions": False, "recursive": False, "search": False, "cycle": False, "udfs": False}
+ 
+     @property
+     def recursive(self) -> bool:
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index fb79e47..5642b1e 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1586,8 +1586,10 @@ class Generator:
+         )
+         search = self.sql(expression, "search")
+         search = f" {search}" if search else ""
++        cycle = self.sql(expression, "cycle")
++        cycle = f" {cycle}" if cycle else ""
+ 
+-        sql = f"WITH {recursive}{sql}{search}" if sql else ""
++        sql = f"WITH {recursive}{sql}{search}{cycle}" if sql else ""
+         return f"{udfs} {sql}" if udfs and sql else f"{udfs}{sql}"
+ 
+     def cte_sql(self, expression: exp.CTE) -> str:
+@@ -6248,12 +6250,16 @@ class Generator:
+         kind = self.sql(expression, "kind")
+         this = self.sql(expression, "this")
+         set = self.sql(expression, "expression")
++        to = self.sql(expression, "to")
++        default = self.sql(expression, "default")
+         using = self.sql(expression, "using")
++        to = f" TO {to}" if to else ""
++        default = f" DEFAULT {default}" if default else ""
+         using = f" USING {using}" if using else ""
+ 
+         kind_sql = kind if kind == "CYCLE" else f"SEARCH {kind} FIRST BY"
+ 
+-        return f"{kind_sql} {this} SET {set}{using}"
++        return f"{kind_sql} {this} SET {set}{to}{default}{using}"
+ 
+     def parameterizedagg_sql(self, expression: exp.ParameterizedAgg) -> str:
+         params = self.expressions(expression, key="params", flat=True)
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 61ad200..07ed336 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -4230,21 +4230,29 @@ class Parser:
+         return self._parse_set_operations(this) if parse_set_operation else this
+ 
+     def _parse_recursive_with_search(self) -> exp.RecursiveWithSearch | None:
+-        self._match_text_seq("SEARCH")
+-
++        is_search = self._match_text_seq("SEARCH")
+         kind = self._match_texts(self.RECURSIVE_CTE_SEARCH_KIND) and self._prev.text.upper()
+ 
+-        if not kind:
++        if not kind and not self._match_text_seq("CYCLE"):
+             return None
+ 
+-        self._match_text_seq("FIRST", "BY")
++        if is_search:
++            self._match_text_seq("FIRST", "BY")
++
++        this = self._parse_id_var()
++        expression = self._match_text_seq("SET") and self._parse_id_var()
++        to = self._match_text_seq("TO") and self._parse_bitwise()
++        default = self._match_text_seq("DEFAULT") and self._parse_bitwise()
++        using = self._match_text_seq("USING") and self._parse_id_var()
+ 
+         return self.expression(
+             exp.RecursiveWithSearch(
+-                kind=kind,
+-                this=self._parse_id_var(),
+-                expression=self._match_text_seq("SET") and self._parse_id_var(),
+-                using=self._match_text_seq("USING") and self._parse_id_var(),
++                kind=(kind or "CYCLE"),
++                this=this,
++                expression=expression,
++                to=to,
++                default=default,
++                using=using,
+             )
+         )
+ 
+@@ -4273,15 +4281,18 @@ class Parser:
+                 break
+             else:
+                 self._match(TokenType.WITH)
+-                recursive = self._match(TokenType.RECURSIVE) or recursive
+ 
+             last_comments = self._prev_comments
+ 
++        search = self._parse_recursive_with_search()
++        cycle = self._parse_recursive_with_search() if search else None
++
+         return self.expression(
+             exp.With(
+                 expressions=expressions,
+                 recursive=recursive or None,
+-                search=self._parse_recursive_with_search(),
++                search=search,
++                cycle=cycle,
+                 udfs=udfs or None,
+             ),
+             comments=comments,

@@ -1,0 +1,106 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 4c1c41a..a2aa9e4 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -417,38 +417,21 @@ class TypeAnnotator:
+         return {}
+ 
+     def annotate_scope(self, scope: Scope) -> None:
+-        if isinstance(self.schema, MappingSchema):
+-            for table_column in scope.table_columns:
+-                source = scope.sources.get(table_column.name)
++        for table_column in scope.table_columns:
++            source = scope.sources.get(table_column.name)
+ 
+-                schema: dict[str, exp.DataType | exp.DType] | None
++            schema: dict[str, exp.DataType | exp.DType | None] | None = None
++            if isinstance(self.schema, MappingSchema):
+                 if any(pivot.alias == table_column.name for pivot in scope.pivots):
+                     schema = self._get_scope_source_selects(scope, table_column.name)
+                 elif isinstance(source, exp.Table):
+-                    schema = self.schema.find(
+-                        source, raise_on_missing=False, ensure_data_types=True
+-                    )
+-                else:
+-                    schema = None
+-
+-                if isinstance(schema, dict) and schema:
+-                    struct_type = exp.DataType(
+-                        this=exp.DType.STRUCT,
+-                        expressions=[
+-                            exp.ColumnDef(this=exp.to_identifier(str(c)), kind=kind)
+-                            for c, kind in schema.items()
+-                        ],
+-                        nested=True,
+-                    )
+-                    self._set_type(table_column, struct_type)
+-                elif (
+-                    isinstance(source, Scope)
+-                    and isinstance(source.expression, exp.Query)
+-                    and (
+-                        source.expression.meta_get("query_type") or exp.DType.UNKNOWN.into_expr()
+-                    ).is_type(exp.DType.STRUCT)
+-                ):
+-                    self._set_type(table_column, source.expression.meta["query_type"])
++                    schema = self.schema.find(source, raise_on_missing=False, ensure_data_types=True)
++
++            if isinstance(source, Scope) and schema is None:
++                schema = self._get_source_scope_selects(source)
++
++            if isinstance(schema, dict) and schema:
++                self._set_type(table_column, self._build_row_type(schema))
+ 
+         # Iterate through all the expressions of the current scope in post-order, and annotate
+         self._annotate_expression(scope.expression, scope)
+@@ -474,6 +457,35 @@ class TypeAnnotator:
+                 # using it in other contexts (e.g., ARRAY(<query>)) could result in incorrect type
+                 # annotations, i.e., it shouldn't be interpreted as a STRUCT value.
+                 scope.expression.meta["query_type"] = struct_type
++            else:
++                scope.expression.meta.pop("query_type", None)
++        elif isinstance(scope.expression, exp.Query):
++            scope.expression.meta.pop("query_type", None)
++
++    def _build_row_type(
++        self, columns: dict[str, exp.DataType | exp.DType | None]
++    ) -> exp.DataType | exp.DType:
++        """
++        Builds the STRUCT type of a row, given its column names and types. If the type of any
++        column is unknown or missing, the row's type is UNKNOWN, i.e., never a partial struct.
++        """
++        field_types: list[exp.DataType] = []
++        for kind in columns.values():
++            if kind is None:
++                return exp.DType.UNKNOWN
++            dtype = kind if isinstance(kind, exp.DataType) else kind.into_expr()
++            if dtype.is_type(exp.DType.UNKNOWN):
++                return exp.DType.UNKNOWN
++            field_types.append(dtype)
++
++        return exp.DataType(
++            this=exp.DType.STRUCT,
++            expressions=[
++                exp.ColumnDef(this=exp.to_identifier(str(name)), kind=dtype.copy())
++                for name, dtype in zip(columns, field_types)
++            ],
++            nested=True,
++        )
+ 
+     def _annotate_expression(
+         self,
+@@ -1058,6 +1070,15 @@ class TypeAnnotator:
+         query = expression.unnest()
+ 
+         if isinstance(query, exp.Query):
++            # SELECT AS STRUCT (BigQuery) produces a single STRUCT value, one field per projection
++            if query.args.get("kind") == "STRUCT":
++                query_type = query.meta_get("query_type")
++                self._set_type(
++                    expression,
++                    query_type if query_type and query_type.is_type(exp.DType.STRUCT) else None,
++                )
++                return expression
++
+             selects = query.selects
+             if len(selects) == 1:
+                 self._set_type(expression, selects[0].type)

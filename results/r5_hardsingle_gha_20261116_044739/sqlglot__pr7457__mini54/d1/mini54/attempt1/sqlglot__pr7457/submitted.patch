@@ -1,0 +1,71 @@
+diff --git a/sqlglot/expressions/functions.py b/sqlglot/expressions/functions.py
+index 2cfeb2b..b82d708 100644
+--- a/sqlglot/expressions/functions.py
++++ b/sqlglot/expressions/functions.py
+@@ -329,6 +329,11 @@ class GenerateEmbedding(Expression, Func):
+     arg_types = {"this": True, "expression": True, "params_struct": False, "is_text": False}
+ 
+ 
++class AIForecast(Expression, Func):
++    _sql_names = ["FORECAST"]
++    arg_types = {"this": True, "expressions": False}
++
++
+ class MLForecast(Expression, Func):
+     arg_types = {"this": True, "expression": False, "params_struct": False}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 709ca80..5d5f6cc 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -4665,6 +4665,15 @@ class Generator:
+     def mltranslate_sql(self, expression: exp.MLTranslate) -> str:
+         return self._ml_sql(expression, "TRANSLATE")
+ 
++    def aiforecast_sql(self, expression: exp.AIForecast) -> str:
++        this_sql = self.sql(expression, "this")
++        if isinstance(expression.this, exp.Table):
++            this_sql = f"TABLE {this_sql}"
++
++        args = [this_sql]
++        args.extend(self.sql(e) for e in expression.expressions or [])
++        return self.func("AI.FORECAST", *args, normalize=False)
++
+     def mlforecast_sql(self, expression: exp.MLForecast) -> str:
+         return self._ml_sql(expression, "FORECAST")
+ 
+diff --git a/sqlglot/parsers/bigquery.py b/sqlglot/parsers/bigquery.py
+index f0b99ff..e651a32 100644
+--- a/sqlglot/parsers/bigquery.py
++++ b/sqlglot/parsers/bigquery.py
+@@ -285,7 +285,7 @@ class BigQueryParser(parser.Parser):
+         "GENERATE_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding),
+         "GENERATE_TEXT_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding, is_text=True),
+         "VECTOR_SEARCH": lambda self: self._parse_vector_search(),
+-        "FORECAST": lambda self: self._parse_ml(exp.MLForecast),
++        "FORECAST": lambda self: self._parse_ai_forecast(),
+     }
+ 
+     NO_PAREN_FUNCTIONS: t.ClassVar = {
+@@ -595,6 +595,21 @@ class BigQueryParser(parser.Parser):
+             )
+         )
+ 
++    def _parse_ai_forecast(self) -> exp.AIForecast:
++        self._match(TokenType.L_PAREN)
++        if self._match_text_seq("TABLE"):
++            this = self._parse_table()
++        else:
++            this = self._parse_table()
++
++        expr = self.expression(exp.AIForecast(this=this, expressions=[]))
++        while self._match(TokenType.COMMA):
++            arg = self._parse_lambda()
++            if arg:
++                expr.append("expressions", arg)
++        self._match(TokenType.R_PAREN)
++        return expr
++
+     def _parse_translate(self) -> exp.Translate | exp.MLTranslate:
+         # Check if this is ML.TRANSLATE by looking at previous tokens
+         token = seq_get(self._tokens, self._index - 4)

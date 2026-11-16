@@ -1,0 +1,98 @@
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index e8921f7..5fe0cf3 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -3571,35 +3571,55 @@ class DuckDBGenerator(generator.Generator):
+ 
+     def arrayslice_sql(self, expression: exp.ArraySlice) -> str:
+         """
+-        Transpiles Snowflake's ARRAY_SLICE (0-indexed, exclusive end) to DuckDB's
+-        ARRAY_SLICE (1-indexed, inclusive end) by wrapping start and end in CASE
+-        expressions that adjust the index at query time:
+-          - start: CASE WHEN start >= 0 THEN start + 1 ELSE start END
+-          - end:   CASE WHEN end < 0 THEN end - 1 ELSE end END
++        DuckDB's ARRAY_SLICE uses an inclusive end index. For Spark-derived slices,
++        the third argument is a length, so convert it to an inclusive end while
++        preserving DuckDB's native ARRAY_SLICE behavior for other dialects.
+         """
+-        start, end = expression.args.get("start"), expression.args.get("end")
+-
+-        if expression.args.get("zero_based"):
+-            if start is not None:
+-                start = (
+-                    exp.case()
+-                    .when(
+-                        exp.GTE(this=start.copy(), expression=exp.Literal.number(0)),
+-                        exp.Add(this=start.copy(), expression=exp.Literal.number(1)),
++        if expression.args.get("spark_slice"):
++            arr = expression.this
++            start = expression.args.get("start")
++            length = expression.args.get("end")
++
++            if isinstance(start, exp.Literal) and start.is_int and int(start.this) >= 0:
++                begin = start.copy()
++                if isinstance(length, exp.Literal) and length.is_int:
++                    end = exp.Literal.number(int(start.this) + int(length.this) - 1)
++                else:
++                    end = exp.Sub(
++                        this=exp.Paren(
++                            this=exp.Add(
++                                this=start.copy(),
++                                expression=exp.Cast(this=length, to=exp.DataType.build("BIGINT")),
++                            )
++                        ),
++                        expression=exp.Literal.number(1),
+                     )
+-                    .else_(start)
+-                )
+-            if end is not None:
+-                end = (
+-                    exp.case()
+-                    .when(
+-                        exp.LT(this=end.copy(), expression=exp.Literal.number(0)),
+-                        exp.Sub(this=end.copy(), expression=exp.Literal.number(1)),
++                return self.func("ARRAY_SLICE", arr, begin, end)
++
++            base_start = start.copy()
++            array_length = exp.ArraySize(this=arr.copy())
++            adjusted_start = exp.Case().when(
++                exp.LT(this=base_start.copy(), expression=exp.Neg(this=array_length.copy())),
++                exp.Add(this=array_length.copy(), expression=exp.Literal.number(1)),
++            ).when(
++                exp.LT(this=base_start.copy(), expression=exp.Literal.number(0)),
++                exp.Add(
++                    this=exp.Add(this=array_length.copy(), expression=base_start.copy()),
++                    expression=exp.Literal.number(1),
++                ),
++            ).else_(base_start)
++            end = exp.Sub(
++                this=exp.Paren(
++                    this=exp.Add(
++                        this=adjusted_start.copy(),
++                        expression=exp.Cast(this=length, to=exp.DataType.build("BIGINT")),
+                     )
+-                    .else_(end)
+-                )
++                ),
++                expression=exp.Literal.number(1),
++            )
++            return self.func("ARRAY_SLICE", arr, adjusted_start, end)
+ 
+-        return self.func("ARRAY_SLICE", expression.this, start, end, expression.args.get("step"))
++        return self.func("ARRAY_SLICE", expression.this, expression.args.get("start"), expression.args.get("end"), expression.args.get("step"))
+ 
+     def arrayszip_sql(self, expression: exp.ArraysZip) -> str:
+         args = expression.expressions
+diff --git a/sqlglot/parsers/spark2.py b/sqlglot/parsers/spark2.py
+index 9ae17e1..d016ac3 100644
+--- a/sqlglot/parsers/spark2.py
++++ b/sqlglot/parsers/spark2.py
+@@ -77,7 +77,7 @@ class Spark2Parser(HiveParser):
+         "SHIFTLEFT": binary_from_function(exp.BitwiseLeftShift),
+         "SHIFTRIGHT": binary_from_function(exp.BitwiseRightShift),
+         "STRING": build_as_cast("string"),
+-        "SLICE": exp.ArraySlice.from_arg_list,
++        "SLICE": lambda args: exp.ArraySlice(this=seq_get(args, 0), start=seq_get(args, 1), end=seq_get(args, 2), spark_slice=True),
+         "TIMESTAMP": build_as_cast("timestamp"),
+         "TO_TIMESTAMP": lambda args, dialect: (
+             build_as_cast("timestamp")(args)

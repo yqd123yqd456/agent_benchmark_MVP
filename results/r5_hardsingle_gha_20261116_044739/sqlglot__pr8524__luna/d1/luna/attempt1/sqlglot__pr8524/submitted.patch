@@ -1,0 +1,81 @@
+diff --git a/sqlglot/expressions/array.py b/sqlglot/expressions/array.py
+index e2f75c5..a064355 100644
+--- a/sqlglot/expressions/array.py
++++ b/sqlglot/expressions/array.py
+@@ -84,7 +84,14 @@ class ArrayReverse(Expression, Func):
+ 
+ 
+ class ArraySlice(Expression, Func):
+-    arg_types = {"this": True, "start": True, "end": False, "step": False, "zero_based": False}
++    arg_types = {
++        "this": True,
++        "start": True,
++        "end": False,
++        "step": False,
++        "zero_based": False,
++        "length_based": False,
++    }
+ 
+ 
+ class ArraySort(Expression, Func):
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index e8921f7..9178d3c 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -3579,6 +3579,38 @@ class DuckDBGenerator(generator.Generator):
+         """
+         start, end = expression.args.get("start"), expression.args.get("end")
+ 
++        if expression.args.get("length_based"):
++            length = end
++            if start.is_int and int(start.to_py()) >= 0 and length.is_int:
++                end = exp.Literal.number(int(start.to_py()) + int(length.to_py()) - 1)
++            else:
++                if not (start.is_int and int(start.to_py()) >= 0):
++                    array_length = exp.ArraySize(this=expression.this.copy())
++                    start = (
++                        exp.case()
++                        .when(
++                            exp.LT(
++                                this=start.copy(),
++                                expression=exp.Neg(this=array_length.copy()),
++                            ),
++                            exp.Add(this=array_length.copy(), expression=exp.Literal.number(1)),
++                        )
++                        .when(
++                            exp.LT(this=start.copy(), expression=exp.Literal.number(0)),
++                            exp.Add(
++                                this=exp.Add(this=array_length.copy(), expression=start.copy()),
++                                expression=exp.Literal.number(1),
++                            ),
++                        )
++                        .else_(start.copy())
++                    )
++
++                cast_length = exp.cast(length.copy(), exp.DType.BIGINT)
++                end = exp.Sub(
++                    this=exp.Paren(this=exp.Add(this=start.copy(), expression=cast_length)),
++                    expression=exp.Literal.number(1),
++                )
++
+         if expression.args.get("zero_based"):
+             if start is not None:
+                 start = (
+diff --git a/sqlglot/parsers/spark2.py b/sqlglot/parsers/spark2.py
+index 9ae17e1..bfdb024 100644
+--- a/sqlglot/parsers/spark2.py
++++ b/sqlglot/parsers/spark2.py
+@@ -77,7 +77,12 @@ class Spark2Parser(HiveParser):
+         "SHIFTLEFT": binary_from_function(exp.BitwiseLeftShift),
+         "SHIFTRIGHT": binary_from_function(exp.BitwiseRightShift),
+         "STRING": build_as_cast("string"),
+-        "SLICE": exp.ArraySlice.from_arg_list,
++        "SLICE": lambda args: exp.ArraySlice(
++            this=seq_get(args, 0),
++            start=seq_get(args, 1),
++            end=seq_get(args, 2),
++            length_based=True,
++        ),
+         "TIMESTAMP": build_as_cast("timestamp"),
+         "TO_TIMESTAMP": lambda args, dialect: (
+             build_as_cast("timestamp")(args)

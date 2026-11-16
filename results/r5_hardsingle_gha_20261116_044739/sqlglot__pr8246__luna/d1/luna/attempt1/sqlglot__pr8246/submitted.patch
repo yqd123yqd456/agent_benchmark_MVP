@@ -1,0 +1,114 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index c53b80a..e990fc6 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -1,5 +1,6 @@
+ from __future__ import annotations
+ 
++from sqlglot import exp
+ from sqlglot.dialects.mysql import MySQL
+ from sqlglot.generators.starrocks import StarRocksGenerator
+ from sqlglot.parsers.starrocks import StarRocksParser
+@@ -7,6 +8,10 @@ from sqlglot.tokens import TokenType
+ 
+ 
+ class StarRocks(MySQL):
++    DEFAULT_FUNCTIONS_COLUMN_NAMES = {
++        exp.GenerateSeries: "generate_series",
++    }
++
+     STRICT_JSON_PATH_SYNTAX = False
+     INDEX_OFFSET = 1
+ 
+diff --git a/sqlglot/optimizer/qualify_tables.py b/sqlglot/optimizer/qualify_tables.py
+index 8099294..b06c138 100644
+--- a/sqlglot/optimizer/qualify_tables.py
++++ b/sqlglot/optimizer/qualify_tables.py
+@@ -206,7 +206,25 @@ def qualify_tables(
+                     if on_qualify:
+                         on_qualify(source)
+             elif isinstance(source, Scope) and source.is_udtf:
+-                _set_alias(udtf := source.expression, canonical_aliases)
++                udtf = source.expression
++                table_alias = udtf.args.get("alias")
++
++                if isinstance(udtf, exp.TableFromRows) and isinstance(udtf.this, exp.Func):
++                    function_columns = ensure_list(
++                        dialect.DEFAULT_FUNCTIONS_COLUMN_NAMES.get(type(udtf.this))
++                    )
++                    if function_columns and not (table_alias and table_alias.columns):
++                        if table_alias:
++                            table_alias.set(
++                                "columns",
++                                [exp.to_identifier(column) for column in function_columns],
++                            )
++                        else:
++                            _set_alias(udtf, canonical_aliases, columns=function_columns)
++                    else:
++                        _set_alias(udtf, canonical_aliases)
++                else:
++                    _set_alias(udtf, canonical_aliases)
+ 
+                 table_alias = udtf.args["alias"]
+ 
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 8ac3b28..f177f4f 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -1,5 +1,6 @@
+ from __future__ import annotations
+ 
++import typing as t
+ 
+ from sqlglot import exp, parser
+ from sqlglot.dialects.dialect import build_date_delta_with_interval, build_timestamp_trunc
+@@ -7,6 +8,9 @@ from sqlglot.helper import seq_get
+ from sqlglot.parsers.mysql import MySQLParser
+ from sqlglot.tokens import TokenType
+ 
++if t.TYPE_CHECKING:
++    from collections.abc import Collection
++
+ 
+ class StarRocksParser(MySQLParser):
+     # StarRocks supports LEFT SEMI JOIN and LEFT ANTI JOIN natively
+@@ -31,8 +35,39 @@ class StarRocksParser(MySQLParser):
+         # StarRocks' MAP() is a variadic constructor: MAP(k1, v1, k2, v2, ...)
+         # https://docs.starrocks.io/docs/sql-reference/sql-functions/map-functions/map/
+         "MAP": parser.build_var_map,
++        "GENERATE_SERIES": exp.GenerateSeries.from_arg_list,
++        "TABLE": lambda args: exp.TableFromRows(this=seq_get(args, 0)),
+     }
+ 
++    def _parse_table(
++        self,
++        schema: bool = False,
++        joins: bool = False,
++        alias_tokens: Collection[TokenType] | None = None,
++        parse_bracket: bool = False,
++        is_db_reference: bool = False,
++        parse_partition: bool = False,
++        consume_pipe: bool = False,
++    ) -> exp.Expr | None:
++        table = super()._parse_table(
++            schema=schema,
++            joins=joins,
++            alias_tokens=alias_tokens,
++            parse_bracket=parse_bracket,
++            is_db_reference=is_db_reference,
++            parse_partition=parse_partition,
++            consume_pipe=consume_pipe,
++        )
++
++        if isinstance(table, exp.Table) and isinstance(table.this, exp.TableFromRows):
++            table_from_rows = table.this
++            for arg in exp.TableFromRows.arg_types:
++                if arg != "this":
++                    table_from_rows.set(arg, table.args.get(arg))
++            return table_from_rows
++
++        return table
++
+     PROPERTY_PARSERS = {
+         **MySQLParser.PROPERTY_PARSERS,
+         "PROPERTIES": lambda self: self._parse_wrapped_properties(),

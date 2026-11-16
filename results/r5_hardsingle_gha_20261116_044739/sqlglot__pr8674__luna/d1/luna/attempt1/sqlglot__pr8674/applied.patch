@@ -1,0 +1,147 @@
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index d3da450..3d42653 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -206,11 +206,15 @@ def _array_agg_fold_sql(
+     self: BigQueryGenerator, expression: exp.ArrayDistinct | exp.ArraySort
+ ) -> str:
+     distinct = False
++    duckdb_list_distinct = False
+     sort: exp.ArraySort | None = None
+     agg: exp.Expr = expression
+     while isinstance(agg, (exp.ArrayDistinct, exp.ArraySort)) and not agg.expression:
+         if isinstance(agg, exp.ArrayDistinct):
+             distinct = True
++            duckdb_list_distinct = duckdb_list_distinct or bool(
++                agg.meta.get("duckdb_list_distinct")
++            )
+         elif sort is None:
+             sort = agg
+         agg = agg.this
+@@ -233,12 +237,15 @@ def _array_agg_fold_sql(
+         distinct, value = True, value.expressions[0]
+ 
+     folded: exp.Expr = exp.Distinct(expressions=[value]) if distinct else value
++    if duckdb_list_distinct:
++        folded = exp.IgnoreNulls(this=folded)
++
+     if order is not None:
+         asc, nulls_first = order
+         keys = [exp.Ordered(this=value.copy(), desc=not asc or None, nulls_first=asc)]
+ 
+         # Aggregate ORDER BY only puts NULLs first when ascending, so other placements need a key
+-        if nulls_first is not None and nulls_first != asc:
++        if nulls_first is not None and nulls_first != asc and not duckdb_list_distinct:
+             if distinct:
+                 self.unsupported("ARRAY_AGG(DISTINCT) only puts NULLs first when ascending")
+             else:
+@@ -251,6 +258,14 @@ def _array_agg_fold_sql(
+                 )
+         folded = exp.Order(this=folded, expressions=keys)
+     agg.set("this", folded)
++    if duckdb_list_distinct:
++        return self.sql(
++            exp.If(
++                this=exp.Count(this=exp.Star()).eq(0),
++                true=exp.Null(),
++                false=exp.Coalesce(this=agg, expressions=[exp.Array(expressions=[])]),
++            )
++        )
+     return self.sql(agg)
+ 
+ 
+@@ -693,12 +708,26 @@ class BigQueryGenerator(generator.Generator):
+         # 100,000, so the quantile has at most 5 decimal places, and Decimal comparisons are exact
+         quantile = expression.args["quantile"]
+         weight = expression.args.get("weight")
++        parent = expression.parent
++        while isinstance(parent, exp.Filter):
++            parent = parent.parent
++        if isinstance(parent, exp.Window):
++            self.unsupported("APPROX_QUANTILES does not support window functions")
++            return self.function_fallback_sql(expression)
++
+         value = Decimal(quantile.to_py()) if quantile.is_number else None
+         if (
+             value is None
+             or not 0 <= value <= 1
+             or round(value, 5) != value
+-            or (weight and weight.name != "1")
++            or (
++                weight is not None
++                and not (
++                    isinstance(weight, exp.Literal)
++                    and weight.is_number
++                    and Decimal(weight.to_py()) == 1
++                )
++            )
+         ):
+             self.unsupported("APPROX_QUANTILE needs a literal quantile and no weight")
+             return self.function_fallback_sql(expression)
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index c3bdd8c..a7904b4 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -18,6 +18,12 @@ from sqlglot.tokens import TokenType
+ from collections.abc import Collection
+ 
+ 
++def _build_list_distinct(args: list) -> exp.Expr:
++    expression = exp.ArrayDistinct.from_arg_list(args)
++    expression.meta["duckdb_list_distinct"] = True
++    return expression
++
++
+ def _build_list_sort(name: str, desc: bool = False) -> t.Callable[[list], exp.Expr]:
+     # Orders are case-insensitive strings, e.g. LIST_SORT(x, 'desc', 'nulls first'), and NULLs default to last
+     def _builder(args: list) -> exp.Expr:
+@@ -179,7 +185,8 @@ class DuckDBParser(parser.Parser):
+         "JSON_EXTRACT_PATH": parser.build_extract_json_with_path(exp.JSONExtract),
+         "JSON_EXTRACT_STRING": parser.build_extract_json_with_path(exp.JSONExtractScalar),
+         "LIST": exp.ArrayAgg.from_arg_list,
+-        "LIST_DISTINCT": exp.ArrayDistinct.from_arg_list,
++        "LIST_DISTINCT": _build_list_distinct,
++        "ARRAY_DISTINCT": _build_list_distinct,
+         "LIST_APPEND": exp.ArrayAppend.from_arg_list,
+         "LIST_CONCAT": parser.build_array_concat,
+         "LIST_CONTAINS": exp.ArrayContains.from_arg_list,
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index 71d4a50..011b6d6 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -4,13 +4,25 @@ import re
+ import typing as t
+ 
+ from sqlglot import exp, parser
+-from sqlglot.helper import ensure_list
+-from sqlglot.parsers.presto import PrestoParser
++from sqlglot.helper import ensure_list, seq_get
++from sqlglot.parsers.presto import (
++    PrestoParser,
++    _build_approx_percentile as _build_presto_approx_percentile,
++)
+ from sqlglot.tokens import TokenType
+ 
+ FRACTIONAL_SECONDS_RE = re.compile(r":\d+\.(\d+)")
+ 
+ 
++def _build_approx_percentile(args: list) -> exp.Expr:
++    if len(args) == 3:
++        return exp.ApproxQuantile(
++            this=seq_get(args, 0), weight=seq_get(args, 1), quantile=seq_get(args, 2)
++        )
++
++    return _build_presto_approx_percentile(args)
++
++
+ class TrinoParser(PrestoParser):
+     TYPE_LITERAL_PARSERS: t.ClassVar = {
+         **PrestoParser.TYPE_LITERAL_PARSERS,
+@@ -32,6 +44,7 @@ class TrinoParser(PrestoParser):
+     FUNCTIONS = {
+         **PrestoParser.FUNCTIONS,
+         "VERSION": exp.CurrentVersion.from_arg_list,
++        "APPROX_PERCENTILE": _build_approx_percentile,
+     }
+ 
+     FUNCTION_PARSERS = {

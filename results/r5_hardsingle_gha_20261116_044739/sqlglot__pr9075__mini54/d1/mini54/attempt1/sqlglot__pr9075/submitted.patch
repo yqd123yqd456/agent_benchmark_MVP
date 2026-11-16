@@ -1,0 +1,93 @@
+diff --git a/sqlglot/expressions/aggregate.py b/sqlglot/expressions/aggregate.py
+index 6bf6369..c968697 100644
+--- a/sqlglot/expressions/aggregate.py
++++ b/sqlglot/expressions/aggregate.py
+@@ -323,6 +323,7 @@ class Sum(Expression, AggFunc):
+ 
+ class Variance(Expression, AggFunc):
+     _sql_names = ["VARIANCE", "VARIANCE_SAMP", "VAR_SAMP"]
++    arg_types = {"this": True, "sample": False}
+ 
+ 
+ class VariancePop(Expression, AggFunc):
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index a4da652..8763eee 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -115,6 +115,7 @@ class OracleGenerator(generator.Generator):
+         exp.UtcTimestamp: rename_func("UTC_TIMESTAMP"),
+         exp.UtcTime: rename_func("UTC_TIME"),
+         exp.VariancePop: rename_func("VAR_POP"),
++        exp.Variance: lambda self, e: self.func("VAR_SAMP" if e.meta.get("oracle_variance_sample") else "VARIANCE", e.this),
+         exp.Systimestamp: lambda self, e: "SYSTIMESTAMP",
+         exp.TableSpaceProperty: lambda self, e: f"TABLESPACE {self.sql(e, 'this')}",
+     }
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index 6d1da95..a6eb353 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -445,7 +445,7 @@ class PostgresGenerator(generator.Generator):
+         exp.Uuid: lambda *_: "GEN_RANDOM_UUID()",
+         exp.TimeToUnix: lambda self, e: self.func("DATE_PART", exp.Literal.string("epoch"), e.this),
+         exp.VariancePop: rename_func("VAR_POP"),
+-        exp.Variance: rename_func("VAR_SAMP"),
++        exp.Variance: lambda self, e: self.variance_sql(e),
+         exp.Xor: bool_xor_sql,
+         exp.Year: _day_month_year_sql,
+         exp.Unicode: rename_func("ASCII"),
+@@ -458,6 +458,27 @@ class PostgresGenerator(generator.Generator):
+         exp.TableSpaceProperty: lambda self, e: f"TABLESPACE {self.sql(e, 'this')}",
+     }
+ 
++    def _window_sql(self, expression: exp.Window) -> str:
++        this = expression.this
++        if isinstance(this, exp.Variance) and this.meta_get(self.dialect.ORIGINAL_NAME_META_KEY) == "VARIANCE":
++            self.unsupported("Oracle VARIANCE window functions are not supported in PostgreSQL")
++            return ""
++        return super().window_sql(expression)
++
++    def variance_sql(self, expression: exp.Variance) -> str:
++        if expression.meta.get("oracle_variance_sample"):
++            return rename_func("VAR_SAMP")(self, expression)
++
++        arg_sql = self.sql(expression, "this")
++        if expression.args.get("distinct"):
++            arg_sql = f"DISTINCT {arg_sql}"
++
++        if isinstance(expression.parent, exp.Window):
++            self.unsupported("Oracle VARIANCE window functions are not supported in PostgreSQL")
++            return ""
++
++        return f"CASE WHEN COUNT({arg_sql}) = 1 THEN 0 ELSE VAR_SAMP({arg_sql}) END"
++
+     PROPERTIES_LOCATION = {
+         **generator.Generator.PROPERTIES_LOCATION,
+         exp.FileFormatProperty: exp.Properties.Location.POST_SCHEMA,
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 7bd3cd8..0fd228c 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -34,6 +34,14 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+ 
+ 
+ class OracleParser(parser.Parser):
++
++    @staticmethod
++    def _variance_builder(sample: bool):
++        def _build(args):
++            expr = exp.Variance.from_arg_list(args)
++            expr.meta["oracle_variance_sample"] = sample
++            return expr
++        return _build
+     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
+ 
+     WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}
+@@ -61,6 +69,8 @@ class OracleParser(parser.Parser):
+ 
+     FUNCTIONS = {
+         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != "TO_BOOLEAN"},
++        "VARIANCE": _variance_builder.__func__(False),
++        "VAR_SAMP": _variance_builder.__func__(True),
+         "ADD_MONTHS": lambda args: exp.AddMonths(
+             this=seq_get(args, 0),
+             expression=seq_get(args, 1),

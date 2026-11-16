@@ -1,0 +1,139 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..6d86fd0 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -77,6 +77,8 @@ def qualify_columns(
+         _separate_pseudocolumns(scope, pseudocolumns)
+ 
+         resolver = Resolver(scope, schema, infer_schema=infer_schema)
++        if dialect.__class__.__name__.lower() == "snowflake":
++            _resolve_positional_columns(scope, resolver, dialect, allow_partial_qualification)
+         _pop_table_column_aliases(scope.ctes)
+         _pop_table_column_aliases(scope.derived_tables)
+         using_column_tables = _expand_using(scope, resolver)
+@@ -641,6 +643,96 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         scope.clear_cache()
+ 
+ 
++def _resolve_positional_columns(
++    scope: Scope,
++    resolver: Resolver,
++    dialect: Dialect,
++    allow_partial_qualification: bool,
++) -> None:
++    """Resolve Snowflake's source-qualified positional column references."""
++    replaced = False
++    for column in scope.columns:
++        parameter = column.this
++        if not isinstance(parameter, exp.Parameter) or not column.table:
++            continue
++        literal = parameter.this
++        if not isinstance(literal, exp.Literal) or literal.is_string:
++            continue
++        try:
++            position = int(literal.this)
++        except (TypeError, ValueError):
++            continue
++
++        source_name = column.table
++        selected = scope.selected_sources.get(source_name)
++        source = selected[0] if selected else scope.sources.get(source_name)
++        if source is None:
++            continue
++
++        pivots = source.args.get("pivots") if isinstance(source, exp.Expr) else None
++        if pivots:
++            if pivots[-1].alias:
++                column.set("table", exp.to_identifier(pivots[-1].alias))
++            continue
++
++        columns = resolver.get_source_columns(
++            source_name, only_visible=isinstance(source, exp.Table)
++        )
++        if not columns or "*" in columns:
++            continue
++        if position < 1 or position > len(columns):
++            if not allow_partial_qualification:
++                raise OptimizeError(
++                    f"Positional reference ${position} is out of range for source '{source_name}'"
++                )
++            continue
++
++        name = columns[position - 1]
++        if columns.count(name) != 1:
++            continue
++
++        column_source = selected[1] if selected and isinstance(selected[1], Scope) else source
++        identifier = _positional_column_identifier(column_source, position - 1, name, dialect)
++        column.replace(exp.Column(this=identifier, table=column.args.get("table")))
++        replaced = True
++
++    if replaced:
++        scope.clear_cache()
++
++
++def _positional_column_identifier(
++    source: exp.Expr | Scope, index: int, name: str, dialect: Dialect
++) -> exp.Identifier:
++    """Build the output identifier, retaining quote metadata where it is available."""
++    if isinstance(source, exp.Table):
++        alias_node = source.args.get("alias")
++        aliases = source.alias_column_names
++        alias_nodes = alias_node.args.get("columns") if alias_node else []
++        if index < len(aliases) and index < len(alias_nodes):
++            identifier = alias_nodes[index]
++            if identifier.name == name:
++                return identifier.copy()
++        identifier = exp.to_identifier(name)
++        dialect.quote_identifier(identifier, identify=False)
++        return identifier
++
++    expression = source.expression if isinstance(source, Scope) else source
++    if isinstance(expression, exp.Subquery):
++        expression = expression.unnest()
++    if isinstance(expression, exp.Select) and index < len(expression.expressions):
++        selection = expression.expressions[index]
++        output_identifier = selection.args.get("alias") if isinstance(selection, exp.Alias) else None
++        if isinstance(output_identifier, exp.Identifier) and output_identifier.name == name:
++            return output_identifier.copy()
++        unwrapped = selection.unnest()
++        if isinstance(unwrapped, exp.Column) and isinstance(unwrapped.this, exp.Identifier):
++            if unwrapped.this.name == name:
++                return unwrapped.this.copy()
++    identifier = exp.to_identifier(name)
++    dialect.quote_identifier(identifier, identify=False)
++    return identifier
++
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+@@ -648,6 +740,12 @@ def _qualify_columns(
+ ) -> None:
+     """Disambiguate columns, ensuring each column specifies a source"""
+     for column in scope.columns:
++        if (
++            isinstance(column.this, exp.Parameter)
++            and resolver.dialect.__class__.__name__.lower() == "snowflake"
++        ):
++            continue
++
+         column_table = column.table
+         column_name = column.name
+ 
+@@ -1200,10 +1298,12 @@ def pushdown_cte_alias_columns(scope: Scope) -> None:
+     for cte in scope.ctes:
+         if cte.alias_column_names and isinstance(cte.this, exp.Select):
+             new_expressions = []
+-            for _alias, projection in zip(cte.alias_column_names, cte.this.expressions):
++            for alias_identifier, projection in zip(
++                cte.args["alias"].args.get("columns") or [], cte.this.expressions
++            ):
+                 if isinstance(projection, exp.Alias):
+-                    projection.set("alias", exp.to_identifier(_alias))
++                    projection.set("alias", alias_identifier.copy())
+                 else:
+-                    projection = alias(projection, alias=_alias)
++                    projection = alias(projection, alias=alias_identifier.copy())
+                 new_expressions.append(projection)
+             cte.this.set("expressions", new_expressions)

@@ -1,0 +1,132 @@
+diff --git a/sqlglot/expressions/aggregate.py b/sqlglot/expressions/aggregate.py
+index 6bf6369..e674045 100644
+--- a/sqlglot/expressions/aggregate.py
++++ b/sqlglot/expressions/aggregate.py
+@@ -322,7 +322,10 @@ class Sum(Expression, AggFunc):
+ 
+ 
+ class Variance(Expression, AggFunc):
++    # Sample variance returns NULL for a single non-NULL value in most dialects (VAR_SAMP),
++    # while Oracle's VARIANCE returns 0. `zero_on_single_row` is set at parse time for Oracle's VARIANCE.
+     _sql_names = ["VARIANCE", "VARIANCE_SAMP", "VAR_SAMP"]
++    arg_types = {"this": True, "zero_on_single_row": False}
+ 
+ 
+ class VariancePop(Expression, AggFunc):
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 0b57afd..aa28b04 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -470,6 +470,10 @@ class Generator:
+     # Whether conditions require booleans WHERE x = 0 vs WHERE x
+     ENSURE_BOOLS = False
+ 
++    # Whether VARIANCE(x) returning 0 for a single non-NULL value (Oracle) can be generated as-is.
++    # If not, it is rewritten to CASE WHEN COUNT(x) = 1 THEN 0 ELSE <sample variance>(x) END.
++    SUPPORTS_ZERO_ON_SINGLE_ROW_VARIANCE = False
++
+     # Whether the "RECURSIVE" keyword is required when defining recursive CTEs
+     CTE_RECURSIVE_KEYWORD_REQUIRED = True
+ 
+@@ -1014,9 +1018,9 @@ class Generator:
+         if copy:
+             expression = expression.copy()
+ 
++        self.unsupported_messages = []
+         expression = self.preprocess(expression)
+ 
+-        self.unsupported_messages = []
+         sql = self.sql(expression).strip()
+ 
+         if self.pretty:
+@@ -1042,8 +1046,41 @@ class Generator:
+ 
+             expression = sqlglot.transforms.ensure_bools(expression)
+ 
++        if not self.SUPPORTS_ZERO_ON_SINGLE_ROW_VARIANCE:
++            self._expand_zero_on_single_row_variance(expression)
++
+         return expression
+ 
++    def _expand_zero_on_single_row_variance(self, expression: exp.Expr) -> None:
++        """Rewrites Oracle's VARIANCE (0 on a single row) into portable SQL, in place."""
++        for variance in list(expression.find_all(exp.Variance)):
++            if not variance.args.get("zero_on_single_row"):
++                continue
++
++            if isinstance(variance.parent, (exp.Window, exp.Filter)):
++                self.unsupported(
++                    f"{self.dialect.__class__.__name__} VARIANCE with a window or FILTER clause "
++                    "cannot be expressed in this dialect"
++                )
++                continue
++
++            arg = variance.this
++            single_row_check = exp.EQ(
++                this=exp.Count(this=arg.copy()),
++                expression=exp.Literal.number(1),
++            )
++            variance.replace(
++                exp.Case(
++                    ifs=[
++                        exp.If(
++                            this=single_row_check,
++                            true=exp.Literal.number(0),
++                        )
++                    ],
++                    default=exp.Variance(this=arg.copy()),
++                )
++            )
++
+     def _move_ctes_to_top_level(self, expression: E) -> E:
+         if (
+             not expression.parent
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index a4da652..375f982 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -25,6 +25,7 @@ def _trim_sql(self: OracleGenerator, expression: exp.Trim) -> str:
+ 
+ class OracleGenerator(generator.Generator):
+     SELECT_KINDS = ()
++    SUPPORTS_ZERO_ON_SINGLE_ROW_VARIANCE = True
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     LOCKING_READS_SUPPORTED = True
+@@ -114,6 +115,7 @@ class OracleGenerator(generator.Generator):
+         ),
+         exp.UtcTimestamp: rename_func("UTC_TIMESTAMP"),
+         exp.UtcTime: rename_func("UTC_TIME"),
++        exp.Variance: lambda self, e: self._variance_sql(e),
+         exp.VariancePop: rename_func("VAR_POP"),
+         exp.Systimestamp: lambda self, e: "SYSTIMESTAMP",
+         exp.TableSpaceProperty: lambda self, e: f"TABLESPACE {self.sql(e, 'this')}",
+@@ -127,6 +129,16 @@ class OracleGenerator(generator.Generator):
+         exp.StorageProperty: exp.Properties.Location.POST_SCHEMA,
+     }
+ 
++    def _variance_sql(self, expression: exp.Variance) -> str:
++        # Oracle's VARIANCE returns 0 for a single row, VAR_SAMP returns NULL (and takes no DISTINCT)
++        if expression.args.get("zero_on_single_row"):
++            return self.func("VARIANCE", expression.this)
++
++        if isinstance(expression.this, exp.Distinct):
++            self.unsupported("VAR_SAMP does not support DISTINCT in Oracle")
++
++        return self.func("VAR_SAMP", expression.this)
++
+     def physicalproperty_sql(self, expression: exp.PhysicalProperty) -> str:
+         value = self.sql(expression, "value")
+         return f"{expression.name}{f' {value}' if value else ''}"
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 7bd3cd8..9bb9cf6 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -74,6 +74,7 @@ class OracleParser(parser.Parser):
+         "TO_TIMESTAMP": _build_to_timestamp,
+         "TO_DATE": _build_str_to_time(exp.StrToDate),
+         "TRUNC": build_formatted_trunc,
++        "VARIANCE": lambda args: exp.Variance(this=seq_get(args, 0), zero_on_single_row=True),
+     }
+ 
+     NO_PAREN_FUNCTION_PARSERS = {

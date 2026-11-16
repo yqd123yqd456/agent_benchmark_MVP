@@ -1,0 +1,112 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 2e446af..d191fce 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -2119,6 +2119,14 @@ class IfBlock(Expression):
+     arg_types = {"this": True, "true": True, "false": False}
+ 
+ 
++class CaseBlock(Expression):
++    arg_types = {"this": False, "ifs": True, "default": False}
++
++
++class CaseBlockWhen(Expression):
++    arg_types = {"this": True, "expressions": True}
++
++
+ class WhileBlock(Expression):
+     arg_types = {"this": True, "body": True}
+ 
+diff --git a/sqlglot/generators/trino.py b/sqlglot/generators/trino.py
+index 69ee4e3..399b7d1 100644
+--- a/sqlglot/generators/trino.py
++++ b/sqlglot/generators/trino.py
+@@ -82,6 +82,20 @@ class TrinoGenerator(PrestoGenerator):
+ 
+         return f"{' '.join(branches)} END IF"
+ 
++    def caseblock_sql(self, expression: exp.CaseBlock) -> str:
++        operand = self.sql(expression, "this")
++        operand = f" {operand}" if operand else ""
++        branches = [
++            f"WHEN {self.sql(branch, 'this')} THEN {self.sql(branch, 'expressions')};"
++            for branch in expression.args["ifs"]
++        ]
++
++        default = expression.args.get("default")
++        if default:
++            branches.append(f"ELSE {self.sql(default)};")
++
++        return f"CASE{operand} {' '.join(branches)} END CASE"
++
+     def jsonextract_sql(self, expression: exp.JSONExtract) -> str:
+         if not expression.args.get("json_query"):
+             return super().jsonextract_sql(expression)
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index 27a3f1d..11f0d55 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -146,6 +146,53 @@ class TrinoParser(PrestoParser):
+ 
+         return self.expression(exp.Block(expressions=statements, begin=True))
+ 
++    def _parse_routine_case(self) -> exp.CaseBlock:
++        # https://trino.io/docs/current/udf/sql/case.html
++        self._match(TokenType.CASE)
++        if self._match(TokenType.WHEN, advance=False):
++            operand = None
++        else:
++            operand = self._parse_disjunction()
++
++        if not self._match(TokenType.WHEN):
++            self.raise_error("Expected WHEN in CASE statement")
++
++        branches = []
++        while True:
++            condition = self._parse_disjunction()
++            self._match(TokenType.THEN)
++            statements = self._parse_routine_statements("WHEN", "ELSE", "END")
++            branches.append(
++                self.expression(
++                    exp.CaseBlockWhen(
++                        this=condition,
++                        expressions=self.expression(exp.Block(expressions=statements)),
++                    )
++                )
++            )
++
++            # _parse_routine_statements consumes the terminator, just like the
++            # IF parser relies on its consumed ELSEIF/ELSE marker.
++            if self._prev.text.upper() == "WHEN":
++                continue
++            if self._prev.text.upper() == "ELSE":
++                default = self.expression(
++                    exp.Block(expressions=self._parse_routine_statements("END"))
++                )
++                break
++            if self._prev.text.upper() == "END":
++                default = None
++                break
++
++            self.raise_error("Expected WHEN, ELSE, or END in CASE statement")
++            default = None
++            break
++
++        if not self._match(TokenType.CASE):
++            self.raise_error("Expected END CASE after CASE statement")
++
++        return self.expression(exp.CaseBlock(this=operand, ifs=branches, default=default))
++
+     def _parse_routine_if(self) -> exp.IfBlock:
+         # https://trino.io/docs/current/udf/sql/if.html
+         # ELSEIF chains nest into `false` rather than a flat list, reusing the
+@@ -184,6 +231,9 @@ class TrinoParser(PrestoParser):
+         if self._match_text_seq("IF"):
+             return self._parse_routine_if()
+ 
++        if self._match(TokenType.CASE, advance=False):
++            return self._parse_routine_case()
++
+         if self._match(TokenType.DECLARE):
+             return self._parse_declare()
+ 

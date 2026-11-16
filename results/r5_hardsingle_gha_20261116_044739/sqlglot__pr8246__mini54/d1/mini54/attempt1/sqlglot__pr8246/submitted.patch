@@ -1,0 +1,93 @@
+diff --git a/sqlglot/optimizer/qualify_tables.py b/sqlglot/optimizer/qualify_tables.py
+index 8099294..6f55c80 100644
+--- a/sqlglot/optimizer/qualify_tables.py
++++ b/sqlglot/optimizer/qualify_tables.py
+@@ -178,6 +178,18 @@ def qualify_tables(
+                         function_columns = ensure_list(source.alias_or_name)
+                         source.set("alias", None)
+                         name = ""
++                elif isinstance(table_this, exp.TableFromRows):
++                    table_function = table_this.this
++                    if not table_alias:
++                        function_columns = ensure_list(
++                            dialect.DEFAULT_FUNCTIONS_COLUMN_NAMES.get(type(table_function))
++                        )
++                    elif columns := table_alias.columns:
++                        function_columns = columns
++                    elif type(table_function) in dialect.DEFAULT_FUNCTIONS_COLUMN_NAMES:
++                        function_columns = ensure_list(source.alias_or_name)
++                        source.set("alias", None)
++                        name = ""
+ 
+                 _set_alias(
+                     source,
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 8ac3b28..5bcbe3a 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -9,12 +9,9 @@ from sqlglot.tokens import TokenType
+ 
+ 
+ class StarRocksParser(MySQLParser):
+-    # StarRocks supports LEFT SEMI JOIN and LEFT ANTI JOIN natively
+-    # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_JOIN/
+-    TABLE_ALIAS_TOKENS = MySQLParser.TABLE_ALIAS_TOKENS - {TokenType.ANTI, TokenType.SEMI}
+-
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
++        "TABLE": lambda args: exp.TableFromRows(this=seq_get(args, 0)),
+         "ADDDATE": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+         "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+         "DATE_SUB": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
+@@ -28,11 +25,13 @@ class StarRocksParser(MySQLParser):
+         ),
+         "ARRAY_FLATTEN": exp.Flatten.from_arg_list,
+         "REGEXP": exp.RegexpLike.from_arg_list,
+-        # StarRocks' MAP() is a variadic constructor: MAP(k1, v1, k2, v2, ...)
+-        # https://docs.starrocks.io/docs/sql-reference/sql-functions/map-functions/map/
+         "MAP": parser.build_var_map,
+     }
+ 
++    DEFAULT_FUNCTIONS_COLUMN_NAMES = {
++        exp.GenerateSeries: "generate_series",
++    }
++
+     PROPERTY_PARSERS = {
+         **MySQLParser.PROPERTY_PARSERS,
+         "PROPERTIES": lambda self: self._parse_wrapped_properties(),
+@@ -41,6 +40,35 @@ class StarRocksParser(MySQLParser):
+         "REFRESH": lambda self: self._parse_refresh_property(),
+     }
+ 
++    def _parse_table(
++        self,
++        schema: bool = False,
++        joins: bool = False,
++        alias_tokens: t.Collection[TokenType] | None = None,
++        parse_bracket: bool = False,
++        is_db_reference: bool = False,
++        parse_partition: bool = False,
++        consume_pipe: bool = False,
++    ) -> exp.Expr | None:
++        table = super()._parse_table(
++            schema=schema,
++            joins=joins,
++            alias_tokens=alias_tokens,
++            parse_bracket=parse_bracket,
++            is_db_reference=is_db_reference,
++            parse_partition=parse_partition,
++            consume_pipe=consume_pipe,
++        )
++
++        if isinstance(table, exp.Table) and isinstance(table.this, exp.TableFromRows):
++            table_from_rows = table.this
++            for arg in exp.TableFromRows.arg_types:
++                if arg != "this":
++                    table_from_rows.set(arg, table.args.get(arg))
++            table = table_from_rows
++
++        return table
++
+     def _parse_rollup_property(self) -> exp.RollupProperty:
+         # ROLLUP (rollup_name (col1, col2) [FROM from_index] [PROPERTIES (...)], ...)
+         def parse_rollup_index() -> exp.RollupIndex:

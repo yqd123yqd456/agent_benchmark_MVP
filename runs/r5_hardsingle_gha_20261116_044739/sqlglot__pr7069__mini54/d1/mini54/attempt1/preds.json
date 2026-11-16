@@ -1,0 +1,7 @@
+{
+  "sqlglot__pr7069": {
+    "model_name_or_path": "openai/gpt-5.4-mini",
+    "instance_id": "sqlglot__pr7069",
+    "model_patch": "diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py\nindex 2a84f88..f30cac4 100644\n--- a/sqlglot/dialects/duckdb.py\n+++ b/sqlglot/dialects/duckdb.py\n@@ -1899,6 +1899,20 @@ class DuckDB(Dialect):\n         SUPPORTS_LIKE_QUANTIFIERS = False\n         SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True\n \n+        def _array_distinct_sql(self, expression):\n+            arr = self.sql(expression.expressions[0])\n+            filtered = f\"LIST_FILTER({arr}, _u -> NOT _u IS NULL)\"\n+            return (\n+                f\"CASE WHEN ARRAY_LENGTH({arr}) <> LIST_COUNT({arr}) \"\n+                f\"THEN LIST_APPEND(LIST_DISTINCT({filtered}), NULL) \"\n+                f\"ELSE LIST_DISTINCT({arr}) END\"\n+            )\n+\n+        def anonymous_sql(self, expression):\n+            if expression.this and expression.this.upper() == \"ARRAY_DISTINCT\":\n+                return self._array_distinct_sql(expression)\n+            return super().anonymous_sql(expression)\n+\n         TRANSFORMS = {\n             **generator.Generator.TRANSFORMS,\n             exp.AnyValue: _anyvalue_sql,\n"
+  }
+}

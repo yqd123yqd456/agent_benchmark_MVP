@@ -1,0 +1,25 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 2a84f88..f30cac4 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1899,6 +1899,20 @@ class DuckDB(Dialect):
+         SUPPORTS_LIKE_QUANTIFIERS = False
+         SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True
+ 
++        def _array_distinct_sql(self, expression):
++            arr = self.sql(expression.expressions[0])
++            filtered = f"LIST_FILTER({arr}, _u -> NOT _u IS NULL)"
++            return (
++                f"CASE WHEN ARRAY_LENGTH({arr}) <> LIST_COUNT({arr}) "
++                f"THEN LIST_APPEND(LIST_DISTINCT({filtered}), NULL) "
++                f"ELSE LIST_DISTINCT({arr}) END"
++            )
++
++        def anonymous_sql(self, expression):
++            if expression.this and expression.this.upper() == "ARRAY_DISTINCT":
++                return self._array_distinct_sql(expression)
++            return super().anonymous_sql(expression)
++
+         TRANSFORMS = {
+             **generator.Generator.TRANSFORMS,
+             exp.AnyValue: _anyvalue_sql,

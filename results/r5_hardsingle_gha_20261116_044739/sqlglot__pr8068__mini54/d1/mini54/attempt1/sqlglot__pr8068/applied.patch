@@ -1,0 +1,85 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 2e446af..a6c9810 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -2119,6 +2119,10 @@ class IfBlock(Expression):
+     arg_types = {"this": True, "true": True, "false": False}
+ 
+ 
++class CaseBlock(Expression):
++    arg_types = {"this": False, "ifs": True, "default": False}
++
++
+ class WhileBlock(Expression):
+     arg_types = {"this": True, "body": True}
+ 
+diff --git a/sqlglot/generators/trino.py b/sqlglot/generators/trino.py
+index 69ee4e3..0e23994 100644
+--- a/sqlglot/generators/trino.py
++++ b/sqlglot/generators/trino.py
+@@ -64,6 +64,20 @@ class TrinoGenerator(PrestoGenerator):
+         body = self.sql(expression, "expression")
+         return f"FUNCTION {self.sql(expression, 'this')}{characteristics_sql}{with_sql} {body}"
+ 
++    def caseblock_sql(self, expression: exp.CaseBlock) -> str:
++        this = self.sql(expression, "this")
++        branches = [f"CASE {this}" if this else "CASE"]
++
++        for e in expression.args["ifs"]:
++            branches.append(f"WHEN {self.sql(e, 'this')} THEN {self.sql(e, 'true')};")
++
++        default = expression.args.get("default")
++        if default is not None:
++            branches.append(f"ELSE {self.sql(default)};")
++
++        branches.append("END CASE")
++        return " ".join(branches)
++
+     def ifblock_sql(self, expression: exp.IfBlock) -> str:
+         # ELSEIF chains are nested into `false` at parse time (see
+         # TrinoParser._parse_routine_if), so this flattens them back out rather
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index 27a3f1d..70a2d7a 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -146,6 +146,30 @@ class TrinoParser(PrestoParser):
+ 
+         return self.expression(exp.Block(expressions=statements, begin=True))
+ 
++    def _parse_routine_case(self) -> exp.CaseBlock:
++        this = None
++        if not self._match_text_seq("WHEN"):
++            this = self._parse_disjunction()
++            self._match_text_seq("WHEN")
++
++        ifs = []
++        default = None
++
++        while True:
++            condition = self._parse_disjunction()
++            self._match_text_seq("THEN")
++            true = self._parse_routine_statements("WHEN", "ELSE", "END")
++            ifs.append(self.expression(exp.If(this=condition, true=self.expression(exp.Block(expressions=true)))))
++
++            if self._prev.text.upper() != "WHEN":
++                break
++
++        if self._prev.text.upper() == "ELSE":
++            default = self.expression(exp.Block(expressions=self._parse_routine_statements("END")))
++
++        self._match_text_seq("CASE")
++        return self.expression(exp.CaseBlock(this=this, ifs=ifs, default=default))
++
+     def _parse_routine_if(self) -> exp.IfBlock:
+         # https://trino.io/docs/current/udf/sql/if.html
+         # ELSEIF chains nest into `false` rather than a flat list, reusing the
+@@ -181,6 +205,9 @@ class TrinoParser(PrestoParser):
+         if self._match_text_seq("RETURN"):
+             return self.expression(exp.Return(this=self._parse_disjunction()))
+ 
++        if self._match_text_seq("CASE"):
++            return self._parse_routine_case()
++
+         if self._match_text_seq("IF"):
+             return self._parse_routine_if()
+ 

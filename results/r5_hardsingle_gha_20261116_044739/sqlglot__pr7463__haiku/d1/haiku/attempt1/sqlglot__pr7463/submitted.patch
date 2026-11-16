@@ -1,0 +1,129 @@
+diff --git a/sqlglot/expressions/functions.py b/sqlglot/expressions/functions.py
+index 4f52069..3fa7c5d 100644
+--- a/sqlglot/expressions/functions.py
++++ b/sqlglot/expressions/functions.py
+@@ -356,6 +356,18 @@ class Predict(Expression, Func):
+     arg_types = {"this": True, "expression": True, "params_struct": False}
+ 
+ 
++class AIGenerate(Expression, Func):
++    """
++    BigQuery `ML.GENERATE_*` / `AI.GENERATE_*` functions, e.g.
++    `AI.GENERATE_TEXT(MODEL <model>, <input>, <settings>)`.
++
++    The `ML.`/`AI.` namespace is carried by the enclosing `Dot`; `name` is the function name,
++    e.g. "GENERATE_TEXT".
++    """
++
++    arg_types = {"this": True, "expression": True, "params_struct": False, "name": True}
++
++
+ class VectorSearch(Expression, Func):
+     arg_types = {
+         "this": True,
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index b342ed1..73d2269 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -4658,6 +4658,19 @@ class Generator:
+     def predict_sql(self, expression: exp.Predict) -> str:
+         return self._ml_sql(expression, "PREDICT")
+ 
++    def aigenerate_sql(self, expression: exp.AIGenerate) -> str:
++        name = expression.args["name"]
++        model = f"MODEL {self.sql(expression, 'this')}"
++
++        input_expr = expression.expression
++        if isinstance(input_expr, exp.Table):
++            input_sql = f"TABLE {self.sql(input_expr)}"
++        else:
++            input_sql = self.sql(input_expr)
++
++        parameters = self.sql(expression, "params_struct") or None
++        return self.func(name, model, input_sql, parameters)
++
+     def generateembedding_sql(self, expression: exp.GenerateEmbedding) -> str:
+         name = "GENERATE_TEXT_EMBEDDING" if expression.args.get("is_text") else "GENERATE_EMBEDDING"
+         return self._ml_sql(expression, name)
+diff --git a/sqlglot/parsers/bigquery.py b/sqlglot/parsers/bigquery.py
+index 27944c1..7cde529 100644
+--- a/sqlglot/parsers/bigquery.py
++++ b/sqlglot/parsers/bigquery.py
+@@ -268,6 +268,10 @@ class BigQueryParser(parser.Parser):
+         "WEEK": lambda args: exp.WeekStart(this=exp.var(seq_get(args, 0))),
+     }
+ 
++    AI_GENERATE_FUNCTIONS: t.ClassVar = frozenset(
++        ("GENERATE_TEXT", "GENERATE_TABLE", "GENERATE_BOOL", "GENERATE_INT", "GENERATE_DOUBLE")
++    )
++
+     FUNCTION_PARSERS = {
+         **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != "TRIM"},
+         "ARRAY": lambda self: self.expression(
+@@ -282,6 +286,10 @@ class BigQueryParser(parser.Parser):
+         "FEATURES_AT_TIME": lambda self: self._parse_features_at_time(),
+         "GENERATE_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding),
+         "GENERATE_TEXT_EMBEDDING": lambda self: self._parse_ml(exp.GenerateEmbedding, is_text=True),
++        **{
++            name: (lambda self, name=name: self._parse_ai_generate(name))
++            for name in AI_GENERATE_FUNCTIONS
++        },
+         "VECTOR_SEARCH": lambda self: self._parse_vector_search(),
+         "FORECAST": lambda self: self._parse_forecast(),
+     }
+@@ -593,6 +601,55 @@ class BigQueryParser(parser.Parser):
+             )
+         )
+ 
++    def _parse_function_call(
++        self,
++        functions: dict[str, t.Callable] | None = None,
++        anonymous: bool = False,
++        optional_parens: bool = True,
++        any_token: bool = False,
++    ) -> exp.Expr | None:
++        # Qualified calls such as AI.GENERATE_TEXT(...) in a projection are parsed via the column
++        # ops path, which marks them as anonymous. Still use the dedicated parser for these names.
++        if (
++            anonymous
++            and self._curr
++            and self._prev
++            and self._prev.token_type == TokenType.DOT
++            and self._curr.text.upper() in self.AI_GENERATE_FUNCTIONS
++        ):
++            anonymous = False
++
++        return super()._parse_function_call(
++            functions=functions,
++            anonymous=anonymous,
++            optional_parens=optional_parens,
++            any_token=any_token,
++        )
++
++    def _parse_ai_generate(self, name: str) -> exp.AIGenerate:
++        self._match_text_seq("MODEL")
++        this = self._parse_table()
++
++        self._match(TokenType.COMMA)
++
++        if self._match(TokenType.TABLE):
++            expression = self._parse_table()
++        else:
++            expression = self._parse_lambda()
++
++        params_struct = None
++        if self._match(TokenType.COMMA):
++            params_struct = self._parse_bitwise()
++
++        return self.expression(
++            exp.AIGenerate(
++                this=this,
++                expression=expression,
++                params_struct=params_struct,
++                name=name,
++            )
++        )
++
+     def _parse_translate(self) -> exp.Translate | exp.MLTranslate:
+         # Check if this is ML.TRANSLATE by looking at previous tokens
+         token = seq_get(self._tokens, self._index - 4)

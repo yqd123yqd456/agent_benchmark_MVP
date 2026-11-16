@@ -1,0 +1,93 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index b9e0d31..aec0c31 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -128,6 +128,19 @@ def _apply_base64_alphabet_replacements(
+     return result
+ 
+ 
++def _array_slice_sql(self: DuckDB.Generator, expression: exp.ArraySlice) -> str:
++    start = expression.args.get("start")
++    end = expression.args.get("end")
++
++    if expression.args.get("zero_based"):
++        if start is not None:
++            start = exp.Case(ifs=[exp.If(this=exp.GTE(this=start.copy(), expression=exp.Literal.number(0)), true=exp.Add(this=start.copy(), expression=exp.Literal.number(1)))], default=start.copy())
++        if end is not None:
++            end = exp.Case(ifs=[exp.If(this=exp.LT(this=end.copy(), expression=exp.Literal.number(0)), true=exp.Sub(this=end.copy(), expression=exp.Literal.number(1)))], default=end.copy())
++
++    return self.func("ARRAY_SLICE", expression.this, start, end, expression.args.get("step"))
++
++
+ def _base64_decode_sql(self: DuckDB.Generator, expression: exp.Expr, to_string: bool) -> str:
+     """
+     Transpile Snowflake BASE64_DECODE_STRING/BINARY to DuckDB.
+@@ -1866,6 +1879,32 @@ class DuckDB(Dialect):
+             return super()._parse_primary()
+ 
+     class Generator(generator.Generator):
++
++
++        def _index_offset(self, index: t.Optional[exp.Expr], start: bool, zero_based: t.Optional[bool]) -> t.Optional[exp.Expr]:
++            if not zero_based or index is None:
++                return index
++
++            if start:
++                return exp.Case(
++                    ifs=[
++                        exp.If(
++                            this=exp.GTE(this=index.copy(), expression=exp.Literal.number(0)),
++                            true=exp.Add(this=index.copy(), expression=exp.Literal.number(1)),
++                        )
++                    ],
++                    default=index.copy(),
++                )
++
++            return exp.Case(
++                ifs=[
++                    exp.If(
++                        this=exp.LT(this=index.copy(), expression=exp.Literal.number(0)),
++                        true=exp.Sub(this=index.copy(), expression=exp.Literal.number(1)),
++                    )
++                ],
++                default=index.copy(),
++            )
+         PARAMETER_TOKEN = "$"
+         NAMED_PLACEHOLDER_TOKEN = "$"
+         JOIN_HINTS = False
+@@ -1927,6 +1966,7 @@ class DuckDB(Dialect):
+                 else self.func("ARRAY_POSITION", e.this, e.expression)
+             ),
+             exp.ArrayRemoveAt: _array_remove_at_sql,
++            exp.ArraySlice: _array_slice_sql,
+             exp.ArrayRemove: remove_from_array_using_filter,
+             exp.ArraySort: _array_sort_sql,
+             exp.ArrayPrepend: array_append_sql("LIST_PREPEND", swap_params=True),
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index cf2d13e..b324f77 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -226,6 +226,10 @@ def _build_if_from_zeroifnull(args: t.List) -> exp.If:
+     return exp.If(this=cond, true=exp.Literal.number(0), false=seq_get(args, 0))
+ 
+ 
++def _build_array_slice(args: t.List) -> exp.ArraySlice:
++    return exp.ArraySlice(this=seq_get(args, 0), start=seq_get(args, 1), end=seq_get(args, 2), zero_based=True)
++
++
+ def _build_search(args: t.List) -> exp.Search:
+     kwargs = {
+         "this": seq_get(args, 0),
+diff --git a/sqlglot/expressions/array.py b/sqlglot/expressions/array.py
+index 9f77cb2..628b779 100644
+--- a/sqlglot/expressions/array.py
++++ b/sqlglot/expressions/array.py
+@@ -84,7 +84,7 @@ class ArrayReverse(Expression, Func):
+ 
+ 
+ class ArraySlice(Expression, Func):
+-    arg_types = {"this": True, "start": True, "end": False, "step": False}
++    arg_types = {"this": True, "start": True, "end": False, "step": False, "zero_based": False}
+ 
+ 
+ class ArraySort(Expression, Func):

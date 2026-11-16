@@ -1,0 +1,87 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index ccf22dd..86013f0 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -621,6 +621,8 @@ class Generator:
+         exp.DType.SMALLDATETIME: "TIMESTAMP",
+     }
+ 
++    TYPE_MAPPING_PARAMETRIZED: t.ClassVar[dict[exp.DType, tuple[int, ...] | None]] = {}
++
+     UNSUPPORTED_TYPES: t.ClassVar[set[exp.DType]] = set()
+ 
+     TIME_PART_SINGULARS: t.ClassVar = {
+@@ -1636,6 +1638,18 @@ class Generator:
+         specifier = f" {specifier}" if specifier and self.DATA_TYPE_SPECIFIERS_ALLOWED else ""
+         return f"{this}{specifier}"
+ 
++    def _cap_datatype_parameters(self, type_value: exp.DType, params: list[exp.Expression]) -> str:
++        if type_value not in {exp.DType.DECIMAL, exp.DType.DECFLOAT, exp.DType.BIGDECIMAL}:
++            return self.expressions(exp.Tuple(expressions=params), flat=True)
++
++        capped = []
++        for param in params:
++            if isinstance(param, exp.Literal) and not param.is_string and param.this.isdigit():
++                capped.append(str(min(int(param.this), 38)))
++            else:
++                capped.append(self.sql(param))
++        return ", ".join(capped)
++
+     def datatype_sql(self, expression: exp.DataType) -> str:
+         nested = ""
+         values = ""
+@@ -1667,6 +1681,18 @@ class Generator:
+                 else type_value
+             )
+ 
++        if interior and isinstance(type_value, exp.DType):
++            if type_value in self.TYPE_MAPPING_PARAMETRIZED:
++                default_params = self.TYPE_MAPPING_PARAMETRIZED[type_value]
++                params = expression.expressions
++                if params:
++                    interior = self._cap_datatype_parameters(type_value, params)
++                elif default_params is not None:
++                    interior = ", ".join(str(v) for v in default_params)
++            elif type_value == exp.DType.BIGDECIMAL and type_sql == "DECIMAL(38, 5)":
++                interior = self._cap_datatype_parameters(type_value, expression.expressions)
++                type_sql = "DECIMAL"
++
+         if interior:
+             if expr_nested:
+                 nested = f"{self.STRUCT_DELIMITER[0]}{interior}{self.STRUCT_DELIMITER[1]}"
+@@ -3717,9 +3743,16 @@ class Generator:
+         parent = expression.parent
+         is_qualified = isinstance(parent, exp.Dot) and expression is parent.expression
+ 
+-        return self.func(
+-            self.sql(expression, "this"), *expression.expressions, normalize=not is_qualified
+-        )
++        func_name = self.sql(expression, "this")
++        if func_name.upper() in {"BIGNUMERIC", "BIGDECIMAL"}:
++            type_sql = self.TYPE_MAPPING.get(exp.DType.BIGDECIMAL, "DECIMAL(38, 5)")
++            params = expression.expressions
++            if params:
++                params_sql = self._cap_datatype_parameters(exp.DType.BIGDECIMAL, params)
++                return f"{type_sql[:7]}({params_sql})" if type_sql.startswith("DECIMAL") else f"{type_sql}({params_sql})"
++            return type_sql
++
++        return self.func(func_name, *expression.expressions, normalize=not is_qualified)
+ 
+     def paren_sql(self, expression: exp.Paren) -> str:
+         sql = self.seg(self.indent(self.sql(expression, "this")), sep="")
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index f40beac..9b2f3e8 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1722,6 +1722,11 @@ class DuckDBGenerator(generator.Generator):
+         exp.JSONPathWildcard,
+     }
+ 
++    TYPE_MAPPING_PARAMETRIZED = {
++        exp.DType.DECFLOAT: (38, 5),
++        exp.DType.BIGDECIMAL: (38, 5),
++    }
++
+     TYPE_MAPPING = {
+         **generator.Generator.TYPE_MAPPING,
+         exp.DType.BINARY: "BLOB",

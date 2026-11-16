@@ -1,0 +1,64 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..777717e 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -588,6 +588,38 @@ def _cast_to_varchar(arg: t.Optional[exp.Expression]) -> t.Optional[exp.Expressi
+     return arg
+ 
+ 
++_ISO_WEEKDAY_NAMES = (
++    "MONDAY",
++    "TUESDAY",
++    "WEDNESDAY",
++    "THURSDAY",
++    "FRIDAY",
++    "SATURDAY",
++    "SUNDAY",
++)
++
++
++def _next_previous_day_target(generator: DuckDB.Generator, day: exp.Expression) -> str:
++    """
++    Returns the ISO weekday number (Monday = 1 ... Sunday = 7) of the weekday named by `day`.
++    A string literal is resolved at transpile time; any other expression is resolved with a CASE
++    expression that matches the weekday name by its leading letters, case-insensitively.
++    """
++    if isinstance(day, exp.Literal) and day.is_string:
++        name = day.this.upper()
++        if name:
++            for index, weekday in enumerate(_ISO_WEEKDAY_NAMES, start=1):
++                if weekday.startswith(name):
++                    return str(index)
++
++    day_sql = generator.sql(day)
++    branches = " ".join(
++        f"WHEN STARTS_WITH(UPPER({day_sql}), '{weekday[:2]}') THEN {index}"
++        for index, weekday in enumerate(_ISO_WEEKDAY_NAMES, start=1)
++    )
++    return f"CASE {branches} END"
++
++
+ def _cast_to_boolean(arg: t.Optional[exp.Expression]) -> t.Optional[exp.Expression]:
+     if arg and not arg.is_type(exp.DataType.Type.BOOLEAN):
+         return exp.cast(arg, exp.DataType.Type.BOOLEAN)
+@@ -2331,6 +2363,20 @@ class DuckDB(Dialect):
+ 
+             return self.func("STRUCT_INSERT", this, kv_sql)
+ 
++        def nextday_sql(self, expression: exp.NextDay) -> str:
++            date_sql = self.sql(expression, "this")
++            target = _next_previous_day_target(self, expression.expression)
++            return (
++                f"CAST({date_sql} + INTERVAL (((({target} - ISODOW({date_sql})) + 6) % 7) + 1) DAY AS DATE)"
++            )
++
++        def previousday_sql(self, expression: exp.PreviousDay) -> str:
++            date_sql = self.sql(expression, "this")
++            target = _next_previous_day_target(self, expression.expression)
++            return (
++                f"CAST({date_sql} - INTERVAL ((((ISODOW({date_sql}) - {target}) + 6) % 7) + 1) DAY AS DATE)"
++            )
++
+         def startswith_sql(self, expression: exp.StartsWith) -> str:
+             return self.func(
+                 "STARTS_WITH",

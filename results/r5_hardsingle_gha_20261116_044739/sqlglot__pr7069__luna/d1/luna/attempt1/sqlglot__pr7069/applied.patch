@@ -1,0 +1,43 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 2a84f88..3e62853 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -149,6 +149,26 @@ def _base64_decode_sql(self: DuckDB.Generator, expression: exp.Expression, to_st
+     return self.sql(input_expr)
+ 
+ 
++def _array_distinct_sql(self: DuckDB.Generator, expression: exp.Anonymous) -> str:
++    array = expression.expressions[0]
++    non_null_filter = self.func(
++        "LIST_FILTER",
++        array,
++        exp.Lambda(
++            this=exp.Not(this=exp.Is(this=exp.to_identifier("_u"), expression=exp.Null())),
++            expressions=[exp.to_identifier("_u")],
++        ),
++    )
++    distinct_non_null_items = self.func("LIST_DISTINCT", non_null_filter)
++    distinct_items = self.func("LIST_DISTINCT", array)
++
++    return (
++        f"CASE WHEN {self.func('ARRAY_LENGTH', array)} <> {self.func('LIST_COUNT', array)} "
++        f"THEN {self.func('LIST_APPEND', distinct_non_null_items, exp.Null())} "
++        f"ELSE {distinct_items} END"
++    )
++
++
+ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     """
+     DuckDB's LAST_DAY only supports finding the last day of a month.
+@@ -2700,6 +2720,11 @@ class DuckDB(Dialect):
+         def least_sql(self: DuckDB.Generator, expression: exp.Least) -> str:
+             return self._greatest_least_sql(expression)
+ 
++        def anonymous_sql(self, expression: exp.Anonymous) -> str:
++            if expression.name.upper() == "ARRAY_DISTINCT" and len(expression.expressions) == 1:
++                return _array_distinct_sql(self, expression)
++            return super().anonymous_sql(expression)
++
+         def lambda_sql(
+             self, expression: exp.Lambda, arrow_sep: str = "->", wrap: bool = True
+         ) -> str:
