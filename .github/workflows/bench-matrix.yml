@@ -1,0 +1,233 @@
+# One job per task x model of a round manifest, on standard GitHub-hosted runners.
+#   mode=selfcheck : no API calls. Grader check on one development task (base fails, reference
+#                    passes, empty patch fails) plus a scripted-agent pipeline run.
+#   mode=run       : real models. Each job: agent edits code -> patch exported -> fresh container
+#                    replay -> FAIL_TO_PASS / PASS_TO_PASS -> score.json. Then one aggregate job.
+# The benchmark code is checked out at the exact commit given in `sha`.
+# API keys are given only to the host step that runs the agent harness; task and scoring
+# containers run with --network none and receive no environment from the host.
+name: bench-matrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "selfcheck (no API) or run (real models)"
+        type: choice
+        options: [selfcheck, run]
+        default: selfcheck
+      sha:
+        description: "Full commit SHA of the benchmark code to run"
+        required: true
+      run_id:
+        description: "Run id (directory name of the evidence), e.g. r3_hl10_gha_20261116"
+        required: true
+      tag:
+        description: "Dispatch tag; use d2, d3 ... when re-dispatching part of the same run"
+        default: d1
+      manifest:
+        description: "Round manifest (path in the repository at `sha`)"
+        default: tasks/rounds/r3_hl10_actions.json
+      only:
+        description: "Comma-separated job keys (<instance>__<condition>) to run; empty = all"
+        default: ""
+      max_parallel:
+        description: "Upper bound of concurrent task jobs"
+        default: "10"
+      selfcheck_instance:
+        description: "Development task used by mode=selfcheck"
+        default: sqlglot__pr9088
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: bench-${{ inputs.run_id }}-${{ inputs.tag }}-${{ inputs.mode }}
+  cancel-in-progress: false
+
+env:
+  RUN_ID: ${{ inputs.run_id }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Check that the checkout is the requested commit
+        run: test "$(git rev-parse HEAD)" = "${{ inputs.sha }}" && git log --oneline -1
+      - id: plan
+        name: Job matrix, budgets and key presence (no key value is read)
+        env:
+          HAS_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          HAS_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_API_KEY != '' }}
+        run: python3 scripts/actions_plan.py --manifest "${{ inputs.manifest }}" --mode "${{ inputs.mode }}" --only "${{ inputs.only }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  selfcheck:
+    if: inputs.mode == 'selfcheck'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IID: ${{ inputs.selfcheck_instance }}
+      LOG_DIR: logs/actions/${{ inputs.run_id }}/selfcheck/${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare runner and images
+        run: bash scripts/actions_prepare.sh "$IID" "$LOG_DIR" 2 2 4g
+      - name: Grader check (base fails, reference passes, empty fails) compared with the recorded validation
+        run: >
+          python3 scripts/actions_selfcheck.py --instance-id "$IID" --out-dir "$LOG_DIR/grader"
+          --workers "$EVAL_WORKERS" --cpus "$EVAL_CPUS" --memory "$EVAL_MEMORY" | tee "$LOG_DIR/grader_check.log"
+      - name: Scripted-agent pipeline run (not a model, no API call)
+        if: inputs.selfcheck_instance == 'sqlglot__pr9088'
+        run: |
+          .venv/bin/python bench/round.py --run-id "$RUN_ID/selfcheck_scripted/$TAG" --instances "$IID" \
+            --condition a=scripted --scripted-config bench/configs/scripted_fix_pr9088.yaml \
+            --agent-workers 1 --agent-cpus 1 --agent-memory 3g \
+            --eval-jobs 1 --eval-workers "$EVAL_WORKERS" --eval-cpus "$EVAL_CPUS" --eval-memory "$EVAL_MEMORY" \
+            --step-limit 40 --wall-time 900 2>&1 | tee "$LOG_DIR/scripted_round.log"
+          cat "runs/$RUN_ID/selfcheck_scripted/$TAG/report.md" >> "$GITHUB_STEP_SUMMARY"
+          python3 -c "import json,sys; r=json.load(open('runs/$RUN_ID/selfcheck_scripted/$TAG/summary.json'))['final_rows']; print(r); sys.exit(0 if len(r)==1 and r[0]['category']=='resolved' else 1)"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ inputs.run_id }}-${{ inputs.tag }}-selfcheck
+          path: |
+            logs/actions/${{ inputs.run_id }}/selfcheck
+            runs/${{ inputs.run_id }}/selfcheck_scripted
+            results/${{ inputs.run_id }}/selfcheck_scripted
+          retention-days: 30
+          if-no-files-found: warn
+
+  task:
+    needs: plan
+    if: inputs.mode == 'run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    name: ${{ matrix.key }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.max_parallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      KEY: ${{ matrix.key }}
+      IID: ${{ matrix.instance_id }}
+      COND: ${{ matrix.condition }}
+      LOG_DIR: logs/actions/${{ inputs.run_id }}/${{ matrix.key }}/${{ inputs.tag }}
+      ROUND_ID: ${{ inputs.run_id }}/${{ matrix.key }}/${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: prepare
+        name: Prepare runner and images for this task
+        run: |
+          mkdir -p "$LOG_DIR"
+          echo "{\"phase\":\"prepare\",\"event\":\"start\",\"t\":$(date +%s.%N)}" >> "$LOG_DIR/phases.jsonl"
+          bash scripts/actions_prepare.sh "$IID" "$LOG_DIR" "${{ matrix.eval_workers }}" "${{ matrix.eval_cpus }}" "${{ matrix.eval_memory }}" 2>&1 | tee "$LOG_DIR/prepare.log"
+          echo "{\"phase\":\"prepare\",\"event\":\"end\",\"t\":$(date +%s.%N)}" >> "$LOG_DIR/phases.jsonl"
+      - id: reference
+        name: Reference patch must be resolved on this runner (no API call)
+        run: |
+          echo "{\"phase\":\"reference\",\"event\":\"start\",\"t\":$(date +%s.%N)}" >> "$LOG_DIR/phases.jsonl"
+          python3 eval/evaluate.py --instance-id "$IID" --reference --out-dir "$LOG_DIR/reference_check/$IID" \
+            --workers "$EVAL_WORKERS" --cpus "$EVAL_CPUS" --memory "$EVAL_MEMORY" | tee "$LOG_DIR/reference.json"
+          echo "{\"phase\":\"reference\",\"event\":\"end\",\"t\":$(date +%s.%N)}" >> "$LOG_DIR/phases.jsonl"
+          grep -q '"resolved": true' "$LOG_DIR/reference.json"
+      - id: task
+        name: Run (agent + grading, or grading of a saved patch)
+        env:
+          # Only the key of this job's provider; only this step sees it.
+          OPENAI_API_KEY: ${{ matrix.kind == 'agent' && matrix.provider == 'openai' && secrets.OPENAI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ matrix.kind == 'agent' && matrix.provider == 'anthropic' && (secrets.ANTHROPIC_API_KEY || secrets.CLAUDE_API_KEY) || '' }}
+        run: |
+          echo "{\"phase\":\"task\",\"event\":\"start\",\"t\":$(date +%s.%N)}" >> "$LOG_DIR/phases.jsonl"
+          set +e
+          if [ "${{ matrix.kind }}" = "grade_only" ]; then
+            python3 eval/evaluate.py --instance-id "$IID" --patch-file "${{ matrix.patch }}" \
+              --out-dir "results/$ROUND_ID/grade_only/$IID" \
+              --workers "$EVAL_WORKERS" --cpus "$EVAL_CPUS" --memory "$EVAL_MEMORY" 2>&1 | tee "$LOG_DIR/task.log"
+          else
+            .venv/bin/python bench/round.py --run-id "$ROUND_ID" --instances "$IID" \
+              --condition "$COND=${{ matrix.model }}" --provider-budget "${{ matrix.budget }}" \
+              --agent-workers 1 --agent-cpus "${{ matrix.agent_cpus }}" --agent-memory "${{ matrix.agent_memory }}" \
+              --eval-jobs 1 --eval-workers "$EVAL_WORKERS" --eval-cpus "$EVAL_CPUS" --eval-memory "$EVAL_MEMORY" \
+              --step-limit "${{ matrix.step_limit }}" --wall-time "${{ matrix.wall_time }}" 2>&1 | tee "$LOG_DIR/task.log"
+          fi
+          rc=${PIPESTATUS[0]}
+          echo "$rc" > "$LOG_DIR/task_rc"
+          echo "{\"phase\":\"task\",\"event\":\"end\",\"t\":$(date +%s.%N)}" >> "$LOG_DIR/phases.jsonl"
+          [ -f "runs/$ROUND_ID/report.md" ] && cat "runs/$ROUND_ID/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - id: finalize
+        name: Job record, remove reference patch copies, credential scan
+        if: always()
+        env:
+          OUTCOME_PREPARE: ${{ steps.prepare.outcome }}
+          OUTCOME_REFERENCE: ${{ steps.reference.outcome }}
+          OUTCOME_TASK: ${{ steps.task.outcome }}
+          META: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/actions_finalize.py --log-dir "$LOG_DIR" --meta "$META" \
+            --evidence "logs/actions/$RUN_ID/$KEY" "runs/$RUN_ID/$KEY" "results/$RUN_ID/$KEY" "dataset/$RUN_ID/$KEY"
+      - name: Upload evidence
+        if: always() && steps.finalize.outputs.scan_ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ inputs.run_id }}-${{ inputs.tag }}-${{ matrix.key }}
+          path: |
+            logs/actions/${{ inputs.run_id }}/${{ matrix.key }}
+            runs/${{ inputs.run_id }}/${{ matrix.key }}
+            results/${{ inputs.run_id }}/${{ matrix.key }}
+            dataset/${{ inputs.run_id }}/${{ matrix.key }}
+          retention-days: 30
+          if-no-files-found: warn
+
+  aggregate:
+    needs: [plan, task]
+    if: always() && inputs.mode == 'run' && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-${{ inputs.run_id }}-${{ inputs.tag }}-*
+          path: agg
+          merge-multiple: true
+      - name: Aggregate (runs even if some task jobs failed)
+        run: |
+          mkdir -p agg
+          python3 scripts/actions_aggregate.py --root agg --run-id "$RUN_ID" --manifest "${{ inputs.manifest }}" \
+            --only "${{ inputs.only }}" --out "agg/summary/$RUN_ID/$TAG" >> "$GITHUB_STEP_SUMMARY"
+          cat "agg/summary/$RUN_ID/$TAG/summary.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ inputs.run_id }}-${{ inputs.tag }}-summary
+          path: agg/summary
+          retention-days: 30
