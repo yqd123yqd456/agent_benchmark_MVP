@@ -1,0 +1,68 @@
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index ea604e5..d95bbd3 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -31,6 +31,28 @@ def _sha2_sql(self: Exasol.Generator, expression: exp.SHA2) -> str:
+     return self.func(func_name, expression.this)
+ 
+ 
++def _regexp_like_sql(self: Exasol.Generator, expression: exp.RegexpLike) -> str:
++    pattern = expression.expression
++    if not expression.args.get("full_match"):
++        if isinstance(pattern, exp.Literal) and pattern.is_string:
++            pattern = exp.Literal.string(f".*{pattern.this}.*")
++        else:
++            pattern = exp.Concat(
++                expressions=[exp.Literal.string(".*"), pattern, exp.Literal.string(".*")]
++            )
++
++    return f"{self.sql(expression, 'this')} REGEXP_LIKE {self.sql(pattern)}"
++
++
++def _parse_regexp_like(
++    self: Exasol.Parser, this: t.Optional[exp.Expression]
++) -> t.Optional[exp.Expression]:
++    expression = parser.binary_range_parser(exp.RegexpLike)(self, this)
++    if expression:
++        expression.set("full_match", True)
++    return expression
++
++
+ def _date_diff_sql(self: Exasol.Generator, expression: exp.DateDiff | exp.TsOrDsDiff) -> str:
+     unit = expression.text("unit").upper() or "DAY"
+ 
+@@ -295,6 +317,7 @@ class Exasol(Dialect):
+         KEYWORDS = {
+             **tokens.Tokenizer.KEYWORDS,
+             "USER": TokenType.CURRENT_USER,
++            "REGEXP_LIKE": TokenType.RLIKE,
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/if.htm
+             "ENDIF": TokenType.END,
+             "LONG VARCHAR": TokenType.TEXT,
+@@ -348,6 +371,7 @@ class Exasol(Dialect):
+             ),
+             "NOW": exp.CurrentTimestamp.from_arg_list,
+             "NULLIFZERO": _build_nullifzero,
++            "REGEXP_LIKE": exp.RegexpLike.from_arg_list,
+             "REGEXP_SUBSTR": exp.RegexpExtract.from_arg_list,
+             "REGEXP_REPLACE": lambda args: exp.RegexpReplace(
+                 this=seq_get(args, 0),
+@@ -364,6 +388,10 @@ class Exasol(Dialect):
+             "VAR_POP": exp.VariancePop.from_arg_list,
+             "ZEROIFNULL": _build_zeroifnull,
+         }
++        RANGE_PARSERS = {
++            **parser.Parser.RANGE_PARSERS,
++            TokenType.RLIKE: _parse_regexp_like,
++        }
+         CONSTRAINT_PARSERS = {
+             **parser.Parser.CONSTRAINT_PARSERS,
+             "COMMENT": lambda self: self.expression(
+@@ -472,6 +500,7 @@ class Exasol(Dialect):
+             exp.DateSub: _add_date_sql,
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/div.htm#DIV
+             exp.IntDiv: rename_func("DIV"),
++            exp.RegexpLike: _regexp_like_sql,
+             exp.TsOrDsDiff: _date_diff_sql,
+             exp.DateTrunc: _date_trunc_sql,
+             exp.DayOfWeek: lambda self, e: f"CAST(TO_CHAR({self.sql(e, 'this')}, 'D') AS INTEGER)",

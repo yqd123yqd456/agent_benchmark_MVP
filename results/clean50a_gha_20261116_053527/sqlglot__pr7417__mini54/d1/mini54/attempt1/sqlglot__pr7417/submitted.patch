@@ -1,0 +1,22 @@
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index ba9a657..fe2e23b 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -4009,6 +4009,17 @@ class DuckDBGenerator(generator.Generator):
+         result_sql = super().trim_sql(expression)
+         return _gen_with_cast_to_blob(self, expression, result_sql)
+ 
++    def trunc_sql(self, expression: exp.Trunc) -> str:
++        decimals = expression.args.get("decimals")
++
++        # DuckDB requires the scale argument to be an INT.
++        # Some dialects (e.g., Snowflake) allow non-integer scales and cast to an integer internally.
++        if decimals is not None and not (decimals.is_int or decimals.is_type(*exp.DataType.INTEGER_TYPES)):
++            expression = expression.copy()
++            expression.set("decimals", exp.cast(decimals, exp.DType.INT))
++
++        return self.func("TRUNC", expression.this, expression.args.get("decimals"))
++
+     def round_sql(self, expression: exp.Round) -> str:
+         this = expression.this
+         decimals = expression.args.get("decimals")
