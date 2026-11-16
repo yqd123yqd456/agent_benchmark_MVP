@@ -1,0 +1,76 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index 535dea0..854f7ad 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -414,6 +414,29 @@ class BigQuery(Dialect):
+ 
+     class Generator(generator.Generator):
+         INTERVAL_ALLOWS_PLURAL_FORM = False
++        WINDOW_ORDER_BY_NULLS_SUPPORTED = {
++            exp.FirstValue,
++            exp.LastValue,
++            exp.NthValue,
++            exp.Lag,
++            exp.Lead,
++            exp.CumeDist,
++            exp.DenseRank,
++            exp.Ntile,
++            exp.PercentRank,
++            exp.Rank,
++            exp.RowNumber,
++        }
++
++        def _window_order_by_supports_null_ordering(self, expression):
++            window = expression.find_ancestor(exp.Window)
++            if not isinstance(window, exp.Window):
++                return False
++
++            if window.args.get('spec') and window.args['spec'].args.get('kind') == 'RANGE':
++                return False
++
++            return isinstance(window.this, tuple(self.WINDOW_ORDER_BY_NULLS_SUPPORTED))
+         JOIN_HINTS = False
+         QUERY_HINTS = False
+         TABLE_HINTS = False
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index f5dec1e..5bf590d 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -2812,6 +2812,9 @@ class Generator(metaclass=_Generator):
+     def sort_sql(self, expression: exp.Sort) -> str:
+         return self.op_expressions("SORT BY", expression)
+ 
++    def _window_order_by_supports_null_ordering(self, expression: exp.Ordered) -> bool:
++        return False
++
+     def ordered_sql(self, expression: exp.Ordered) -> str:
+         desc = expression.args.get("desc")
+         asc = not desc
+@@ -2841,10 +2844,11 @@ class Generator(metaclass=_Generator):
+         if nulls_sort_change and not self.NULL_ORDERING_SUPPORTED:
+             window = expression.find_ancestor(exp.Window, exp.Select)
+             if isinstance(window, exp.Window) and window.args.get("spec"):
+-                self.unsupported(
+-                    f"'{nulls_sort_change.strip()}' translation not supported in window functions"
+-                )
+-                nulls_sort_change = ""
++                if not self._window_order_by_supports_null_ordering(expression):
++                    self.unsupported(
++                        f"'{nulls_sort_change.strip()}' translation not supported in window functions"
++                    )
++                    nulls_sort_change = ""
+             elif self.NULL_ORDERING_SUPPORTED is False and (
+                 (asc and nulls_sort_change == " NULLS LAST")
+                 or (desc and nulls_sort_change == " NULLS FIRST")
+@@ -2854,7 +2858,10 @@ class Generator(metaclass=_Generator):
+                 ancestor = expression.find_ancestor(exp.AggFunc, exp.Window, exp.Select)
+ 
+                 if isinstance(ancestor, exp.Window):
+-                    ancestor = ancestor.this
++                    if not self._window_order_by_supports_null_ordering(expression):
++                        ancestor = ancestor.this
++                    else:
++                        ancestor = None
+                 if isinstance(ancestor, exp.AggFunc):
+                     self.unsupported(
+                         f"'{nulls_sort_change.strip()}' translation not supported for aggregate functions with {sort_order} sort order"

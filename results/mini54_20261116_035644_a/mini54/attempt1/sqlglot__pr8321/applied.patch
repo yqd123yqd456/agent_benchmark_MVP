@@ -1,0 +1,42 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index f5db5a9..ccfd360 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -449,6 +449,25 @@ class PythonExecutor:
+                 }
+             )
+ 
++        if getattr(step, "distinct", False):
++            table = self.table(list(step.group))
++            seen = set()
++
++            for i, row in enumerate(context.table.rows):
++                context.set_index(i)
++                key = context.eval_tuple(group_by) if group_by else row
++                if key in seen:
++                    continue
++                seen.add(key)
++                table.append(context.eval_tuple(group_by) if group_by else row)
++
++            if not math.isinf(step.limit):
++                table.rows = table.rows[step.offset : step.offset + step.limit]
++            elif step.offset:
++                table.rows = table.rows[step.offset :]
++
++            return self.context({step.name: table, **{name: table for name in context.tables}})
++
+         context.sort(group_by)
+ 
+         group = None
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 777986a..4f176bc 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -233,6 +233,7 @@ class Step:
+                 e.alias_or_name: exp.column(col=e.alias_or_name, table=step.name)
+                 for e in projections or expression.expressions
+             }
++            distinct.distinct = True
+             distinct.add_dependency(step)
+             step = distinct
+ 

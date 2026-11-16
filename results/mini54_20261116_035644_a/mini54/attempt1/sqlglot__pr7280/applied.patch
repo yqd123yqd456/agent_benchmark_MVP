@@ -1,0 +1,63 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index f5dec1e..a897e95 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -2841,10 +2841,30 @@ class Generator(metaclass=_Generator):
+         if nulls_sort_change and not self.NULL_ORDERING_SUPPORTED:
+             window = expression.find_ancestor(exp.Window, exp.Select)
+             if isinstance(window, exp.Window) and window.args.get("spec"):
+-                self.unsupported(
+-                    f"'{nulls_sort_change.strip()}' translation not supported in window functions"
+-                )
+-                nulls_sort_change = ""
++                window_frame = window.args["spec"]
++                window_func = window.this
++                supports_null_ordering = isinstance(
++                    window_func,
++                    (
++                        exp.FirstValue,
++                        exp.LastValue,
++                        exp.NthValue,
++                        exp.Lag,
++                        exp.Lead,
++                        exp.CumeDist,
++                        exp.DenseRank,
++                        exp.Ntile,
++                        exp.PercentRank,
++                        exp.Rank,
++                        exp.RowNumber,
++                    ),
++                ) and (not window_frame or window_frame.args.get("kind") == "ROWS")
++
++                if not supports_null_ordering:
++                    self.unsupported(
++                        f"'{nulls_sort_change.strip()}' translation not supported in window functions"
++                    )
++                    nulls_sort_change = ""
+             elif self.NULL_ORDERING_SUPPORTED is False and (
+                 (asc and nulls_sort_change == " NULLS LAST")
+                 or (desc and nulls_sort_change == " NULLS FIRST")
+@@ -2855,7 +2875,22 @@ class Generator(metaclass=_Generator):
+ 
+                 if isinstance(ancestor, exp.Window):
+                     ancestor = ancestor.this
+-                if isinstance(ancestor, exp.AggFunc):
++                if isinstance(ancestor, exp.AggFunc) and not isinstance(
++                    ancestor,
++                    (
++                        exp.FirstValue,
++                        exp.LastValue,
++                        exp.NthValue,
++                        exp.Lag,
++                        exp.Lead,
++                        exp.CumeDist,
++                        exp.DenseRank,
++                        exp.Ntile,
++                        exp.PercentRank,
++                        exp.Rank,
++                        exp.RowNumber,
++                    ),
++                ):
+                     self.unsupported(
+                         f"'{nulls_sort_change.strip()}' translation not supported for aggregate functions with {sort_order} sort order"
+                     )

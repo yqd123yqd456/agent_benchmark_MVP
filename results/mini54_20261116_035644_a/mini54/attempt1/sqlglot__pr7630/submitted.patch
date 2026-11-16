@@ -1,0 +1,79 @@
+diff --git a/sqlglot/expressions/datatypes.py b/sqlglot/expressions/datatypes.py
+index afe468e..28dc0ec 100644
+--- a/sqlglot/expressions/datatypes.py
++++ b/sqlglot/expressions/datatypes.py
+@@ -178,6 +178,7 @@ class DataType(Expression):
+         "values": False,
+         "kind": False,
+         "nullable": False,
++        "collation": False,
+     }
+ 
+     Type: t.ClassVar[Type[DType]] = DType
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index bd0ec28..1893865 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1732,6 +1732,9 @@ class Generator:
+                 nested = f"({interior})"
+ 
+         type_sql = f"{type_sql}{nested}{values}"
++        collation = self.sql(expression, "collation")
++        if collation:
++            type_sql = f"{type_sql} COLLATE {collation}"
+         if self.TZ_TO_WITH_TIME_ZONE and type_value in (
+             exp.DType.TIMETZ,
+             exp.DType.TIMESTAMPTZ,
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 1e96f92..1ab6220 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6174,6 +6174,8 @@ class Parser:
+             key_type = self._parse_types(
+                 check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+             )
++            if self._match(TokenType.COLLATE):
++                key_type.set("collation", self._parse_term())
+             if not self._match(TokenType.FARROW):
+                 self._retreat(index)
+                 return None
+@@ -6181,6 +6183,8 @@ class Parser:
+             value_type = self._parse_types(
+                 check_func=check_func, schema=schema, allow_identifiers=allow_identifiers
+             )
++            if self._match(TokenType.COLLATE):
++                value_type.set("collation", self._parse_term())
+             if not self._match(TokenType.R_BRACKET):
+                 self._retreat(index)
+                 return None
+@@ -6259,6 +6263,11 @@ class Parser:
+                     )
+                 )
+ 
++            if self._match(TokenType.COLLATE):
++                for expr in expressions[-1:]:
++                    if expr:
++                        expr.set("collation", self._parse_term())
++
+             if not self._match(TokenType.GT):
+                 self.raise_error("Expecting >")
+ 
+@@ -6292,6 +6301,9 @@ class Parser:
+         elif type_token == TokenType.VOID:
+             this = exp.DataType(this=exp.DType.NULL)
+ 
++        if this and self._match(TokenType.COLLATE):
++            this.set("collation", self._parse_term())
++
+         if maybe_func and check_func:
+             index2 = self._index
+             peek = self._parse_string()
+@@ -6321,6 +6333,8 @@ class Parser:
+                 expressions=expressions,
+                 nested=nested,
+             )
++            if self._match(TokenType.COLLATE):
++                this.set("collation", self._parse_term())
+ 
+             # Empty arrays/structs are allowed
+             if values is not None:

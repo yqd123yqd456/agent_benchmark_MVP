@@ -1,0 +1,1418 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.02316015,
+      "api_calls": 8
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.4486,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP/runs/mini54_20261116_035644_a/mini54/attempt1/sqlglot__pr8825/sqlglot__pr8825.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "openai/gpt-5.4-mini",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": null,
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr8825",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..025633a 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -50,6 +50,11 @@ class OracleParser(parser.Parser):\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n         \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n         \"TO_CHAR\": build_timetostr_or_tochar,\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 17.32217861800018,
+      "tool_seconds": 9.649406115000602,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nOracle to DuckDB: `ADD_MONTHS` does not return the last day of the month\n\n```python\nimport sqlglot\nsqlglot.transpile(\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\", read=\"oracle\", write=\"duckdb\")[0]\n# \"SELECT CAST(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH AS DATE)\"\n```\n\nOracle returns `2024-03-31`; the DuckDB output returns `2024-03-29`. Oracle's `ADD_MONTHS` returns the last day of the resulting month when the input is the last day of its month. Snowflake's `ADD_MONTHS` has the same rule and is already transpiled correctly.\n\nExpected behaviour: Oracle's `ADD_MONTHS` is handled the same way as Snowflake's, so that for the statement above the DuckDB output is exactly what sqlglot already generates for the equivalent Snowflake input `SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)`. Writing the parsed Oracle statement back gives `SELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)` for Oracle and `SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)` for Snowflake.\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": "THOUGHT: I\u2019ll inspect the DuckDB and Oracle transpilation logic to find where `ADD_MONTHS` is handled, then reproduce the issue with a small expression and patch the transformation so Oracle follows the same last-day-of-month rule as Snowflake. After that I\u2019ll run the most relevant tests and produce the required patch.\n\n",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"ADD_MONTHS\\\" -n sqlglot | head -50\"}",
+            "name": "bash"
+          },
+          "id": "call_VAoQjI96UoiAqSNK2QG67tv1",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nprint(sqlglot.transpile(\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\", read='oracle', write='duckdb')[0])\\nprint(sqlglot.transpile(\\\"SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\\\", read='snowflake', write='duckdb')[0])\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_8h4twWfpyUgQDVEUSMlrGzd2",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                322
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            }
+          ],
+          "checksum": "b712fd03cdfbb587c248dd3b6e278674cb220f346fba2216fe32000fc0598071"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -R \"ADD_MONTHS\" -n sqlglot | head -50",
+            "tool_call_id": "call_VAoQjI96UoiAqSNK2QG67tv1"
+          },
+          {
+            "command": "cd /testbed && python - <<'PY'\nimport sqlglot\nprint(sqlglot.transpile(\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\", read='oracle', write='duckdb')[0])\nprint(sqlglot.transpile(\"SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\", read='snowflake', write='duckdb')[0])\nPY",
+            "tool_call_id": "call_8h4twWfpyUgQDVEUSMlrGzd2"
+          }
+        ],
+        "response": {
+          "id": "resp_0225bd4fb5cc062f006afa7fdee8b087d2908e7572fdedd8d9",
+          "created": 1794801630,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: I\u2019ll inspect the DuckDB and Oracle transpilation logic to find where `ADD_MONTHS` is handled, then reproduce the issue with a small expression and patch the transformation so Oracle follows the same last-day-of-month rule as Snowflake. After that I\u2019ll run the most relevant tests and produce the required patch.\n\n",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"ADD_MONTHS\\\" -n sqlglot | head -50\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_VAoQjI96UoiAqSNK2QG67tv1",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nprint(sqlglot.transpile(\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\", read='oracle', write='duckdb')[0])\\nprint(sqlglot.transpile(\\\"SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\\\", read='snowflake', write='duckdb')[0])\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_8h4twWfpyUgQDVEUSMlrGzd2",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          322
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      }
+                    ],
+                    "checksum": "b712fd03cdfbb587c248dd3b6e278674cb220f346fba2216fe32000fc0598071"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 240,
+            "prompt_tokens": 1650,
+            "total_tokens": 1890,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0023175,
+        "timestamp": 1794801632.640412
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/parsers/redshift.py:40:        \"ADD_MONTHS\": lambda args: exp.TsOrDsAdd(\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/generators/hive.py:96:    \"YEAR\": (\"ADD_MONTHS\", 12),\nsqlglot/generators/hive.py:97:    \"MONTH\": (\"ADD_MONTHS\", 1),\nsqlglot/generators/hive.py:98:    \"QUARTER\": (\"ADD_MONTHS\", 3),\nsqlglot/generators/duckdb.py:4574:        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\nsqlglot/generators/duckdb.py:4576:        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/parsers/redshift.py:40:        \"ADD_MONTHS\": lambda args: exp.TsOrDsAdd(\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/generators/hive.py:96:    \"YEAR\": (\"ADD_MONTHS\", 12),\nsqlglot/generators/hive.py:97:    \"MONTH\": (\"ADD_MONTHS\", 1),\nsqlglot/generators/hive.py:98:    \"QUARTER\": (\"ADD_MONTHS\", 3),\nsqlglot/generators/duckdb.py:4574:        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\nsqlglot/generators/duckdb.py:4576:        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n",
+        "returncode": 0,
+        "timestamp": 1794801634.7102547,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_VAoQjI96UoiAqSNK2QG67tv1",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH AS DATE)\nSELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE)\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH AS DATE)\nSELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE)\n",
+        "returncode": 0,
+        "timestamp": 1794801634.7205548,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_8h4twWfpyUgQDVEUSMlrGzd2",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: DuckDB already has special handling for Snowflake-style `AddMonths`, so the issue is likely Oracle parsing/transformation producing a different expression class. I need to inspect the Oracle parser and the `AddMonths`/`TsOrDsAdd` generation paths, then adjust Oracle to emit `AddMonths` too or otherwise normalize it before DuckDB generation.\n\n",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,120p' sqlglot/parsers/oracle.py\"}",
+            "name": "bash"
+          },
+          "id": "call_DFqPKybgF8vHIHtcco6YJxXU",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '4550,4605p' sqlglot/generators/duckdb.py\"}",
+            "name": "bash"
+          },
+          "id": "call_Iw4lLWaGfL2dmtYZtMl4r0BL",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"class AddMonths\\\\|AddMonths\\\" -n sqlglot/expressions.py sqlglot | head -50\"}",
+            "name": "bash"
+          },
+          "id": "call_vfJBGWx8Y566VKBAWfZh9dNk",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                353
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "663eb7541cb5fbcddcaa88ef0dd00804787ccc9c8693f3224367c6143a73ba41"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,120p' sqlglot/parsers/oracle.py",
+            "tool_call_id": "call_DFqPKybgF8vHIHtcco6YJxXU"
+          },
+          {
+            "command": "cd /testbed && sed -n '4550,4605p' sqlglot/generators/duckdb.py",
+            "tool_call_id": "call_Iw4lLWaGfL2dmtYZtMl4r0BL"
+          },
+          {
+            "command": "cd /testbed && grep -R \"class AddMonths\\|AddMonths\" -n sqlglot/expressions.py sqlglot | head -50",
+            "tool_call_id": "call_vfJBGWx8Y566VKBAWfZh9dNk"
+          }
+        ],
+        "response": {
+          "id": "resp_0c52f77753c7ee6b006afa7fe2b11087d29026ddbe452f0eb1",
+          "created": 1794801634,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: DuckDB already has special handling for Snowflake-style `AddMonths`, so the issue is likely Oracle parsing/transformation producing a different expression class. I need to inspect the Oracle parser and the `AddMonths`/`TsOrDsAdd` generation paths, then adjust Oracle to emit `AddMonths` too or otherwise normalize it before DuckDB generation.\n\n",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,120p' sqlglot/parsers/oracle.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_DFqPKybgF8vHIHtcco6YJxXU",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '4550,4605p' sqlglot/generators/duckdb.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_Iw4lLWaGfL2dmtYZtMl4r0BL",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"class AddMonths\\\\|AddMonths\\\" -n sqlglot/expressions.py sqlglot | head -50\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_vfJBGWx8Y566VKBAWfZh9dNk",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          353
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "663eb7541cb5fbcddcaa88ef0dd00804787ccc9c8693f3224367c6143a73ba41"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 222,
+            "prompt_tokens": 2269,
+            "total_tokens": 2491,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 1536,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00166395,
+        "timestamp": 1794801636.4455822
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, parser\nfrom sqlglot.dialects.dialect import build_formatted_time, build_timetostr_or_tochar, build_trunc\nfrom sqlglot.helper import ensure_list, seq_get\nfrom sqlglot.parser import IsPredicatePrecedence, OPTIONS_TYPE, build_coalesce\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import Dialect\n\n\ndef _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:\n    if len(args) == 1:\n        return exp.Anonymous(this=\"TO_TIMESTAMP\", expressions=args)\n\n    return build_formatted_time(exp.StrToTime)(args, dialect)\n\n\nclass OracleParser(parser.Parser):\n    IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW\n\n    WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}\n    VALUES_FOLLOWED_BY_PAREN = False\n    SUPPORTS_NTH_VALUE_FROM_MODIFIER = True\n    SUPPORTS_PARTITION_SELECTION = True\n\n    ID_VAR_TOKENS = parser.Parser.ID_VAR_TOKENS | {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n    ALIAS_TOKENS = ID_VAR_TOKENS\n\n    # These clauses can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column\n    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n\n    VERSION_PHRASES = {\n        **parser.Parser.VERSION_PHRASES,\n        (\"AS\", \"OF\", \"SCN\"): \"SCN\",\n        (\"AS\", \"OF\", \"TIMESTAMP\"): \"TIMESTAMP\",\n    }\n\n    FUNCTIONS = {\n        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n        \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n        \"TO_CHAR\": build_timetostr_or_tochar,\n        \"TO_TIMESTAMP\": _build_to_timestamp,\n        \"TO_DATE\": build_formatted_time(exp.StrToDate),\n        \"TRUNC\": lambda args, dialect: build_trunc(\n            args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit=\"DD\"\n        ),\n    }\n\n    NO_PAREN_FUNCTION_PARSERS = {\n        **parser.Parser.NO_PAREN_FUNCTION_PARSERS,\n        \"NEXT\": lambda self: self._parse_next_value_for(),\n        \"PRIOR\": lambda self: self.expression(exp.Prior(this=self._parse_bitwise())),\n        \"SYSDATE\": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),\n        \"DBMS_RANDOM\": lambda self: self._parse_dbms_random(),\n    }\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIMESTAMP: exp.Localtimestamp,\n        TokenType.SYSTIMESTAMP: exp.Systimestamp,\n    }\n\n    FUNCTION_PARSERS = {\n        **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != \"CONVERT\"},\n        \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n        \"LISTAGG\": lambda self: self._parse_string_agg(),\n        \"TO_NUMBER\": lambda self: self._parse_to_number(),\n    }\n\n    PROPERTY_PARSERS = {\n        **parser.Parser.PROPERTY_PARSERS,\n        \"GLOBAL\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"GLOBAL\"))\n        ),\n        \"PRIVATE\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"PRIVATE\"))\n        ),\n        \"FORCE\": lambda self: self.expression(exp.ForceProperty()),\n        \"TABLESPACE\": lambda self: self.expression(\n            exp.TableSpaceProperty(this=self._parse_id_var())\n        ),\n        **dict.fromkeys(\n            (\"PCTFREE\", \"PCTUSED\", \"INITRANS\", \"MAXTRANS\"),\n            lambda self: self._parse_physical_property(),\n        ),\n        **dict.fromkeys(\n            (\"LOGGING\", \"NOLOGGING\"),\n            lambda self: self.expression(exp.PhysicalProperty(this=self._prev.text.upper())),\n        ),\n        \"STORAGE\": lambda self: self._parse_storage(),\n    }\n\n    STORAGE_OPTIONS = {\n        \"INITIAL\",\n        \"NEXT\",\n        \"MINEXTENTS\",\n        \"MAXEXTENTS\",\n        \"MAXSIZE\",\n        \"PCTINCREASE\",\n        \"FREELISTS\",\n        \"FREELIST\",\n</output>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, parser\nfrom sqlglot.dialects.dialect import build_formatted_time, build_timetostr_or_tochar, build_trunc\nfrom sqlglot.helper import ensure_list, seq_get\nfrom sqlglot.parser import IsPredicatePrecedence, OPTIONS_TYPE, build_coalesce\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import Dialect\n\n\ndef _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:\n    if len(args) == 1:\n        return exp.Anonymous(this=\"TO_TIMESTAMP\", expressions=args)\n\n    return build_formatted_time(exp.StrToTime)(args, dialect)\n\n\nclass OracleParser(parser.Parser):\n    IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW\n\n    WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}\n    VALUES_FOLLOWED_BY_PAREN = False\n    SUPPORTS_NTH_VALUE_FROM_MODIFIER = True\n    SUPPORTS_PARTITION_SELECTION = True\n\n    ID_VAR_TOKENS = parser.Parser.ID_VAR_TOKENS | {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n    ALIAS_TOKENS = ID_VAR_TOKENS\n\n    # These clauses can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column\n    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n\n    VERSION_PHRASES = {\n        **parser.Parser.VERSION_PHRASES,\n        (\"AS\", \"OF\", \"SCN\"): \"SCN\",\n        (\"AS\", \"OF\", \"TIMESTAMP\"): \"TIMESTAMP\",\n    }\n\n    FUNCTIONS = {\n        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n        \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n        \"TO_CHAR\": build_timetostr_or_tochar,\n        \"TO_TIMESTAMP\": _build_to_timestamp,\n        \"TO_DATE\": build_formatted_time(exp.StrToDate),\n        \"TRUNC\": lambda args, dialect: build_trunc(\n            args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit=\"DD\"\n        ),\n    }\n\n    NO_PAREN_FUNCTION_PARSERS = {\n        **parser.Parser.NO_PAREN_FUNCTION_PARSERS,\n        \"NEXT\": lambda self: self._parse_next_value_for(),\n        \"PRIOR\": lambda self: self.expression(exp.Prior(this=self._parse_bitwise())),\n        \"SYSDATE\": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),\n        \"DBMS_RANDOM\": lambda self: self._parse_dbms_random(),\n    }\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIMESTAMP: exp.Localtimestamp,\n        TokenType.SYSTIMESTAMP: exp.Systimestamp,\n    }\n\n    FUNCTION_PARSERS = {\n        **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != \"CONVERT\"},\n        \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n        \"LISTAGG\": lambda self: self._parse_string_agg(),\n        \"TO_NUMBER\": lambda self: self._parse_to_number(),\n    }\n\n    PROPERTY_PARSERS = {\n        **parser.Parser.PROPERTY_PARSERS,\n        \"GLOBAL\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"GLOBAL\"))\n        ),\n        \"PRIVATE\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"PRIVATE\"))\n        ),\n        \"FORCE\": lambda self: self.expression(exp.ForceProperty()),\n        \"TABLESPACE\": lambda self: self.expression(\n            exp.TableSpaceProperty(this=self._parse_id_var())\n        ),\n        **dict.fromkeys(\n            (\"PCTFREE\", \"PCTUSED\", \"INITRANS\", \"MAXTRANS\"),\n            lambda self: self._parse_physical_property(),\n        ),\n        **dict.fromkeys(\n            (\"LOGGING\", \"NOLOGGING\"),\n            lambda self: self.expression(exp.PhysicalProperty(this=self._prev.text.upper())),\n        ),\n        \"STORAGE\": lambda self: self._parse_storage(),\n    }\n\n    STORAGE_OPTIONS = {\n        \"INITIAL\",\n        \"NEXT\",\n        \"MINEXTENTS\",\n        \"MAXEXTENTS\",\n        \"MAXSIZE\",\n        \"PCTINCREASE\",\n        \"FREELISTS\",\n        \"FREELIST\",\n",
+        "returncode": 0,
+        "timestamp": 1794801637.599562,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_DFqPKybgF8vHIHtcco6YJxXU",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n                exp.DType.DOUBLE,\n                exp.DType.DECIMAL,\n            )\n            # Integer case: standard INTERVAL N MONTH syntax\n            else exp.Interval(this=months_expr, unit=exp.var(\"MONTH\"))\n        )\n\n        date_add_expr = exp.Add(this=this, expression=interval_or_to_months)\n\n        # Apply end-of-month preservation if Snowflake flag is set\n        # CASE WHEN LAST_DAY(date) = date THEN LAST_DAY(result) ELSE result END\n        preserve_eom = expression.args.get(\"preserve_end_of_month\")\n        result_expr = (\n            exp.case()\n            .when(\n                exp.EQ(this=exp.func(\"LAST_DAY\", this), expression=this),\n                exp.func(\"LAST_DAY\", date_add_expr),\n            )\n            .else_(date_add_expr)\n            if preserve_eom\n            else date_add_expr\n        )\n\n        # DuckDB's DATE_ADD function returns TIMESTAMP/DATETIME by default, even when the input is DATE\n        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\n        # We need to cast the result back to the original type when the input is DATE or TIMESTAMPTZ\n        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n        if this.is_type(exp.DType.DATE, exp.DType.TIMESTAMPTZ):\n            return self.sql(exp.Cast(this=result_expr, to=this.type))\n        return self.sql(result_expr)\n\n    def format_sql(self, expression: exp.Format) -> str:\n        if expression.name.lower() == \"%s\" and len(expression.expressions) == 1:\n            return self.func(\"FORMAT\", \"'{}'\", expression.expressions[0])\n\n        return self.function_fallback_sql(expression)\n\n    def hexstring_sql(\n        self, expression: exp.HexString, binary_function_repr: str | None = None\n    ) -> str:\n        # UNHEX('FF') correctly produces blob \\xFF in DuckDB\n        return super().hexstring_sql(expression, binary_function_repr=\"UNHEX\")\n\n    def datetrunc_sql(self, expression: exp.DateTrunc) -> str:\n        unit = expression.args.get(\"unit\")\n        date = expression.this\n\n        week_start = _week_trunc_start_dow(unit)\n        unit = unit_to_str(expression)\n\n        if week_start:\n            result = self.sql(\n                _build_week_trunc_expression(date, week_start, preserve_start_day=True)\n            )\n        else:\n            result = self.func(\"DATE_TRUNC\", unit, date)\n</output>",
+      "extra": {
+        "raw_output": "                exp.DType.DOUBLE,\n                exp.DType.DECIMAL,\n            )\n            # Integer case: standard INTERVAL N MONTH syntax\n            else exp.Interval(this=months_expr, unit=exp.var(\"MONTH\"))\n        )\n\n        date_add_expr = exp.Add(this=this, expression=interval_or_to_months)\n\n        # Apply end-of-month preservation if Snowflake flag is set\n        # CASE WHEN LAST_DAY(date) = date THEN LAST_DAY(result) ELSE result END\n        preserve_eom = expression.args.get(\"preserve_end_of_month\")\n        result_expr = (\n            exp.case()\n            .when(\n                exp.EQ(this=exp.func(\"LAST_DAY\", this), expression=this),\n                exp.func(\"LAST_DAY\", date_add_expr),\n            )\n            .else_(date_add_expr)\n            if preserve_eom\n            else date_add_expr\n        )\n\n        # DuckDB's DATE_ADD function returns TIMESTAMP/DATETIME by default, even when the input is DATE\n        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\n        # We need to cast the result back to the original type when the input is DATE or TIMESTAMPTZ\n        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n        if this.is_type(exp.DType.DATE, exp.DType.TIMESTAMPTZ):\n            return self.sql(exp.Cast(this=result_expr, to=this.type))\n        return self.sql(result_expr)\n\n    def format_sql(self, expression: exp.Format) -> str:\n        if expression.name.lower() == \"%s\" and len(expression.expressions) == 1:\n            return self.func(\"FORMAT\", \"'{}'\", expression.expressions[0])\n\n        return self.function_fallback_sql(expression)\n\n    def hexstring_sql(\n        self, expression: exp.HexString, binary_function_repr: str | None = None\n    ) -> str:\n        # UNHEX('FF') correctly produces blob \\xFF in DuckDB\n        return super().hexstring_sql(expression, binary_function_repr=\"UNHEX\")\n\n    def datetrunc_sql(self, expression: exp.DateTrunc) -> str:\n        unit = expression.args.get(\"unit\")\n        date = expression.this\n\n        week_start = _week_trunc_start_dow(unit)\n        unit = unit_to_str(expression)\n\n        if week_start:\n            result = self.sql(\n                _build_week_trunc_expression(date, week_start, preserve_start_day=True)\n            )\n        else:\n            result = self.func(\"DATE_TRUNC\", unit, date)\n",
+        "returncode": 0,
+        "timestamp": 1794801637.6038623,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_Iw4lLWaGfL2dmtYZtMl4r0BL",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ngrep: sqlglot/expressions.py: No such file or directory\nsqlglot/typing/hive.py:44:            exp.AddMonths,\nsqlglot/typing/spark2.py:76:    exp.AddMonths: {\"returns\": exp.DType.DATE},\nsqlglot/typing/snowflake.py:265:            exp.AddMonths,\nsqlglot/expressions/temporal.py:76:class AddMonths(Expression, Func):\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/parsers/doris.py:50:        \"MONTHS_ADD\": exp.AddMonths.from_arg_list,\nsqlglot/generators/duckdb.py:4522:    def addmonths_sql(self, expression: exp.AddMonths) -> str:\nsqlglot/generators/doris.py:59:        exp.AddMonths: rename_func(\"MONTHS_ADD\"),\n</output>",
+      "extra": {
+        "raw_output": "grep: sqlglot/expressions.py: No such file or directory\nsqlglot/typing/hive.py:44:            exp.AddMonths,\nsqlglot/typing/spark2.py:76:    exp.AddMonths: {\"returns\": exp.DType.DATE},\nsqlglot/typing/snowflake.py:265:            exp.AddMonths,\nsqlglot/expressions/temporal.py:76:class AddMonths(Expression, Func):\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/parsers/doris.py:50:        \"MONTHS_ADD\": exp.AddMonths.from_arg_list,\nsqlglot/generators/duckdb.py:4522:    def addmonths_sql(self, expression: exp.AddMonths) -> str:\nsqlglot/generators/doris.py:59:        exp.AddMonths: rename_func(\"MONTHS_ADD\"),\n",
+        "returncode": 0,
+        "timestamp": 1794801637.6081588,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_vfJBGWx8Y566VKBAWfZh9dNk",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: Oracle parser doesn\u2019t map `ADD_MONTHS` yet, so it likely falls back to a generic function and loses the `preserve_end_of_month` metadata. I\u2019ll inspect the Snowflake parser mapping and the `AddMonths` expression definition, then patch Oracle to construct the same expression with the end-of-month flag.\n\n",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,140p' sqlglot/expressions/temporal.py\"}",
+            "name": "bash"
+          },
+          "id": "call_oucac0vahw50EtYD1n53qHac",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '390,435p' sqlglot/parsers/snowflake.py\"}",
+            "name": "bash"
+          },
+          "id": "call_9NvyS8MtnswZn2DuxjN3POwV",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"preserve_end_of_month\\\" -n sqlglot | head -50\"}",
+            "name": "bash"
+          },
+          "id": "call_8JOUO9RjBSHpSKsTNqRO7Z0C",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                312
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "afaaefe5c095674d70e759224bbaf7e82c0510d9601edf0ef9e484605badae6d"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,140p' sqlglot/expressions/temporal.py",
+            "tool_call_id": "call_oucac0vahw50EtYD1n53qHac"
+          },
+          {
+            "command": "cd /testbed && sed -n '390,435p' sqlglot/parsers/snowflake.py",
+            "tool_call_id": "call_9NvyS8MtnswZn2DuxjN3POwV"
+          },
+          {
+            "command": "cd /testbed && grep -R \"preserve_end_of_month\" -n sqlglot | head -50",
+            "tool_call_id": "call_8JOUO9RjBSHpSKsTNqRO7Z0C"
+          }
+        ],
+        "response": {
+          "id": "resp_03e4fe225a511ef5006afa7fe5982c87d28ae57423f7ed6379",
+          "created": 1794801637,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: Oracle parser doesn\u2019t map `ADD_MONTHS` yet, so it likely falls back to a generic function and loses the `preserve_end_of_month` metadata. I\u2019ll inspect the Snowflake parser mapping and the `AddMonths` expression definition, then patch Oracle to construct the same expression with the end-of-month flag.\n\n",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,140p' sqlglot/expressions/temporal.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_oucac0vahw50EtYD1n53qHac",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '390,435p' sqlglot/parsers/snowflake.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_9NvyS8MtnswZn2DuxjN3POwV",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"preserve_end_of_month\\\" -n sqlglot | head -50\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_8JOUO9RjBSHpSKsTNqRO7Z0C",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          312
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "afaaefe5c095674d70e759224bbaf7e82c0510d9601edf0ef9e484605badae6d"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 206,
+            "prompt_tokens": 4417,
+            "total_tokens": 4623,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 2176,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00277095,
+        "timestamp": 1794801639.3400743
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n\"\"\"sqlglot expressions - date, time, and timestamp functions.\"\"\"\n\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot.expressions.core import (\n    Expression,\n    Func,\n    TimeUnit,\n    IntervalOp,\n    Literal,\n    Column,\n    TIMESTAMP_PARTS,\n)\nfrom sqlglot.expressions.datatypes import DataType, DType\n\nif t.TYPE_CHECKING:\n    from sqlglot.expressions.core import Expr, Neg\n\n\n# Current date/time\n\n\nclass CurrentDate(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentDatetime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTimestamp(Expression, Func):\n    arg_types = {\"this\": False, \"sysdate\": False}\n\n\nclass CurrentTimestampLTZ(Expression, Func):\n    arg_types = {}\n\n\nclass CurrentTimezone(Expression, Func):\n    arg_types = {}\n\n\nclass Localtime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Localtimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Systimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcDate(Expression, Func):\n    arg_types = {}\n\n\nclass UtcTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcTimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\n# Date arithmetic\n\n\nclass AddMonths(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"preserve_end_of_month\": False}\n\n\nclass DateAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DateBin(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"zone\": False, \"origin\": False}\n\n\nclass DateDiff(Expression, Func, TimeUnit):\n    _sql_names = [\"DATEDIFF\", \"DATE_DIFF\"]\n    arg_types = {\n        \"this\": True,\n        \"expression\": True,\n        \"unit\": False,\n        \"zone\": False,\n        \"big_int\": False,\n        \"date_part_boundary\": False,\n    }\n\n\nclass DateSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"date_part_boundary\": False}\n\n\nclass DatetimeSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass MonthsBetween(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"roundoff\": False}\n\n\nclass TimeAdd(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimeSub(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimestampAdd(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimestampDiff(Expression, Func, TimeUnit):\n    _sql_names = [\"TIMESTAMPDIFF\", \"TIMESTAMP_DIFF\"]\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\n</output>",
+      "extra": {
+        "raw_output": "\"\"\"sqlglot expressions - date, time, and timestamp functions.\"\"\"\n\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot.expressions.core import (\n    Expression,\n    Func,\n    TimeUnit,\n    IntervalOp,\n    Literal,\n    Column,\n    TIMESTAMP_PARTS,\n)\nfrom sqlglot.expressions.datatypes import DataType, DType\n\nif t.TYPE_CHECKING:\n    from sqlglot.expressions.core import Expr, Neg\n\n\n# Current date/time\n\n\nclass CurrentDate(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentDatetime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTimestamp(Expression, Func):\n    arg_types = {\"this\": False, \"sysdate\": False}\n\n\nclass CurrentTimestampLTZ(Expression, Func):\n    arg_types = {}\n\n\nclass CurrentTimezone(Expression, Func):\n    arg_types = {}\n\n\nclass Localtime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Localtimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Systimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcDate(Expression, Func):\n    arg_types = {}\n\n\nclass UtcTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcTimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\n# Date arithmetic\n\n\nclass AddMonths(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"preserve_end_of_month\": False}\n\n\nclass DateAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DateBin(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"zone\": False, \"origin\": False}\n\n\nclass DateDiff(Expression, Func, TimeUnit):\n    _sql_names = [\"DATEDIFF\", \"DATE_DIFF\"]\n    arg_types = {\n        \"this\": True,\n        \"expression\": True,\n        \"unit\": False,\n        \"zone\": False,\n        \"big_int\": False,\n        \"date_part_boundary\": False,\n    }\n\n\nclass DateSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"date_part_boundary\": False}\n\n\nclass DatetimeSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass MonthsBetween(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"roundoff\": False}\n\n\nclass TimeAdd(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimeSub(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimestampAdd(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimestampDiff(Expression, Func, TimeUnit):\n    _sql_names = [\"TIMESTAMPDIFF\", \"TIMESTAMP_DIFF\"]\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\n",
+        "returncode": 0,
+        "timestamp": 1794801640.694733,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_oucac0vahw50EtYD1n53qHac",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n    ) - {TokenType.MATCH_CONDITION}\n\n    COLON_PLACEHOLDER_TOKENS = ID_VAR_TOKENS | {TokenType.NUMBER}\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIME: exp.Localtime,\n        # LOCALTIMESTAMP is a Snowflake alias of CURRENT_TIMESTAMP, like the parenthesised form in\n        # FUNCTION_PARSERS. Only Snowflake treats it as such, so it must not map to Localtimestamp.\n        TokenType.LOCALTIMESTAMP: exp.CurrentTimestamp,\n        TokenType.CURRENT_TIME: exp.Localtime,\n    }\n\n    RANGE_PARSERS = {\n        **parser.Parser.RANGE_PARSERS,\n        TokenType.RLIKE: lambda self, this: self.expression(\n            exp.RegexpLike(this=this, expression=self._parse_bitwise(), full_match=True)\n        ),\n    }\n\n    FUNCTIONS = {\n        **parser.Parser.FUNCTIONS,\n        \"CHARINDEX\": lambda args: exp.StrPosition(\n            this=seq_get(args, 1),\n            substr=seq_get(args, 0),\n            position=seq_get(args, 2),\n            clamp_position=True,\n        ),\n        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n            this=seq_get(args, 0),\n            expression=seq_get(args, 1),\n            preserve_end_of_month=True,\n        ),\n        \"APPROX_PERCENTILE\": exp.ApproxQuantile.from_arg_list,\n        \"CURRENT_TIME\": lambda args: exp.Localtime(this=seq_get(args, 0)),\n        \"APPROX_TOP_K\": _build_approx_top_k,\n        \"ARRAY_CONSTRUCT\": lambda args: exp.Array(expressions=args),\n        \"ARRAY_CONTAINS\": lambda args: exp.ArrayContains(\n            this=seq_get(args, 1),\n            expression=seq_get(args, 0),\n            ensure_variant=False,\n            check_null=True,\n        ),\n        \"ARRAY_DISTINCT\": lambda args: exp.ArrayDistinct(\n            this=seq_get(args, 0),\n            check_null=True,\n</output>",
+      "extra": {
+        "raw_output": "    ) - {TokenType.MATCH_CONDITION}\n\n    COLON_PLACEHOLDER_TOKENS = ID_VAR_TOKENS | {TokenType.NUMBER}\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIME: exp.Localtime,\n        # LOCALTIMESTAMP is a Snowflake alias of CURRENT_TIMESTAMP, like the parenthesised form in\n        # FUNCTION_PARSERS. Only Snowflake treats it as such, so it must not map to Localtimestamp.\n        TokenType.LOCALTIMESTAMP: exp.CurrentTimestamp,\n        TokenType.CURRENT_TIME: exp.Localtime,\n    }\n\n    RANGE_PARSERS = {\n        **parser.Parser.RANGE_PARSERS,\n        TokenType.RLIKE: lambda self, this: self.expression(\n            exp.RegexpLike(this=this, expression=self._parse_bitwise(), full_match=True)\n        ),\n    }\n\n    FUNCTIONS = {\n        **parser.Parser.FUNCTIONS,\n        \"CHARINDEX\": lambda args: exp.StrPosition(\n            this=seq_get(args, 1),\n            substr=seq_get(args, 0),\n            position=seq_get(args, 2),\n            clamp_position=True,\n        ),\n        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n            this=seq_get(args, 0),\n            expression=seq_get(args, 1),\n            preserve_end_of_month=True,\n        ),\n        \"APPROX_PERCENTILE\": exp.ApproxQuantile.from_arg_list,\n        \"CURRENT_TIME\": lambda args: exp.Localtime(this=seq_get(args, 0)),\n        \"APPROX_TOP_K\": _build_approx_top_k,\n        \"ARRAY_CONSTRUCT\": lambda args: exp.Array(expressions=args),\n        \"ARRAY_CONTAINS\": lambda args: exp.ArrayContains(\n            this=seq_get(args, 1),\n            expression=seq_get(args, 0),\n            ensure_variant=False,\n            check_null=True,\n        ),\n        \"ARRAY_DISTINCT\": lambda args: exp.ArrayDistinct(\n            this=seq_get(args, 0),\n            check_null=True,\n",
+        "returncode": 0,
+        "timestamp": 1794801640.6986966,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_9NvyS8MtnswZn2DuxjN3POwV",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/expressions/temporal.py:77:    arg_types = {\"this\": True, \"expression\": True, \"preserve_end_of_month\": False}\nsqlglot/parsers/snowflake.py:421:            preserve_end_of_month=True,\nsqlglot/generators/duckdb.py:4561:        preserve_eom = expression.args.get(\"preserve_end_of_month\")\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/expressions/temporal.py:77:    arg_types = {\"this\": True, \"expression\": True, \"preserve_end_of_month\": False}\nsqlglot/parsers/snowflake.py:421:            preserve_end_of_month=True,\nsqlglot/generators/duckdb.py:4561:        preserve_eom = expression.args.get(\"preserve_end_of_month\")\n",
+        "returncode": 0,
+        "timestamp": 1794801640.7025964,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_8JOUO9RjBSHpSKsTNqRO7Z0C",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: I have the exact fix: add `ADD_MONTHS` to Oracle parser functions with `preserve_end_of_month=True`, matching Snowflake. I\u2019ll patch that source file, then rerun the reproduction and a targeted oracle parser test file if present.\n\n",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/parsers/oracle.py')\\ntext = path.read_text()\\nold = '''        \"\n      ,\"'''\\nPY\" \t: \"\"}",
+            "name": "bash"
+          },
+          "id": "call_LILV8SydMtHPDi3O9sjnlILh",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                239
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "5872de7d8a6b5219f0558f6f538ef3df120001f51135fc296c7f63a79fdbce54"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nfrom pathlib import Path\npath = Path('sqlglot/parsers/oracle.py')\ntext = path.read_text()\nold = '''        ",
+            "tool_call_id": "call_LILV8SydMtHPDi3O9sjnlILh"
+          }
+        ],
+        "response": {
+          "id": "resp_0b1ca75b739ec611006afa7fe8b1e487d2b39a2efe77237715",
+          "created": 1794801640,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: I have the exact fix: add `ADD_MONTHS` to Oracle parser functions with `preserve_end_of_month=True`, matching Snowflake. I\u2019ll patch that source file, then rerun the reproduction and a targeted oracle parser test file if present.\n\n",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/parsers/oracle.py')\\ntext = path.read_text()\\nold = '''        \"\n      ,\"'''\\nPY\" \t: \"\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_LILV8SydMtHPDi3O9sjnlILh",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          239
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "5872de7d8a6b5219f0558f6f538ef3df120001f51135fc296c7f63a79fdbce54"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 135,
+            "prompt_tokens": 5993,
+            "total_tokens": 6128,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.005102250000000001,
+        "timestamp": 1794801642.2072177
+      }
+    },
+    {
+      "content": "<returncode>1</returncode>\n<output>\nbash: line 5: warning: here-document at line 1 delimited by end-of-file (wanted `PY')\n  File \"<stdin>\", line 4\n    old = '''        \n          ^\nSyntaxError: unterminated triple-quoted string literal (detected at line 4)\n</output>",
+      "extra": {
+        "raw_output": "bash: line 5: warning: here-document at line 1 delimited by end-of-file (wanted `PY')\n  File \"<stdin>\", line 4\n    old = '''        \n          ^\nSyntaxError: unterminated triple-quoted string literal (detected at line 4)\n",
+        "returncode": 1,
+        "timestamp": 1794801642.7764285,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_LILV8SydMtHPDi3O9sjnlILh",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: I hit a scripting mistake while editing; I\u2019ll apply a precise text replacement now and then verify the generated SQL output.\n\n",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/parsers/oracle.py')\\ntext = path.read_text()\\nold = '''        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\n        \\\"NVL\\\": lambda args: build_coalesce(args, is_nvl=True),\\n'''\\nnew = '''        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\n        \\\"ADD_MONTHS\\\": lambda args: exp.AddMonths(\\n            this=seq_get(args, 0),\\n            expression=seq_get(args, 1),\\n            preserve_end_of_month=True,\\n        ),\\n        \\\"NVL\\\": lambda args: build_coalesce(args, is_nvl=True),\\n'''\\nif old not in text:\\n    raise SystemExit('pattern not found')\\npath.write_text(text.replace(old, new))\\nPY\\npython - <<'PY'\\nimport sqlglot\\nprint(sqlglot.transpile(\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\", read='oracle', write='duckdb')[0])\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_KqT5HUsrroXnxmroPqk9pMan",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                135
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "fb487c228a9e69ffcc8db1747b54914732e5ff4670da5d50fcad17ca0244d74f"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nfrom pathlib import Path\npath = Path('sqlglot/parsers/oracle.py')\ntext = path.read_text()\nold = '''        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n'''\nnew = '''        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n            this=seq_get(args, 0),\n            expression=seq_get(args, 1),\n            preserve_end_of_month=True,\n        ),\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n'''\nif old not in text:\n    raise SystemExit('pattern not found')\npath.write_text(text.replace(old, new))\nPY\npython - <<'PY'\nimport sqlglot\nprint(sqlglot.transpile(\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\", read='oracle', write='duckdb')[0])\nPY",
+            "tool_call_id": "call_KqT5HUsrroXnxmroPqk9pMan"
+          }
+        ],
+        "response": {
+          "id": "resp_0f6327aaa2e9b1dd006afa7feac15887d29c8864f53c7dff5f",
+          "created": 1794801642,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: I hit a scripting mistake while editing; I\u2019ll apply a precise text replacement now and then verify the generated SQL output.\n\n",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/parsers/oracle.py')\\ntext = path.read_text()\\nold = '''        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\n        \\\"NVL\\\": lambda args: build_coalesce(args, is_nvl=True),\\n'''\\nnew = '''        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\n        \\\"ADD_MONTHS\\\": lambda args: exp.AddMonths(\\n            this=seq_get(args, 0),\\n            expression=seq_get(args, 1),\\n            preserve_end_of_month=True,\\n        ),\\n        \\\"NVL\\\": lambda args: build_coalesce(args, is_nvl=True),\\n'''\\nif old not in text:\\n    raise SystemExit('pattern not found')\\npath.write_text(text.replace(old, new))\\nPY\\npython - <<'PY'\\nimport sqlglot\\nprint(sqlglot.transpile(\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\", read='oracle', write='duckdb')[0])\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_KqT5HUsrroXnxmroPqk9pMan",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          135
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "fb487c228a9e69ffcc8db1747b54914732e5ff4670da5d50fcad17ca0244d74f"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 307,
+            "prompt_tokens": 6208,
+            "total_tokens": 6515,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0060375,
+        "timestamp": 1794801645.1208446
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE)\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE)\n",
+        "returncode": 0,
+        "timestamp": 1794801646.9288256,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_KqT5HUsrroXnxmroPqk9pMan",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The reproduction now matches Snowflake\u2019s DuckDB output, so I\u2019ll do a quick targeted check of Oracle parsing/generation behavior and then create the required patch file for submission.\n\n",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nexpr = sqlglot.parse_one(\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\", read='oracle')\\nprint(expr.sql(dialect='oracle'))\\nprint(expr.sql(dialect='snowflake'))\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_e1qTsIOy6C6pfk2RFsIQW7S2",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/parsers/oracle.py\"}",
+            "name": "bash"
+          },
+          "id": "call_lG3SxUMQEtDfsPdSZbte6Kc1",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                194
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            }
+          ],
+          "checksum": "9b7897c3a5ee6459854df5e98e8b25095c175dae25be28d8cc0b3628e98ed475"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nimport sqlglot\nexpr = sqlglot.parse_one(\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\", read='oracle')\nprint(expr.sql(dialect='oracle'))\nprint(expr.sql(dialect='snowflake'))\nPY",
+            "tool_call_id": "call_e1qTsIOy6C6pfk2RFsIQW7S2"
+          },
+          {
+            "command": "cd /testbed && git diff -- sqlglot/parsers/oracle.py",
+            "tool_call_id": "call_lG3SxUMQEtDfsPdSZbte6Kc1"
+          }
+        ],
+        "response": {
+          "id": "resp_0fcdd0b5beb75fde006afa7feee7cc87d2a12238c916e11720",
+          "created": 1794801646,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The reproduction now matches Snowflake\u2019s DuckDB output, so I\u2019ll do a quick targeted check of Oracle parsing/generation behavior and then create the required patch file for submission.\n\n",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nexpr = sqlglot.parse_one(\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\", read='oracle')\\nprint(expr.sql(dialect='oracle'))\\nprint(expr.sql(dialect='snowflake'))\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_e1qTsIOy6C6pfk2RFsIQW7S2",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/parsers/oracle.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_lG3SxUMQEtDfsPdSZbte6Kc1",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          194
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      }
+                    ],
+                    "checksum": "9b7897c3a5ee6459854df5e98e8b25095c175dae25be28d8cc0b3628e98ed475"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 179,
+            "prompt_tokens": 6643,
+            "total_tokens": 6822,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 4352,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00285015,
+        "timestamp": 1794801648.5289917
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)\nSELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)\nSELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\n",
+        "returncode": 0,
+        "timestamp": 1794801650.492866,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_e1qTsIOy6C6pfk2RFsIQW7S2",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..025633a 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -50,6 +50,11 @@ class OracleParser(parser.Parser):\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n         \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n         \"TO_CHAR\": build_timetostr_or_tochar,\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..025633a 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -50,6 +50,11 @@ class OracleParser(parser.Parser):\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n         \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n         \"TO_CHAR\": build_timetostr_or_tochar,\n",
+        "returncode": 0,
+        "timestamp": 1794801650.5018723,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_lG3SxUMQEtDfsPdSZbte6Kc1",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The fix is minimal and correct. I\u2019ll now generate the patch file containing only the modified source file, inspect it, and then submit exactly as instructed.\n\n",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt && sed -n '1,120p' patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_0S2TufRq0QcOhehQDe3qvz7x",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                168
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "60ca3b8f0e677932dcf1af52d9ed97a48dc3441aec295b767b17b47a6ec83b46"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt && sed -n '1,120p' patch.txt",
+            "tool_call_id": "call_0S2TufRq0QcOhehQDe3qvz7x"
+          }
+        ],
+        "response": {
+          "id": "resp_078c1252f6d67305006afa7ff6ff0487d28ce6b3892bc05008",
+          "created": 1794801655,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The fix is minimal and correct. I\u2019ll now generate the patch file containing only the modified source file, inspect it, and then submit exactly as instructed.\n\n",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt && sed -n '1,120p' patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_0S2TufRq0QcOhehQDe3qvz7x",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          168
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "60ca3b8f0e677932dcf1af52d9ed97a48dc3441aec295b767b17b47a6ec83b46"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 90,
+            "prompt_tokens": 7171,
+            "total_tokens": 7261,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 6528,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00137685,
+        "timestamp": 1794801656.3532069
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..025633a 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -50,6 +50,11 @@ class OracleParser(parser.Parser):\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n         \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n         \"TO_CHAR\": build_timetostr_or_tochar,\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..025633a 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -50,6 +50,11 @@ class OracleParser(parser.Parser):\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n         \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n         \"TO_CHAR\": build_timetostr_or_tochar,\n",
+        "returncode": 0,
+        "timestamp": 1794801656.8389945,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_0S2TufRq0QcOhehQDe3qvz7x",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_SFlmNi2fRJfaHAjLFbEHSLJ6",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "a7fdc4f6cd9a1356e3edcbe398b6d23b2552860af5d6445e670b214ee92cbd67"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt",
+            "tool_call_id": "call_SFlmNi2fRJfaHAjLFbEHSLJ6"
+          }
+        ],
+        "response": {
+          "id": "resp_09c441424fc908e5006afa7ff8daec87d28d22232c51281ff1",
+          "created": 1794801656,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_SFlmNi2fRJfaHAjLFbEHSLJ6",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "a7fdc4f6cd9a1356e3edcbe398b6d23b2552860af5d6445e670b214ee92cbd67"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 34,
+            "prompt_tokens": 7520,
+            "total_tokens": 7554,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 7040,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0010409999999999998,
+        "timestamp": 1794801657.7356236
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..025633a 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -50,6 +50,11 @@ class OracleParser(parser.Parser):\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n         \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n         \"TO_CHAR\": build_timetostr_or_tochar,\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..025633a 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -50,6 +50,11 @@ class OracleParser(parser.Parser):\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n         \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n         \"TO_CHAR\": build_timetostr_or_tochar,\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1",
+  "instance_id": "sqlglot__pr8825"
+}

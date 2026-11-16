@@ -1,0 +1,63 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 2c91dfa..8786ca2 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -12,6 +12,7 @@ from sqlglot.optimizer.annotate_types import TypeAnnotator
+ from sqlglot.optimizer.resolver import Resolver
+ from sqlglot.optimizer.scope import (
+     Scope,
++    ScopeType,
+     build_scope,
+     find_all_in_scope,
+     find_in_scope,
+@@ -924,6 +925,23 @@ def _qualify_positional_column(
+     return False
+ 
+ 
++
++
++def _is_postgres_dialect(dialect: Dialect) -> bool:
++    return dialect.__class__.__name__.lower() == "postgres"
++
++
++def _resolve_postgres_outer_whole_row(scope: Scope, column_name: str) -> str | None:
++    current = scope.parent
++    while current:
++        if column_name in current.sources:
++            source = current.sources[column_name]
++            if isinstance(source, Scope):
++                return source.expression.alias_or_name or column_name
++            return current.selected_sources.get(column_name, (None, None))[0].alias_or_name if column_name in current.selected_sources else None
++        current = current.parent
++    return None
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,
+@@ -990,6 +1008,19 @@ def _qualify_columns(
+ 
+             if table:
+                 column.set("table", table)
++            elif len(column.parts) == 1 and _is_postgres_dialect(resolver.dialect):
++                outer_table = _resolve_postgres_outer_whole_row(scope, column_name)
++                if outer_table:
++                    column.set("table", exp.to_identifier(outer_table))
++                elif scope.can_be_correlated and resolver.has_unknown_sources:
++                    raise OptimizeError(f"Cannot resolve '{column_name}' due to missing source schemas")
++                elif (
++                    resolver.dialect.TABLES_REFERENCEABLE_AS_COLUMNS
++                    and column_name in scope.selected_sources
++                    and not resolver.has_unknown_sources
++                ):
++                    # BigQuery and Postgres allow tables to be referenced as columns, treating them as structs/records
++                    scope.replace(column, exp.TableColumn(this=column.this))
+             elif scope.can_be_correlated and resolver.has_unknown_sources:
+                 raise OptimizeError(f"Cannot resolve '{column_name}' due to missing source schemas")
+             elif (
+@@ -1487,4 +1518,4 @@ def pushdown_cte_alias_columns(scope: Scope) -> None:
+                 else:
+                     projection = alias(projection, alias=_alias)
+                 new_expressions.append(projection)
+-            cte.this.set("expressions", new_expressions)
++            cte.this.set("expressions", new_expressions)
+\ No newline at end of file

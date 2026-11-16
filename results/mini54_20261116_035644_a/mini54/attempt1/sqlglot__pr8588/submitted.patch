@@ -1,0 +1,44 @@
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 5f2c8d8..1cde57d 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -178,3 +178,7 @@ class OracleGenerator(generator.Generator):
+             sep = f" {self.sql(param_constraint)} "
+             param_constraint.pop()
+         return super().columndef_sql(expression, sep)
++
++
++    def version_sql(self, expression: exp.Version) -> str:
++        return f"AS OF {expression.this} {self.sql(expression, 'expression')}"
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 74910a5..08a5e07 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -24,6 +24,9 @@ class OracleParser(parser.Parser):
+     WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}
+     VALUES_FOLLOWED_BY_PAREN = False
+     SUPPORTS_NTH_VALUE_FROM_MODIFIER = True
++    SUPPORTS_PARTITION_SELECTION = True
++    ALIAS_POST_TABLESAMPLE = True
++    ALIAS_POST_VERSION = True
+ 
+     FUNCTIONS = {
+         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != "TO_BOOLEAN"},
+@@ -206,6 +209,17 @@ class OracleParser(parser.Parser):
+             )
+         )
+ 
++    def _parse_version(self) -> exp.Version | None:
++        if not self._match_text_seq("AS", "OF"):
++            return None
++
++        this = "TIMESTAMP" if self._match_text_seq("TIMESTAMP") else "SCN"
++        return self.expression(exp.Version(this=this, kind="AS OF", expression=self._parse_bitwise()))
++
++    def _parse_table_alias(self, *args, **kwargs):
++        alias = super()._parse_table_alias(*args, **kwargs)
++        return alias or None
++
+     def _parse_into(self) -> exp.Into | None:
+         # https://docs.oracle.com/en/database/oracle/oracle-database/19/lnpls/SELECT-INTO-statement.html
+         bulk_collect = self._match(TokenType.BULK_COLLECT_INTO)

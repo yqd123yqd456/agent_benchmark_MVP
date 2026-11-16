@@ -1,0 +1,32 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 90037e4..253103a 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -3850,14 +3850,24 @@ class DuckDB(Dialect):
+             return super().hexstring_sql(expression, binary_function_repr="UNHEX")
+ 
+         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
+-            unit = unit_to_str(expression)
++            unit = expression.unit
+             date = expression.this
+-            result = self.func("DATE_TRUNC", unit, date)
++
++            if isinstance(unit, exp.WeekStart):
++                start_dow = WEEK_START_DAY_TO_DOW.get(unit.name.upper())
++                if start_dow is not None:
++                    result = _build_week_trunc_expression(date, start_dow)
++                    if expression.args.get("input_type_preserved") and date.is_type(*exp.DataType.TEMPORAL_TYPES):
++                        return self.sql(exp.Cast(this=result, to=date.type))
++                    return self.sql(result)
++
++            unit_sql = unit_to_str(expression)
++            result = self.func("DATE_TRUNC", unit_sql, date)
+ 
+             if (
+                 expression.args.get("input_type_preserved")
+                 and date.is_type(*exp.DataType.TEMPORAL_TYPES)
+-                and not (is_date_unit(unit) and date.is_type(exp.DType.DATE))
++                and not (is_date_unit(unit_sql) and date.is_type(exp.DType.DATE))
+             ):
+                 return self.sql(exp.Cast(this=result, to=date.type))
+ 

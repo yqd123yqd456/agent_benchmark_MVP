@@ -1,0 +1,52 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 90037e4..020d4fe 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -3850,14 +3850,44 @@ class DuckDB(Dialect):
+             return super().hexstring_sql(expression, binary_function_repr="UNHEX")
+ 
+         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
+-            unit = unit_to_str(expression)
++            unit = expression.unit
+             date = expression.this
+-            result = self.func("DATE_TRUNC", unit, date)
++
++            if isinstance(unit, exp.WeekStart):
++                weekday = unit.this.name.upper()
++                if weekday == "SUNDAY":
++                    shift_days = 1
++                else:
++                    shift_days = 1 - WEEK_START_DAY_TO_DOW[weekday]
++
++                if shift_days:
++                    shifted_date = exp.DateAdd(
++                        this=date,
++                        expression=exp.Interval(
++                            this=exp.Literal.string(str(shift_days)), unit=exp.var("DAY")
++                        ),
++                    )
++                    result = exp.Cast(
++                        this=exp.DateAdd(
++                            this=exp.DateTrunc(unit=exp.var("WEEK"), this=shifted_date),
++                            expression=exp.Interval(
++                                this=exp.Literal.string(str(-shift_days)), unit=exp.var("DAY")
++                            ),
++                        ),
++                        to=exp.DataType(this=exp.DType.DATE),
++                    )
++                else:
++                    result = exp.DateTrunc(unit=exp.var("WEEK"), this=date)
++
++                return self.sql(result)
++
++            unit_sql = unit_to_str(expression)
++            result = self.func("DATE_TRUNC", unit_sql, date)
+ 
+             if (
+                 expression.args.get("input_type_preserved")
+                 and date.is_type(*exp.DataType.TEMPORAL_TYPES)
+-                and not (is_date_unit(unit) and date.is_type(exp.DType.DATE))
++                and not (is_date_unit(unit_sql) and date.is_type(exp.DType.DATE))
+             ):
+                 return self.sql(exp.Cast(this=result, to=date.type))
+ 
