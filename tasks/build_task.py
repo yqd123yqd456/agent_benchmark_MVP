@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -54,7 +55,9 @@ def resolve_pr(repo: Path, pr: int, ref: str) -> tuple[str, str, str, str]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo-dir", type=Path, required=True, help="local clone of tobymao/sqlglot (full history)")
-    ap.add_argument("--pr", type=int, required=True)
+    ap.add_argument("--pr", type=int, help="single-PR task")
+    ap.add_argument("--window", type=int, nargs=2, metavar=("FIRST_PR", "LAST_PR"),
+                    help="composite task: all consecutive first-parent commits from FIRST_PR to LAST_PR")
     ap.add_argument("--ref", default="origin/main")
     ap.add_argument("--base-image", default="auto", help="'auto' (by fix-commit date) or an image name")
     ap.add_argument("--tasks-dir", type=Path, default=ROOT / "tasks" / "instances")
@@ -71,9 +74,28 @@ def main() -> None:
     args = ap.parse_args()
 
     repo = args.repo_dir
-    fix, base, date, subject = resolve_pr(repo, args.pr, args.ref)
-    iid = f"sqlglot__pr{args.pr}"
-    image = f"sqlglot-bench:pr{args.pr}"
+    member_prs: list[int] = []
+    if args.window:
+        first, last = args.window
+        _, base, _, _ = resolve_pr(repo, first, args.ref)
+        fix, _, date, _ = resolve_pr(repo, last, args.ref)
+        chain = git(repo, "log", "--first-parent", "--reverse", "--format=%s", f"{base}..{fix}").splitlines()
+        for subj in chain:
+            m = re.search(r"\(#(\d+)\)$", subj)
+            if not m:
+                raise SystemExit(f"window contains a commit without a PR number: {subj!r}")
+            member_prs.append(int(m.group(1)))
+        if member_prs[0] != first or member_prs[-1] != last:
+            raise SystemExit(f"window {first}..{last} is not a first-parent range (got {member_prs})")
+        subject = f"composite of {len(member_prs)} consecutive PRs: " + ", ".join(f"#{p}" for p in member_prs)
+        iid = f"sqlglot__w{first}_{last}"
+        image = f"sqlglot-bench:w{first}_{last}"
+    elif args.pr:
+        fix, base, date, subject = resolve_pr(repo, args.pr, args.ref)
+        iid = f"sqlglot__pr{args.pr}"
+        image = f"sqlglot-bench:pr{args.pr}"
+    else:
+        raise SystemExit("give --pr or --window")
     if args.base_image == "auto":
         args.base_image = BASE_IMAGES["legacy" if date[:10] < LEGACY_CUTOFF else "current"]
     timings: dict[str, float] = {}
@@ -85,7 +107,7 @@ def main() -> None:
     test_deleted = [p for s, p in changes if p.startswith("tests/") and s == "D"]
     other = [p for s, p in changes if not p.startswith(("sqlglot/", "tests/"))]
     if not src or not (test_changed or test_deleted) or other:
-        raise SystemExit(f"PR #{args.pr} is not a src+tests-only change (src={src}, other={other})")
+        raise SystemExit(f"{iid} is not a src+tests-only change (src={src}, other={other})")
 
     # --- hidden material (never enters the image) -------------------------------------
     hidden = args.hidden_root / iid
@@ -200,7 +222,7 @@ def main() -> None:
     (hidden / "spec.json").write_text(json.dumps(spec, indent=1))
 
     task = {
-        "instance_id": iid, "repo": "tobymao/sqlglot", "repo_url": REPO_URL, "pr_number": args.pr,
+        "instance_id": iid, "repo": "tobymao/sqlglot", "repo_url": REPO_URL, "pr_number": args.pr, "member_prs": member_prs or [args.pr], "kind": "composite" if args.window else "single",
         "pr_subject": subject, "fix_commit": fix, "base_commit": base, "fix_commit_date": date,
         "image_name": image, "base_image": args.base_image,
         "problem_statement": prompt, "prompt_status": "handwritten" if prompt else "missing",

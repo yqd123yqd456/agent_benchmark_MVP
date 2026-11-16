@@ -1,0 +1,52 @@
+[
+ {
+  "code": "import sqlglot\nsqlglot.parse_one('SELECT $\"my var\" + 1', read='duckdb').sql(dialect='duckdb')",
+  "expected": "SELECT $\"my var\" + 1",
+  "part": 1
+ },
+ {
+  "code": "from sqlglot import parse_one, exp\ne = parse_one('SELECT $\"my\"\"var\" + 1', read='duckdb').find(exp.Placeholder)\n(type(e.this).__name__, e.this.quoted, e.name)",
+  "expected": "('Identifier', True, 'my\"var')",
+  "part": 1
+ },
+ {
+  "code": "from sqlglot import parse_one, exp\ne = parse_one('CREATE TRIGGER audit_t AFTER INSERT ON t FOR EACH ROW INSERT INTO audit VALUES (NEW.id, NEW.val)', read='duckdb')\n(type(e).__name__, type(e.find(exp.TriggerProperties).args['execute']).__name__, e.sql('duckdb'))",
+  "expected": "('Create', 'Insert', 'CREATE TRIGGER audit_t AFTER INSERT ON t FOR EACH ROW INSERT INTO audit VALUES (NEW.id, NEW.val)')",
+  "part": 2
+ },
+ {
+  "code": "import sqlglot\nsqlglot.parse_one('DROP TRIGGER IF EXISTS audit_t ON main.t', read='duckdb').sql(dialect='duckdb')",
+  "expected": "DROP TRIGGER IF EXISTS audit_t ON main.t",
+  "part": 2
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile('MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *', read='databricks', write='snowflake')[0]",
+  "expected": "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE ALL BY NAME WHEN NOT MATCHED THEN INSERT ALL BY NAME",
+  "part": 3
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile('MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE ALL BY NAME WHEN NOT MATCHED THEN INSERT ALL BY NAME', read='snowflake', write='databricks')[0]",
+  "expected": "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *",
+  "part": 3
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.unnest_subqueries import unnest_subqueries\nunnest_subqueries(parse_one('SELECT SUM(CASE WHEN x.a = (SELECT MAX(y.b) AS b FROM y WHERE y.b = 2) THEN 1 ELSE 0 END) AS total FROM x')).sql()",
+  "expected": "SELECT SUM(CASE WHEN x.a = _u_0.b THEN 1 ELSE 0 END) AS total FROM x CROSS JOIN (SELECT MAX(y.b) AS b FROM y WHERE y.b = 2) AS _u_0",
+  "part": 4
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.unnest_subqueries import unnest_subqueries\nunnest_subqueries(parse_one('SELECT x.b, SUM(SUM((SELECT MAX(y.b) AS b FROM y))) OVER () AS total FROM x GROUP BY x.b ORDER BY x.b')).sql()",
+  "expected": "SELECT x.b, SUM(SUM(_u_0.b)) OVER () AS total FROM x CROSS JOIN (SELECT MAX(y.b) AS b FROM y) AS _u_0 GROUP BY x.b ORDER BY x.b",
+  "part": 4
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nfrom sqlglot.optimizer.annotate_types import annotate_types\ne=qualify(parse_one(\"SELECT (SELECT AS STRUCT 1 AS x, 'a' AS y) AS value\", dialect='bigquery'), dialect='bigquery')\nannotate_types(e, dialect='bigquery')\ne.selects[0].type.sql('bigquery')",
+  "expected": "STRUCT<x INT64, y STRING>",
+  "part": 5
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nfrom sqlglot.optimizer.annotate_types import annotate_types\ne=qualify(parse_one('SELECT r FROM (SELECT 1 AS x UNION ALL SELECT CAST(2 AS DOUBLE) AS x) AS r', dialect='duckdb'), dialect='duckdb')\nannotate_types(e, dialect='duckdb')\ne.selects[0].type.sql('duckdb')",
+  "expected": "STRUCT(x DOUBLE)",
+  "part": 5
+ }
+]

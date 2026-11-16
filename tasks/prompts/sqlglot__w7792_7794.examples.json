@@ -1,0 +1,57 @@
+[
+ {
+  "code": "import sqlglot\ne=sqlglot.parse_one(\"CREATE FUNCTION a(x INT) RETURNS INT LANGUAGE SQL CALLED ON NULL INPUT AS 'SELECT 1'\")\ntype(e).__name__ + ': ' + e.sql()",
+  "expected": "Create: CREATE FUNCTION a(x INT) RETURNS INT LANGUAGE SQL CALLED ON NULL INPUT AS 'SELECT 1'",
+  "part": 1
+ },
+ {
+  "code": "import sqlglot\ne=sqlglot.parse_one(\"CREATE FUNCTION add(integer, integer) RETURNS integer AS 'select $1 + $2;' LANGUAGE SQL IMMUTABLE CALLED ON NULL INPUT\", read='postgres')\ntype(e).__name__ + ': ' + e.sql(dialect='postgres')",
+  "expected": "Create: CREATE FUNCTION add(integer, integer) RETURNS INT LANGUAGE SQL IMMUTABLE CALLED ON NULL INPUT AS 'select $1 + $2;'",
+  "part": 1
+ },
+ {
+  "code": "import sqlglot\nsqlglot.parse_one('CREATE TABLE t CHANGE_TRACKING=TRUE DATA_RETENTION_TIME_IN_DAYS=1 (id INT)', read='snowflake').sql(dialect='snowflake')",
+  "expected": "CREATE TABLE t (id INT) CHANGE_TRACKING=TRUE DATA_RETENTION_TIME_IN_DAYS=1",
+  "part": 2
+ },
+ {
+  "code": "import sqlglot\nsqlglot.parse_one('CREATE VIEW my_view CHANGE_TRACKING=TRUE (id) AS SELECT * FROM my_table', read='snowflake').sql(dialect='snowflake')",
+  "expected": "CREATE VIEW my_view (id) CHANGE_TRACKING=TRUE AS SELECT * FROM my_table",
+  "part": 2
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer import annotate_types, qualify\nschema={\"tbl\":{\"str_col\":\"STRING\",\"int_col\":\"INT\",\"bigint_col\":\"BIGINT\",\"double_col\":\"DOUBLE\",\"float_col\":\"FLOAT\",\"bool_col\":\"BOOLEAN\",\"date_col\":\"DATE\",\"timestamp_col\":\"TIMESTAMP\",\"bin_col\":\"BINARY\"}}\ne=parse_one('SELECT tbl.double_col DIV tbl.double_col FROM tbl', read='spark')\ne=annotate_types.annotate_types(qualify.qualify(e, schema=schema, dialect='spark'), schema=schema, dialect='spark')\ne.selects[0].type.sql('spark')",
+  "expected": "BIGINT",
+  "part": 3
+ },
+ {
+  "code": "import sqlglot\nsqlglot.parse_one(\"SELECT IDENTIFIER('my_func')(1, 2)\", read='snowflake').sql(dialect='snowflake')",
+  "expected": "SELECT IDENTIFIER('my_func')(1, 2)",
+  "part": 4
+ },
+ {
+  "code": "import sqlglot\nsqlglot.parse_one('SELECT IDENTIFIER($my_function_name)()', read='snowflake').sql(dialect='snowflake')",
+  "expected": "SELECT IDENTIFIER($my_function_name)()",
+  "part": 4
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nqualify(parse_one('SELECT pos, val FROM t CROSS JOIN LATERAL (SELECT pos - 1 AS pos, val FROM UNNEST(t.arr) WITH ORDINALITY AS _t0(val, pos))', read='duckdb'), dialect='duckdb', schema={'t': {'arr': 'ARRAY<VARCHAR>'}}).sql(dialect='duckdb')",
+  "expected": "SELECT \"_0\".\"pos\" AS \"pos\", \"_0\".\"val\" AS \"val\" FROM \"t\" AS \"t\" CROSS JOIN LATERAL (SELECT \"_t0\".\"pos\" - 1 AS \"pos\", \"_t0\".\"val\" AS \"val\" FROM UNNEST(\"t\".\"arr\") WITH ORDINALITY AS \"_t0\"(\"val\", pos)) AS \"_0\"",
+  "part": 5
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nqualify(parse_one('SELECT * FROM t CROSS JOIN LATERAL (SELECT 1 AS a, 2 AS b) AS x(c)', read='duckdb'), dialect='duckdb', schema={'t': {'k': 'INT'}}).sql(dialect='duckdb')",
+  "expected": "SELECT \"t\".\"k\" AS \"k\", \"x\".\"c\" AS \"c\", \"x\".\"b\" AS \"b\" FROM \"t\" AS \"t\" CROSS JOIN LATERAL (SELECT 1 AS \"a\", 2 AS \"b\") AS \"x\"(\"c\")",
+  "part": 5
+ },
+ {
+  "code": "import sqlglot\ne=sqlglot.parse_one('arrayMap(x -> x + 1, arr)', read='clickhouse')\ntype(e).__name__ + ': ' + e.sql(dialect='clickhouse')",
+  "expected": "Transform: arrayMap(x -> x + 1, arr)",
+  "part": 6
+ },
+ {
+  "code": "import sqlglot\ne=sqlglot.parse_one('arrayFilter(x -> x > 0, arr)', read='clickhouse')\ntype(e).__name__ + ': ' + e.sql(dialect='clickhouse')",
+  "expected": "ArrayFilter: arrayFilter(x -> x > 0, arr)",
+  "part": 6
+ }
+]

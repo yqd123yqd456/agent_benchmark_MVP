@@ -1,0 +1,369 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 46971b860..f7957efd6 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -24,6 +24,7 @@ class DuckDB(Dialect):
+     SUPPORTS_LIMIT_ALL = True
+     SUPPORTS_FIXED_SIZE_ARRAYS = True
+     TABLES_REFERENCEABLE_AS_COLUMNS = True
++    QUERY_RESULTS_ARE_STRUCTS = True
+     STRICT_JSON_PATH_SYNTAX = False
+     NUMBERS_CAN_BE_UNDERSCORE_SEPARATED = True
+     UUID_IS_STRING_TYPE = False
+diff --git a/sqlglot/expressions/builders.py b/sqlglot/expressions/builders.py
+index 9d0947e11..f3e9c5655 100644
+--- a/sqlglot/expressions/builders.py
++++ b/sqlglot/expressions/builders.py
+@@ -921,7 +921,7 @@ def replace_placeholders(expression: Expr, *args: object, **kwargs: t.Any) -> Ex
+     def _replace_placeholders(node: Expr, args: Iterator[object], **kwargs: object) -> Expr:
+         if isinstance(node, Placeholder):
+             if node.this:
+-                new_name = kwargs.get(node.this)
++                new_name = kwargs.get(node.name)
+                 if new_name is not None:
+                     return _replace_placeholder(node, convert(new_name))
+             else:
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index b9501e825..54ae41306 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -333,6 +333,9 @@ class Generator:
+     # Whether MERGE ... WHEN MATCHED/NOT MATCHED THEN UPDATE/INSERT ... WHERE is supported
+     SUPPORTS_MERGE_WHERE = False
+ 
++    # Whether MERGE uses ALL BY NAME instead of a star to update or insert all columns
++    MERGE_ALL_BY_NAME = False
++
+     # Whether the INTERVAL expression works only with values like '1 day'
+     SINGLE_STRING_INTERVAL = False
+ 
+@@ -5015,13 +5018,27 @@ class Generator:
+ 
+         then_expression = expression.args.get("then")
+         if isinstance(then_expression, exp.Insert):
+-            this = self.sql(then_expression, "this")
++            this = (
++                "ALL BY NAME"
++                if self.MERGE_ALL_BY_NAME and isinstance(then_expression.this, exp.Star)
++                else self.sql(then_expression, "this")
++            )
+             this = f"INSERT {this}" if this else "INSERT"
+             then = self.sql(then_expression, "expression")
+             then = f"{this} VALUES {then}" if then else this
+         elif isinstance(then_expression, exp.Update):
+             if isinstance(then_expression.args.get("expressions"), exp.Star):
+-                then = f"UPDATE {self.sql(then_expression, 'expressions')}"
++                then = (
++                    "UPDATE ALL BY NAME"
++                    if self.MERGE_ALL_BY_NAME
++                    else f"UPDATE {self.sql(then_expression, 'expressions')}"
++                )
++            elif (
++                self.MERGE_ALL_BY_NAME
++                and len(then_expression.expressions) == 1
++                and isinstance(then_expression.expressions[0], exp.Star)
++            ):
++                then = "UPDATE ALL BY NAME"
+             else:
+                 expressions_sql = self.expressions(then_expression)
+                 then = f"UPDATE SET{self.sep()}{expressions_sql}" if expressions_sql else "UPDATE"
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index a32089707..256399cf4 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1995,6 +1995,7 @@ class DuckDBGenerator(generator.Generator):
+         exp.TemporaryProperty: exp.Properties.Location.POST_CREATE,
+         exp.ReturnsProperty: exp.Properties.Location.POST_ALIAS,
+         exp.SequenceProperties: exp.Properties.Location.POST_EXPRESSION,
++        exp.TriggerProperties: exp.Properties.Location.POST_EXPRESSION,
+         exp.IcebergProperty: exp.Properties.Location.POST_CREATE,
+     }
+ 
+@@ -2740,6 +2741,11 @@ class DuckDBGenerator(generator.Generator):
+         self.unsupported("SOUNDEX is not supported in DuckDB")
+         return self.func("SOUNDEX", expression.this)
+ 
++    def placeholder_sql(self, expression: exp.Placeholder) -> str:
++        if isinstance(expression.this, exp.Identifier):
++            return f"${self.sql(expression, 'this')}"
++        return super().placeholder_sql(expression)
++
+     def install_sql(self, expression: exp.Install) -> str:
+         force = "FORCE " if expression.args.get("force") else ""
+         this = self.sql(expression, "this")
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index 0b623ef6f..21290f7c6 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -374,6 +374,7 @@ class SnowflakeGenerator(generator.Generator):
+     SELECT_KINDS: tuple[str, ...] = ()
+     PARAMETER_TOKEN = "$"
+     MATCHED_BY_SOURCE = False
++    MERGE_ALL_BY_NAME = True
+     SINGLE_STRING_INTERVAL = True
+     CAST_TO_INT_ROUNDS = True
+     JOIN_HINTS = False
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 4c1c41a29..4245edf5c 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -211,7 +211,7 @@ class TypeAnnotator:
+         # Keep annotated nodes alive so their ids cannot be reused while cached
+         self._visited: dict[int, exp.Expr] = {}
+ 
+-        # Caches NULL-annotated expressions to set them to UNKNOWN after type inference is completed
++        # Candidates for replacing NULL types with the dialect's default after inference.
+         self._null_expressions: dict[int, exp.Expr] = {}
+ 
+         # Databricks and Spark ≥v3 actually support NULL (i.e., VOID) as a type
+@@ -417,58 +417,31 @@ class TypeAnnotator:
+         return {}
+ 
+     def annotate_scope(self, scope: Scope) -> None:
+-        if isinstance(self.schema, MappingSchema):
+-            for table_column in scope.table_columns:
+-                source = scope.sources.get(table_column.name)
+-
+-                schema: dict[str, exp.DataType | exp.DType] | None
+-                if any(pivot.alias == table_column.name for pivot in scope.pivots):
+-                    schema = self._get_scope_source_selects(scope, table_column.name)
+-                elif isinstance(source, exp.Table):
+-                    schema = self.schema.find(
+-                        source, raise_on_missing=False, ensure_data_types=True
+-                    )
+-                else:
+-                    schema = None
+-
+-                if isinstance(schema, dict) and schema:
+-                    struct_type = exp.DataType(
+-                        this=exp.DType.STRUCT,
+-                        expressions=[
+-                            exp.ColumnDef(this=exp.to_identifier(str(c)), kind=kind)
+-                            for c, kind in schema.items()
+-                        ],
+-                        nested=True,
+-                    )
+-                    self._set_type(table_column, struct_type)
+-                elif (
+-                    isinstance(source, Scope)
+-                    and isinstance(source.expression, exp.Query)
+-                    and (
+-                        source.expression.meta_get("query_type") or exp.DType.UNKNOWN.into_expr()
+-                    ).is_type(exp.DType.STRUCT)
+-                ):
+-                    self._set_type(table_column, source.expression.meta["query_type"])
+-
+         # Iterate through all the expressions of the current scope in post-order, and annotate
+         self._annotate_expression(scope.expression, scope)
+         self._fixup_order_by_aliases(scope)
+ 
+         if self.dialect.QUERY_RESULTS_ARE_STRUCTS and isinstance(scope.expression, exp.Query):
++            scope.expression.meta.pop("query_type", None)
++            column_types = (
++                self._get_setop_column_types(scope.expression).items()
++                if isinstance(scope.expression, exp.SetOperation)
++                else ((select.output_name, select.type) for select in scope.expression.selects)
++            )
+             struct_type = exp.DataType(
+                 this=exp.DType.STRUCT,
+                 expressions=[
+                     exp.ColumnDef(
+-                        this=exp.to_identifier(select.output_name),
+-                        kind=select.type.copy() if select.type else None,
++                        this=exp.to_identifier(name),
++                        kind=exp.DataType.build(kind) if kind else None,
+                     )
+-                    for select in scope.expression.selects
++                    for name, kind in column_types
+                 ],
+                 nested=True,
+             )
+ 
+             if not any(
+-                cd.kind.is_type(exp.DType.UNKNOWN) for cd in struct_type.expressions if cd.kind
++                not cd.kind or cd.kind.is_type(exp.DType.UNKNOWN) for cd in struct_type.expressions
+             ):
+                 # We don't use `_set_type` on purpose here. If we annotated the query directly, then
+                 # using it in other contexts (e.g., ARRAY(<query>)) could result in incorrect type
+@@ -496,6 +469,10 @@ class TypeAnnotator:
+                     stack.append((child_expr, False))
+                 continue
+ 
++            if scope and isinstance(expr, exp.TableColumn):
++                self._annotate_table_column(expr, scope)
++                continue
++
+             if scope and isinstance(expr, exp.Column) and expr.table and not expr.is_star:
+                 source = None
+                 source_scope: Scope | None = scope
+@@ -574,6 +551,45 @@ class TypeAnnotator:
+ 
+             self._restore_dot_parts(expr)
+ 
++    def _annotate_table_column(self, expression: exp.TableColumn, scope: Scope) -> None:
++        source = scope.sources.get(expression.name)
++        column_types = None
++        if any(pivot.alias == expression.name for pivot in scope.pivots):
++            column_types = self._get_scope_source_selects(scope, expression.name)
++        elif isinstance(source, Scope):
++            if (query_type := source.expression.meta_get("query_type")) and query_type.is_type(
++                exp.DType.STRUCT
++            ):
++                self._set_type(expression, query_type)
++                return
++        elif isinstance(source, exp.Table) and isinstance(self.schema, MappingSchema):
++            column_types = self.schema.find(source, raise_on_missing=False, ensure_data_types=True)
++
++        if (
++            isinstance(column_types, dict)
++            and column_types
++            and all(
++                kind is not None
++                and not exp.DataType.build(kind, copy=False).is_type(exp.DType.UNKNOWN)
++                for kind in column_types.values()
++            )
++        ):
++            self._set_type(
++                expression,
++                exp.DataType(
++                    this=exp.DType.STRUCT,
++                    expressions=[
++                        exp.ColumnDef(
++                            this=exp.to_identifier(str(name)), kind=exp.DataType.build(kind)
++                        )
++                        for name, kind in column_types.items()
++                    ],
++                    nested=True,
++                ),
++            )
++        else:
++            self._set_type(expression, exp.DType.UNKNOWN)
++
+     def _restore_dot_parts(self, expr: exp.Expr) -> None:
+         # Dot access into semi-structured values is a case sensitive data lookup, i.e. the
+         # engine doesn't resolve the keys as identifiers, so we undo their normalization.
+@@ -725,7 +741,7 @@ class TypeAnnotator:
+                 r_type_by_select = {s.alias_or_name: s.type for s in set_op.expression.selects}
+                 setop_cols = {
+                     s.alias_or_name: self._maybe_coerce(
+-                        t.cast(exp.DataType, s.type),
++                        s.type or exp.DType.UNKNOWN,
+                         r_type_by_select.pop(s.alias_or_name, exp.DType.NULL) or exp.DType.UNKNOWN,
+                     )
+                     for s in set_op.this.selects
+@@ -735,7 +751,7 @@ class TypeAnnotator:
+             else:
+                 setop_cols = {
+                     ls.alias_or_name: self._maybe_coerce(
+-                        t.cast(exp.DataType, ls.type), t.cast(exp.DataType, rs.type)
++                        ls.type or exp.DType.UNKNOWN, rs.type or exp.DType.UNKNOWN
+                     )
+                     for ls, rs in zip(set_op.this.selects, set_op.expression.selects)
+                 }
+@@ -1058,6 +1074,9 @@ class TypeAnnotator:
+         query = expression.unnest()
+ 
+         if isinstance(query, exp.Query):
++            if query.args.get("kind") == "STRUCT":
++                self._set_type(expression, query.meta_get("query_type"))
++                return expression
+             selects = query.selects
+             if len(selects) == 1:
+                 self._set_type(expression, selects[0].type)
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b432581ec..73ca6078c 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -97,7 +97,19 @@ def unnest(select, parent_select, next_alias_name):
+                 or any(find_in_scope(select, exp.AggFunc) for select in parent_select.selects)
+             )
+         ):
+-            column = exp.Max(this=column)
++            ancestor = select.parent.find_ancestor(exp.AggFunc, exp.Select)
++            # A window aggregate can still need a grouped MAX in its argument.
++            while (
++                not isinstance(ancestor, exp.Query)
++                and ancestor.parent
++                and ancestor.arg_key == "this"
++                and not isinstance(ancestor.parent, (exp.Func, exp.Window))
++            ):
++                ancestor = ancestor.parent
++            if isinstance(ancestor, exp.Select) or (
++                ancestor.arg_key == "this" and isinstance(ancestor.parent, exp.Window)
++            ):
++                column = exp.Max(this=column)
+         elif not isinstance(select.parent, exp.Subquery):
+             return
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index ccbd2861e..a72ba661d 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2513,7 +2513,7 @@ class Parser:
+ 
+         cluster: exp.Expr | None = None
+         if self._match(TokenType.ON):
+-            if kind == "INDEX":
++            if kind in ("INDEX", "TRIGGER"):
+                 cluster = self.expression(exp.OnProperty(this=self._parse_table_parts()))
+             else:
+                 cluster = self._parse_on_property()
+@@ -2948,7 +2948,7 @@ class Parser:
+ 
+         return self._prev.text.upper() if self._match_texts(("ROW", "STATEMENT")) else None
+ 
+-    def _parse_trigger_execute(self) -> exp.TriggerExecute | None:
++    def _parse_trigger_execute(self) -> exp.Expr | None:
+         if not self._match(TokenType.EXECUTE):
+             return None
+ 
+@@ -9888,7 +9888,9 @@ class Parser:
+             self._match(TokenType.THEN)
+ 
+             if self._match(TokenType.INSERT):
+-                this = self._parse_star()
++                this = (
++                    exp.Star() if self._match_text_seq("ALL", "BY", "NAME") else self._parse_star()
++                )
+                 if this:
+                     then: exp.Expr | None = self.expression(exp.Insert(this=this))
+                 else:
+@@ -9905,6 +9907,8 @@ class Parser:
+                 expressions = self._parse_star()
+                 if expressions:
+                     then = self.expression(exp.Update(expressions=expressions))
++                elif self._match_text_seq("ALL", "BY", "NAME"):
++                    then = self.expression(exp.Update(expressions=[exp.Star()]))
+                 else:
+                     then = self.expression(
+                         exp.Update(
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 933b4e3df..d40145be5 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -259,7 +259,13 @@ class DuckDBParser(parser.Parser):
+     PLACEHOLDER_PARSERS = {
+         **parser.Parser.PLACEHOLDER_PARSERS,
+         TokenType.PARAMETER: lambda self: (
+-            self.expression(exp.Placeholder(this=self._prev.text))
++            self.expression(
++                exp.Placeholder(
++                    this=self._identifier_expression(quoted=True)
++                    if self._prev.token_type == TokenType.IDENTIFIER
++                    else self._prev.text
++                )
++            )
+             if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS)
+             else None
+         ),
+@@ -293,6 +299,10 @@ class DuckDBParser(parser.Parser):
+     SHOW_TRIE = new_trie(key.split(" ") for key in SHOW_PARSERS)
+     SET_TRIE = new_trie(key.split(" ") for key in SET_PARSERS)
+ 
++    def _parse_trigger_execute(self) -> exp.Expr | None:
++        body = self._try_parse(self._parse_statement)
++        return body if not self._curr else None
++
+     def _parse_function_properties(self) -> exp.Properties | None:
+         if self._match(TokenType.TABLE):
+             return exp.Properties(

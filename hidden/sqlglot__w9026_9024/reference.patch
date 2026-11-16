@@ -1,0 +1,407 @@
+diff --git a/sqlglot/expressions/array.py b/sqlglot/expressions/array.py
+index cbd43b849..a2e785c10 100644
+--- a/sqlglot/expressions/array.py
++++ b/sqlglot/expressions/array.py
+@@ -289,6 +289,7 @@ class Unnest(Expression, Func, UDTF):
+         "expressions": True,
+         "alias": False,
+         "offset": False,
++        "offset_base": False,
+         "explode_array": False,
+     }
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 3b12ad9a8..850dee20e 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -409,7 +409,7 @@ class Generator:
+     NVL2_SUPPORTED = True
+ 
+     # https://cloud.google.com/bigquery/docs/reference/standard-sql/query-syntax
+-    SELECT_KINDS: tuple[str, ...] = ("STRUCT", "VALUE")
++    SELECT_KINDS: t.ClassVar[tuple[str, ...]] = ("STRUCT", "VALUE")
+ 
+     # Whether VALUES statements can be used as derived tables.
+     # MySQL 5 and Redshift do not allow this, so when False, it will convert
+diff --git a/sqlglot/generators/athena.py b/sqlglot/generators/athena.py
+index 48e49c40c..08a05b76b 100644
+--- a/sqlglot/generators/athena.py
++++ b/sqlglot/generators/athena.py
+@@ -127,7 +127,7 @@ class AthenaTrinoGenerator(TrinoGenerator):
+ 
+ 
+ class AthenaGenerator(AthenaTrinoGenerator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     SUPPORTS_DECODE_CASE = False
+ 
+     AFTER_HAVING_MODIFIER_TRANSFORMS = generator.AFTER_HAVING_MODIFIER_TRANSFORMS
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 5b573c7e6..d18c94598 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -166,7 +166,7 @@ def _json_cast_sql(self: ClickHouseGenerator, expression: exp.JSONCast) -> str:
+ 
+ class ClickHouseGenerator(generator.Generator):
+     BYTE_STRING_FUNCTION = "unhex"
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 4550f7e11..b4155db4b 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -52,7 +52,6 @@ class DatabricksGenerator(SparkGenerator):
+             exp.Select: transforms.preprocess(
+                 [
+                     transforms.eliminate_distinct_on,
+-                    transforms.unnest_to_explode,
+                     transforms.any_to_exists,
+                 ]
+             ),
+@@ -68,6 +67,7 @@ class DatabricksGenerator(SparkGenerator):
+             exp.CurrentCatalog: lambda *_: "CURRENT_CATALOG()",
+             exp.RegexpLike: None,
+             exp.TryCast: None,
++            exp.Unnest: None,
+             exp.RegrAvgx: lambda self, e: self._regr_sql(e),
+             exp.RegrSxx: lambda self, e: self._regr_sql(e),
+             exp.RegrSyy: lambda self, e: self._regr_sql(e),
+@@ -80,6 +80,58 @@ class DatabricksGenerator(SparkGenerator):
+         exp.DType.NULL: "VOID",
+     }
+ 
++    def unnest_sql(self, expression: exp.Unnest) -> str:
++        alias = expression.args.get("alias")
++        offset = expression.args.get("offset")
++        multiple = len(expression.expressions) > 1
++        this = (
++            exp.ArraysZip(expressions=expression.expressions)
++            if multiple
++            else expression.expressions[0]
++        )
++        if isinstance(this, exp.ExplodingGenerateSeries):
++            this = exp.GenerateSeries(**this.args)
++
++        table: exp.Expr
++        if offset:
++            offset = (
++                offset if isinstance(offset, exp.Identifier) else exp.to_identifier("ordinality")
++            )
++            position: exp.Expr = exp.column("pos")
++            if expression.args.get("offset_base") != 0:
++                position = exp.cast(position, exp.DType.BIGINT) + 1
++
++            table = (
++                exp.select(
++                    exp.column(exp.Star(), "col")
++                    if multiple
++                    else exp.Star(except_=[exp.column("pos")]),
++                    exp.alias_(position, offset),
++                )
++                .from_(exp.Table(this=exp.Posexplode(this=this)))
++                .subquery()
++            )
++            if alias and alias.columns:
++                alias.append("columns", offset)
++        else:
++            table = exp.Table(this=(exp.Inline if multiple else exp.Explode)(this=this))
++
++        if alias:
++            if alias.columns and not alias.this:
++                alias.set("this", exp.to_identifier(self._next_name()))
++            table.set("alias", alias)
++
++        if isinstance(expression.parent, exp.Join):
++            table = exp.Lateral(this=table)
++
++        return self.sql(table)
++
++    def lateral_sql(self, expression: exp.Lateral) -> str:
++        if isinstance(expression.this, exp.Unnest):
++            expression.this.set("alias", expression.args.pop("alias", None))
++
++        return super().lateral_sql(expression)
++
+     def datatype_sql(self, expression: exp.DataType) -> str:
+         # Databricks only supports a timestamp precision of 6 (microseconds) or 7 to 9
+         # (nanoseconds), so drop any other precision it would reject, e.g. TIMESTAMP(0)
+diff --git a/sqlglot/generators/dremio.py b/sqlglot/generators/dremio.py
+index b4c04c39f..b79c263bf 100644
+--- a/sqlglot/generators/dremio.py
++++ b/sqlglot/generators/dremio.py
+@@ -30,7 +30,7 @@ def _date_delta_sql(name: str) -> t.Callable[[DremioGenerator, DATE_DELTA], str]
+ 
+ 
+ class DremioGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/drill.py b/sqlglot/generators/drill.py
+index 3cd4d6565..e39f40854 100644
+--- a/sqlglot/generators/drill.py
++++ b/sqlglot/generators/drill.py
+@@ -26,7 +26,7 @@ def _str_to_date(self: DrillGenerator, expression: exp.StrToDate) -> str:
+ 
+ class DrillGenerator(generator.Generator):
+     BYTE_STRING_FUNCTION = "UNHEX"
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/druid.py b/sqlglot/generators/druid.py
+index 8441c9567..3965c1d54 100644
+--- a/sqlglot/generators/druid.py
++++ b/sqlglot/generators/druid.py
+@@ -6,7 +6,7 @@ from sqlglot.dialects.dialect import mod_func_sql
+ 
+ 
+ class DruidGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 74b5140ad..f26d95f83 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1615,7 +1615,7 @@ class DuckDBGenerator(generator.Generator):
+     MULTI_ARG_DISTINCT = False
+     CAN_IMPLEMENT_ARRAY_ANY = True
+     SUPPORTS_TO_NUMBER = False
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     SUPPORTS_DECODE_CASE = False
+     SUPPORTS_DROP_ALTER_ICEBERG_PROPERTY = False
+ 
+diff --git a/sqlglot/generators/exasol.py b/sqlglot/generators/exasol.py
+index dbf5d7dff..0f69f1e44 100644
+--- a/sqlglot/generators/exasol.py
++++ b/sqlglot/generators/exasol.py
+@@ -273,7 +273,7 @@ def _group_by_all(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ class ExasolGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/hive.py b/sqlglot/generators/hive.py
+index 97160125e..3a4d8a5b7 100644
+--- a/sqlglot/generators/hive.py
++++ b/sqlglot/generators/hive.py
+@@ -225,7 +225,7 @@ def _to_date_sql(self: HiveGenerator, expression: exp.TsOrDsToDate) -> str:
+ 
+ class HiveGenerator(generator.Generator):
+     BYTE_STRING_FUNCTION = "UNHEX"
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_GROUPING_SETS_AS_SUFFIX = True
+diff --git a/sqlglot/generators/mysql.py b/sqlglot/generators/mysql.py
+index 5b0691256..f6613f9ff 100644
+--- a/sqlglot/generators/mysql.py
++++ b/sqlglot/generators/mysql.py
+@@ -111,7 +111,7 @@ def _ts_or_ds_to_date_sql(self: MySQLGenerator, expression: exp.TsOrDsToDate) ->
+ 
+ class MySQLGenerator(generator.Generator):
+     BYTE_STRING_FUNCTION = "UNHEX"
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 7c81e23e7..1f92e6e1e 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -22,7 +22,7 @@ def _trim_sql(self: OracleGenerator, expression: exp.Trim) -> str:
+ 
+ 
+ class OracleGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     LOCKING_READS_SUPPORTED = True
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index f5b0e8ec2..6d1da95cf 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -273,7 +273,7 @@ def _round_sql(self: PostgresGenerator, expression: exp.Round) -> str:
+ 
+ 
+ class PostgresGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_DECODE_CASE = False
+ 
+@@ -353,6 +353,9 @@ class PostgresGenerator(generator.Generator):
+         exp.BitwiseXor: lambda self, e: self.binary(e, "#"),
+         exp.BitwiseXorAgg: rename_func("BIT_XOR"),
+         exp.ColumnDef: transforms.preprocess([_auto_increment_to_serial, _serial_to_generated]),
++        exp.ConvertToCharset: lambda self, e: self.func(
++            "CONVERT", e.this, e.args.get("source"), e.args["dest"]
++        ),
+         exp.CurrentDate: no_paren_current_date_sql,
+         exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+         exp.CurrentUser: lambda *_: "CURRENT_USER",
+diff --git a/sqlglot/generators/presto.py b/sqlglot/generators/presto.py
+index bf9b7b6e1..6c2d27bdf 100644
+--- a/sqlglot/generators/presto.py
++++ b/sqlglot/generators/presto.py
+@@ -263,7 +263,7 @@ def amend_exploded_column_table(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ class PrestoGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     SUPPORTS_DECODE_CASE = False
+     SUPPORTS_TEMPORAL_PRECISION = False
+ 
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index af6a32e64..4d788221a 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -371,7 +371,7 @@ def _eliminate_dot_variant_lookup(expression: exp.Expr) -> exp.Expr:
+ 
+ class SnowflakeGenerator(generator.Generator):
+     BYTE_STRING_FUNCTION = "HEX_DECODE_BINARY"
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     PARAMETER_TOKEN = "$"
+     MATCHED_BY_SOURCE = False
+     MERGE_ALL_BY_NAME = True
+diff --git a/sqlglot/generators/sqlite.py b/sqlglot/generators/sqlite.py
+index 8b9eebb9d..084c4b4e6 100644
+--- a/sqlglot/generators/sqlite.py
++++ b/sqlglot/generators/sqlite.py
+@@ -82,7 +82,7 @@ def _generated_to_auto_increment(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ class SQLiteGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/tableau.py b/sqlglot/generators/tableau.py
+index 1e54082f7..f7c132039 100644
+--- a/sqlglot/generators/tableau.py
++++ b/sqlglot/generators/tableau.py
+@@ -6,7 +6,7 @@ from sqlglot.dialects.dialect import rename_func, strposition_sql as _strpositio
+ 
+ 
+ class TableauGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/teradata.py b/sqlglot/generators/teradata.py
+index 0058ab4ba..5da791c71 100644
+--- a/sqlglot/generators/teradata.py
++++ b/sqlglot/generators/teradata.py
+@@ -55,7 +55,7 @@ def _date_add_sql(
+ 
+ 
+ class TeradataGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/generators/tsql.py b/sqlglot/generators/tsql.py
+index 042bbadbf..91e4e382a 100644
+--- a/sqlglot/generators/tsql.py
++++ b/sqlglot/generators/tsql.py
+@@ -133,7 +133,7 @@ def _timestrtotime_sql(self: TSQLGenerator, expression: exp.TimeStrToTime):
+ 
+ 
+ class TSQLGenerator(generator.Generator):
+-    SELECT_KINDS: tuple[str, ...] = ()
++    SELECT_KINDS = ()
+     TRY_SUPPORTED = False
+     SUPPORTS_UESCAPE = False
+     SUPPORTS_DECODE_CASE = False
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 474051b32..366a88ade 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5415,6 +5415,7 @@ class Parser:
+ 
+         expressions = self._parse_wrapped_csv(self._parse_equality)
+         offset: bool | exp.Expr = self._match_pair(TokenType.WITH, TokenType.ORDINALITY)
++        offset_base = None
+ 
+         alias = self._parse_table_alias() if with_alias else None
+ 
+@@ -5431,12 +5432,15 @@ class Parser:
+                 offset = columns.pop()
+ 
+         if not offset and self._match_pair(TokenType.WITH, TokenType.OFFSET):
++            offset_base = 0
+             self._match(TokenType.ALIAS)
+             offset = self._parse_id_var(
+                 any_token=False, tokens=self.UNNEST_OFFSET_ALIAS_TOKENS
+             ) or exp.to_identifier("offset")
+ 
+-        return self.expression(exp.Unnest(expressions=expressions, alias=alias, offset=offset))
++        return self.expression(
++            exp.Unnest(expressions=expressions, alias=alias, offset=offset, offset_base=offset_base)
++        )
+ 
+     def _parse_derived_table_values(self, allow_value_synonym: bool = False) -> exp.Values | None:
+         is_derived = self._match_pair(TokenType.L_PAREN, TokenType.VALUES)
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index dc5362bd2..ad812c92f 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -345,9 +345,7 @@ class PostgresParser(parser.Parser):
+         # Attach mode as constraint
+         if param_mode and column_def:
+             constraint = self._create_mode_constraint(param_mode)
+-            if not column_def.args.get("constraints"):
+-                column_def.set("constraints", [])
+-            column_def.args["constraints"].insert(0, constraint)
++            column_def.set("constraints", [constraint] + column_def.args.get("constraints", []))
+ 
+         return column_def
+ 
+@@ -370,6 +368,15 @@ class PostgresParser(parser.Parser):
+ 
+         return self.expression(exp.Extract(this=part, expression=value))
+ 
++    def _parse_convert(self, strict: bool, safe: bool | None = None) -> exp.Expr | None:
++        args = self._parse_csv(self._parse_assignment)
++        return self.validate_expression(
++            exp.ConvertToCharset(
++                this=seq_get(args, 0), source=seq_get(args, 1), dest=seq_get(args, 2)
++            ),
++            args,
++        )
++
+     def _parse_unique(self) -> exp.UniqueColumnConstraint:
+         return self.expression(
+             exp.UniqueColumnConstraint(
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index c6f1fea5b..f33208c69 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -44,6 +44,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DType.VARBINARY}
+         for expr_type in {
++            exp.ConvertToCharset,
+             exp.Decode,
+         }
+     },

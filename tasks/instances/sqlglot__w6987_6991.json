@@ -1,0 +1,51 @@
+{
+ "instance_id": "sqlglot__w6987_6991",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": null,
+ "member_prs": [
+  6987,
+  6988,
+  6990,
+  6991
+ ],
+ "kind": "composite",
+ "pr_subject": "composite of 4 consecutive PRs: #6987, #6988, #6990, #6991",
+ "fix_commit": "836cc60c8177339e15bfef3bd3b7d98569400385",
+ "base_commit": "37db91c5cea14488654a2b69aceab13b6c6a98b7",
+ "fix_commit_date": "2026-02-06T16:53:35+02:00",
+ "image_name": "sqlglot-bench:w6987_6991",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Implement the following 4 changes. All parts must be completed; behaviour not mentioned here must stay as it is.\n\n## Part 1: PostgreSQL and Redshift recognise `VERSION()`\n\nIn the PostgreSQL and Redshift dialects `VERSION()` is currently parsed as an unknown (anonymous) function, so it is not understood as \"the server version\" when transpiling.\n\nExpected behaviour: when read with the `postgres` or `redshift` dialect, `VERSION()` is parsed into the existing expression `exp.CurrentVersion`. Writing it back to the same dialect still gives `VERSION()`:\n\n- `SELECT VERSION()` (postgres) -> postgres: `SELECT VERSION()`\n- `SELECT VERSION()` (redshift) -> redshift: `SELECT VERSION()`\n\nBecause it is now a known expression, writing it to a dialect that spells this function differently uses that dialect's spelling, e.g. postgres -> snowflake gives `SELECT CURRENT_VERSION()`.\n\n## Part 2: Trino recognises `VERSION()`\n\nThe same gap exists for Trino: `SELECT VERSION()` is valid Trino SQL (it returns the server version), but it is parsed as an anonymous function.\n\nExpected behaviour: when read with the `trino` dialect, `VERSION()` is parsed into `exp.CurrentVersion`, and the Trino dialect writes `exp.CurrentVersion` as `VERSION()`:\n\n- `SELECT VERSION()` (trino) -> trino: `SELECT VERSION()`\n- `SELECT VERSION()` (trino) -> snowflake: `SELECT CURRENT_VERSION()`\n\n## Part 3: Type annotation of `SPLIT` in Hive, Spark and Databricks\n\nThe type annotator does not assign a type to `SPLIT(...)` for the dialects `hive`, `spark2`, `spark` and `databricks`.\n\nExpected behaviour: in these four dialects `SPLIT` is annotated as an array of strings, for both the two-argument and the three-argument form. With `str_col` a STRING column and `int_col` an INT column:\n\n- `SPLIT(tbl.str_col, tbl.str_col)` -> `ARRAY<STRING>`\n- `SPLIT(tbl.str_col, tbl.str_col, tbl.int_col)` -> `ARRAY<STRING>`\n\n## Part 4: ClickHouse `PRIMARY KEY tuple()` fails to parse\n\nClickHouse uses `PRIMARY KEY tuple()` for tables without a primary key. This worked in older versions but now raises a parse error (`Required keyword: 'expressions' missing for PrimaryKey`):\n\n```python\nimport sqlglot\nsqlglot.parse_one(\n    \"CREATE TABLE test_table (id Int32, name String) ENGINE=MergeTree PRIMARY KEY tuple()\",\n    read=\"clickhouse\",\n)\n```\n\nThe cause is that the word after `PRIMARY KEY` is taken as the name of the key (MySQL's named primary key, `PRIMARY KEY name (...)`). Named primary keys exist only in MySQL; no other dialect may interpret the token after `PRIMARY KEY` as a key name. MySQL's `PRIMARY KEY pk (id)` must keep working.\n\nExpected ClickHouse output (clickhouse -> clickhouse); the key expression is always written in parentheses:\n\n- `... ENGINE=MergeTree PRIMARY KEY tuple()` -> `... ENGINE=MergeTree PRIMARY KEY (tuple())`\n- `... ENGINE=MergeTree PRIMARY KEY id` -> `... ENGINE=MergeTree PRIMARY KEY (id)`",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/clickhouse.py",
+   "sqlglot/dialects/mysql.py",
+   "sqlglot/dialects/postgres.py",
+   "sqlglot/dialects/trino.py",
+   "sqlglot/parser.py",
+   "sqlglot/typing/hive.py"
+  ],
+  "src_lines_changed": 34,
+  "n_fail_to_pass": 2,
+  "n_pass_to_pass": 1020
+ },
+ "prompt_version": 2,
+ "task_version": 1,
+ "tier": "composite4",
+ "sources": {
+  "pr_urls": [
+   "https://github.com/tobymao/sqlglot/pull/6987",
+   "https://github.com/tobymao/sqlglot/pull/6988",
+   "https://github.com/tobymao/sqlglot/pull/6990",
+   "https://github.com/tobymao/sqlglot/pull/6991"
+  ],
+  "issue_urls": [
+   "https://github.com/tobymao/sqlglot/issues/6989"
+  ]
+ }
+}

@@ -57,6 +57,9 @@ def main() -> None:
     ap.add_argument("--sizes", nargs="+", type=int, default=[2, 3, 4])
     ap.add_argument("--per-area", type=int, default=2)
     ap.add_argument("--max-lines", type=int, default=150)
+    ap.add_argument("--relaxed-members", action="store_true",
+                    help="non-anchor members may assert internals / add few test lines (the prompt then has to "
+                         "state the interface); needed to find long windows")
     ap.add_argument("--seed", type=int, default=20261116)
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
@@ -72,7 +75,11 @@ def main() -> None:
 
     ok_cache: dict[str, bool] = {}
 
-    def member_ok(sha: str) -> bool:
+    def member_ok(sha: str, strict: bool = True) -> bool:
+        if not strict:
+            c = cands.get(sha)
+            return bool(c) and bool(re.match(r"(?i)\s*(fix|feat)", c["subject"])) and c["pr"] not in referenced \
+                and c["pr"] not in args.exclude and c["src_lines_changed"] <= args.max_lines
         if sha not in ok_cache:
             c = cands.get(sha)
             good = bool(c) and bool(re.match(r"(?i)\s*(fix|feat)", c["subject"])) and c["pr"] not in referenced \
@@ -101,7 +108,7 @@ def main() -> None:
             if start < 0 or start + k > len(order):
                 continue
             shas = order[start:start + k]
-            if all(member_ok(s) and s not in used for s in shas):
+            if all(member_ok(s, strict=not args.relaxed_members or s == order[i]) and s not in used for s in shas):
                 placed = shas
                 break
         if not placed:

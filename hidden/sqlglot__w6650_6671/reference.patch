@@ -1,0 +1,509 @@
+diff --git a/sqlglot/dialects/druid.py b/sqlglot/dialects/druid.py
+index 8b95abb57..93b5202f3 100644
+--- a/sqlglot/dialects/druid.py
++++ b/sqlglot/dialects/druid.py
+@@ -17,4 +17,5 @@ class Druid(Dialect):
+             **generator.Generator.TRANSFORMS,
+             exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+             exp.Mod: rename_func("MOD"),
++            exp.Array: lambda self, e: f"ARRAY[{self.expressions(e)}]",
+         }
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 65fc9d000..1f4e038b8 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -396,15 +396,31 @@ def _json_format_sql(self: DuckDB.Generator, expression: exp.JSONFormat) -> str:
+ def _unix_to_time_sql(self: DuckDB.Generator, expression: exp.UnixToTime) -> str:
+     scale = expression.args.get("scale")
+     timestamp = expression.this
++    target_type = expression.args.get("target_type")
++
++    # Check if we need NTZ (naive timestamp in UTC)
++    is_ntz = target_type and target_type.this in (
++        exp.DataType.Type.TIMESTAMP,
++        exp.DataType.Type.TIMESTAMPNTZ,
++    )
+ 
+-    if scale in (None, exp.UnixToTime.SECONDS):
+-        return self.func("TO_TIMESTAMP", timestamp)
+     if scale == exp.UnixToTime.MILLIS:
++        # EPOCH_MS already returns TIMESTAMP (naive, UTC)
+         return self.func("EPOCH_MS", timestamp)
+     if scale == exp.UnixToTime.MICROS:
++        # MAKE_TIMESTAMP already returns TIMESTAMP (naive, UTC)
+         return self.func("MAKE_TIMESTAMP", timestamp)
+ 
+-    return self.func("TO_TIMESTAMP", exp.Div(this=timestamp, expression=exp.func("POW", 10, scale)))
++    # Other scales: divide and use TO_TIMESTAMP
++    if scale not in (None, exp.UnixToTime.SECONDS):
++        timestamp = exp.Div(this=timestamp, expression=exp.func("POW", 10, scale))
++
++    to_timestamp: exp.Expression = exp.Anonymous(this="TO_TIMESTAMP", expressions=[timestamp])
++
++    if is_ntz:
++        to_timestamp = exp.AtTimeZone(this=to_timestamp, zone=exp.Literal.string("UTC"))
++
++    return self.sql(to_timestamp)
+ 
+ 
+ WRAPPED_JSON_EXTRACT_EXPRESSIONS = (exp.Binary, exp.Bracket, exp.In)
+@@ -855,6 +871,37 @@ def _regr_val_sql(
+     )
+ 
+ 
++def _date_from_parts_sql(self, expression: exp.DateFromParts) -> str:
++    """
++    Snowflake's DATE_FROM_PARTS allows out-of-range values for the month and day input.
++    E.g., larger values (month=13, day=100), zero-values (month=0, day=0), negative values (month=-13, day=-100).
++
++    DuckDB's MAKE_DATE does not support out-of-range values, but DuckDB's INTERVAL type does.
++
++    We convert to date arithmetic:
++    DATE_FROM_PARTS(year, month, day)
++    - MAKE_DATE(year, 1, 1) + INTERVAL (month-1) MONTH + INTERVAL (day-1) DAY
++    """
++    year_expr = expression.args.get("year")
++    month_expr = expression.args.get("month")
++    day_expr = expression.args.get("day")
++
++    if expression.args.get("allow_overflow"):
++        base_date: exp.Expression = exp.func(
++            "MAKE_DATE", year_expr, exp.Literal.number(1), exp.Literal.number(1)
++        )
++
++        if month_expr:
++            base_date = base_date + exp.Interval(this=month_expr - 1, unit=exp.var("MONTH"))
++
++        if day_expr:
++            base_date = base_date + exp.Interval(this=day_expr - 1, unit=exp.var("DAY"))
++
++        return self.sql(exp.cast(expression=base_date, to=exp.DataType.Type.DATE))
++
++    return self.func("MAKE_DATE", year_expr, month_expr, day_expr)
++
++
+ class DuckDB(Dialect):
+     NULL_ORDERING = "nulls_are_last"
+     SUPPORTS_USER_DEFINED_TYPES = True
+@@ -1321,7 +1368,7 @@ class DuckDB(Dialect):
+             exp.DataType: _datatype_sql,
+             exp.Date: _date_sql,
+             exp.DateAdd: _date_delta_to_binary_interval_op(),
+-            exp.DateFromParts: rename_func("MAKE_DATE"),
++            exp.DateFromParts: _date_from_parts_sql,
+             exp.DateSub: _date_delta_to_binary_interval_op(),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
+@@ -1468,6 +1515,7 @@ class DuckDB(Dialect):
+             exp.DataType.Type.VARBINARY: "BLOB",
+             exp.DataType.Type.ROWVERSION: "BLOB",
+             exp.DataType.Type.VARCHAR: "TEXT",
++            exp.DataType.Type.TIMESTAMPLTZ: "TIMESTAMPTZ",
+             exp.DataType.Type.TIMESTAMPNTZ: "TIMESTAMP",
+             exp.DataType.Type.TIMESTAMP_S: "TIMESTAMP_S",
+             exp.DataType.Type.TIMESTAMP_MS: "TIMESTAMP_MS",
+@@ -1598,6 +1646,17 @@ class DuckDB(Dialect):
+             """
+         )
+ 
++        # Template for NORMAL transpilation using Box-Muller transform
++        # mean + (stddev * sqrt(-2 * ln(u1)) * cos(2 * pi * u2))
++        NORMAL_TEMPLATE: exp.Expression = exp.maybe_parse(
++            ":mean + (:stddev * SQRT(-2 * LN(GREATEST(:u1, 1e-10))) * COS(2 * PI() * :u2))"
++        )
++
++        # Template for generating a seeded pseudo-random value in [0, 1) from a hash
++        SEEDED_RANDOM_TEMPLATE: exp.Expression = exp.maybe_parse(
++            "(ABS(HASH(:seed)) % 1000000) / 1000000.0"
++        )
++
+         # Template for RANDSTR transpilation - placeholders get replaced with actual parameters
+         RANDSTR_TEMPLATE: exp.Expression = exp.maybe_parse(
+             f"""
+@@ -1675,7 +1734,7 @@ class DuckDB(Dialect):
+             n = expression.args["elementcount"]
+             gen = expression.args["gen"]
+ 
+-            if gen and not isinstance(gen, exp.Rand):
++            if not isinstance(gen, exp.Rand):
+                 # (ABS(HASH(seed)) % 1000000) / 1000000.0
+                 random_expr: exp.Expression = exp.Div(
+                     this=exp.Paren(
+@@ -1799,16 +1858,41 @@ class DuckDB(Dialect):
+             return self.sql(exp.cast(expression.this, exp.DataType.Type.TIMESTAMPTZ))
+ 
+         def strtotime_sql(self, expression: exp.StrToTime) -> str:
++            # Check if target_type requires TIMESTAMPTZ (for LTZ/TZ variants)
++            target_type = expression.args.get("target_type")
++            needs_tz = target_type and target_type.this in (
++                exp.DataType.Type.TIMESTAMPLTZ,
++                exp.DataType.Type.TIMESTAMPTZ,
++            )
++
+             if expression.args.get("safe"):
+                 formatted_time = self.format_time(expression)
+-                return f"CAST({self.func('TRY_STRPTIME', expression.this, formatted_time)} AS TIMESTAMP)"
+-            return str_to_time_sql(self, expression)
++                cast_type = (
++                    exp.DataType.Type.TIMESTAMPTZ if needs_tz else exp.DataType.Type.TIMESTAMP
++                )
++                return self.sql(
++                    exp.cast(self.func("TRY_STRPTIME", expression.this, formatted_time), cast_type)
++                )
++
++            base_sql = str_to_time_sql(self, expression)
++            if needs_tz:
++                return self.sql(
++                    exp.cast(
++                        base_sql,
++                        exp.DataType(this=exp.DataType.Type.TIMESTAMPTZ),
++                    )
++                )
++            return base_sql
+ 
+         def strtodate_sql(self, expression: exp.StrToDate) -> str:
+-            if expression.args.get("safe"):
+-                formatted_time = self.format_time(expression)
+-                return f"CAST({self.func('TRY_STRPTIME', expression.this, formatted_time)} AS DATE)"
+-            return f"CAST({str_to_time_sql(self, expression)} AS DATE)"
++            formatted_time = self.format_time(expression)
++            function_name = "STRPTIME" if not expression.args.get("safe") else "TRY_STRPTIME"
++            return self.sql(
++                exp.cast(
++                    self.func(function_name, expression.this, formatted_time),
++                    exp.DataType(this=exp.DataType.Type.DATE),
++                )
++            )
+ 
+         def currentdate_sql(self, expression: exp.CurrentDate) -> str:
+             if not expression.this:
+@@ -1826,6 +1910,81 @@ class DuckDB(Dialect):
+                 return self.sql(exp.case().when(exp.func("json_valid", arg), arg).else_(exp.null()))
+             return self.func("JSON", arg)
+ 
++        def normal_sql(self, expression: exp.Normal) -> str:
++            """
++            Transpile Snowflake's NORMAL(mean, stddev, gen) to DuckDB.
++
++            Uses the Box-Muller transform via NORMAL_TEMPLATE.
++            """
++            mean = expression.this
++            stddev = expression.args["stddev"]
++            gen: exp.Expression = expression.args["gen"]
++
++            # Build two uniform random values [0, 1) for Box-Muller transform
++            if isinstance(gen, exp.Rand) and gen.this is None:
++                u1: exp.Expression = exp.Rand()
++                u2: exp.Expression = exp.Rand()
++            else:
++                # Seeded: derive two values using HASH with different inputs
++                seed = gen.this if isinstance(gen, exp.Rand) else gen
++                u1 = exp.replace_placeholders(self.SEEDED_RANDOM_TEMPLATE, seed=seed)
++                u2 = exp.replace_placeholders(
++                    self.SEEDED_RANDOM_TEMPLATE,
++                    seed=exp.Add(this=seed.copy(), expression=exp.Literal.number(1)),
++                )
++
++            replacements = {"mean": mean, "stddev": stddev, "u1": u1, "u2": u2}
++            return self.sql(exp.replace_placeholders(self.NORMAL_TEMPLATE, **replacements))
++
++        def uniform_sql(self, expression: exp.Uniform) -> str:
++            """
++            Transpile Snowflake's UNIFORM(min, max, gen) to DuckDB.
++
++            UNIFORM returns a random value in [min, max]:
++            - Integer result if both min and max are integers
++            - Float result if either min or max is a float
++            """
++            min_val = expression.this
++            max_val = expression.expression
++            gen = expression.args.get("gen")
++
++            # Determine if result should be integer (both bounds are integers).
++            # We do this to emulate Snowflake's behavior, INT -> INT, FLOAT -> FLOAT
++            is_int_result = min_val.is_int and max_val.is_int
++
++            # Build the random value expression [0, 1)
++            if not isinstance(gen, exp.Rand):
++                # Seed value: (ABS(HASH(seed)) % 1000000) / 1000000.0
++                random_expr: exp.Expression = exp.Div(
++                    this=exp.Paren(
++                        this=exp.Mod(
++                            this=exp.Abs(this=exp.Anonymous(this="HASH", expressions=[gen])),
++                            expression=exp.Literal.number(1000000),
++                        )
++                    ),
++                    expression=exp.Literal.number(1000000.0),
++                )
++            else:
++                random_expr = exp.Rand()
++
++            # Build: min + random * (max - min [+ 1 for int])
++            range_expr: exp.Expression = exp.Sub(this=max_val, expression=min_val)
++            if is_int_result:
++                range_expr = exp.Add(this=range_expr, expression=exp.Literal.number(1))
++
++            result: exp.Expression = exp.Add(
++                this=min_val,
++                expression=exp.Mul(this=random_expr, expression=exp.Paren(this=range_expr)),
++            )
++
++            if is_int_result:
++                result = exp.Cast(
++                    this=exp.Floor(this=result),
++                    to=exp.DataType.build("BIGINT"),
++                )
++
++            return self.sql(result)
++
+         def timefromparts_sql(self, expression: exp.TimeFromParts) -> str:
+             nano = expression.args.get("nano")
+             if nano is not None:
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index fd61dac18..c1ccfc6a3 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -16,6 +16,7 @@ from sqlglot.dialects.dialect import (
+     build_date_delta,
+     no_last_day_sql,
+     DATE_ADD_OR_SUB,
++    build_timetostr_or_tochar,
+ )
+ from sqlglot.generator import unsupported_args
+ from sqlglot.helper import seq_get
+@@ -368,7 +369,7 @@ class Exasol(Dialect):
+             "TRUNCATE": _build_trunc,
+             "VAR_POP": exp.VariancePop.from_arg_list,
+             "APPROXIMATE_COUNT_DISTINCT": exp.ApproxDistinct.from_arg_list,
+-            "TO_CHAR": build_formatted_time(exp.ToChar, "exasol"),
++            "TO_CHAR": build_timetostr_or_tochar,
+             "TO_DATE": build_formatted_time(exp.TsOrDsToDate, "exasol"),
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/convert_tz.htm
+             "CONVERT_TZ": lambda args: exp.ConvertTimezone(
+@@ -438,6 +439,9 @@ class Exasol(Dialect):
+             exp.DataType.Type.DECIMAL128: "DECIMAL",
+             exp.DataType.Type.DECIMAL256: "DECIMAL",
+             exp.DataType.Type.DATETIME: "TIMESTAMP",
++            exp.DataType.Type.TIMESTAMPTZ: "TIMESTAMP",
++            exp.DataType.Type.TIMESTAMPLTZ: "TIMESTAMP",
++            exp.DataType.Type.TIMESTAMPNTZ: "TIMESTAMP",
+         }
+ 
+         def datatype_sql(self, expression: exp.DataType) -> str:
+diff --git a/sqlglot/dialects/mysql.py b/sqlglot/dialects/mysql.py
+index aec6355f9..0d779d5aa 100644
+--- a/sqlglot/dialects/mysql.py
++++ b/sqlglot/dialects/mysql.py
+@@ -30,6 +30,7 @@ from sqlglot.dialects.dialect import (
+ from sqlglot.generator import unsupported_args
+ from sqlglot.helper import seq_get
+ from sqlglot.tokens import TokenType
++from sqlglot.typing.mysql import EXPRESSION_METADATA
+ 
+ 
+ def _show_parser(*args: t.Any, **kwargs: t.Any) -> t.Callable[[MySQL.Parser], exp.Show]:
+@@ -166,6 +167,8 @@ class MySQL(Dialect):
+     SAFE_TO_ELIMINATE_DOUBLE_NEGATION = False
+     LEAST_GREATEST_IGNORES_NULLS = False
+ 
++    EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
++
+     # https://prestodb.io/docs/current/functions/datetime.html#mysql-date-functions
+     TIME_MAPPING = {
+         "%M": "%B",
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index ddc07de1c..d2eff9568 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -32,7 +32,7 @@ from sqlglot.dialects.dialect import (
+     groupconcat_sql,
+ )
+ from sqlglot.generator import unsupported_args
+-from sqlglot.helper import find_new_name, flatten, is_float, is_int, seq_get
++from sqlglot.helper import find_new_name, flatten, is_int, seq_get
+ from sqlglot.optimizer.scope import build_scope, find_all_in_scope
+ from sqlglot.tokens import TokenType
+ from sqlglot.typing.snowflake import EXPRESSION_METADATA
+@@ -77,6 +77,15 @@ def _build_approx_top_k(args: t.List) -> exp.ApproxTopK:
+     return exp.ApproxTopK.from_arg_list(args)
+ 
+ 
++def _build_date_from_parts(args: t.List) -> exp.DateFromParts:
++    return exp.DateFromParts(
++        year=seq_get(args, 0),
++        month=seq_get(args, 1),
++        day=seq_get(args, 2),
++        allow_overflow=True,
++    )
++
++
+ def _build_datetime(
+     name: str, kind: exp.DataType.Type, safe: bool = False
+ ) -> t.Callable[[t.List], exp.Func]:
+@@ -87,7 +96,7 @@ def _build_datetime(
+         int_value = value is not None and is_int(value.name)
+         int_scale_or_fmt = scale_or_fmt is not None and scale_or_fmt.is_int
+ 
+-        if isinstance(value, exp.Literal) or (value and scale_or_fmt):
++        if isinstance(value, (exp.Literal, exp.Neg)) or (value and scale_or_fmt):
+             # Converts calls like `TO_TIME('01:02:03')` into casts
+             if len(args) == 1 and value.is_string and not int_value:
+                 return (
+@@ -99,15 +108,20 @@ def _build_datetime(
+             # Handles `TO_TIMESTAMP(str, fmt)` and `TO_TIMESTAMP(num, scale)` as special
+             # cases so we can transpile them, since they're relatively common
+             if kind in TIMESTAMP_TYPES:
+-                if not safe and (int_value or int_scale_or_fmt):
++                if not safe and (int_scale_or_fmt or (int_value and scale_or_fmt is None)):
+                     # TRY_TO_TIMESTAMP('integer') is not parsed into exp.UnixToTime as
+-                    # it's not easily transpilable
+-                    return exp.UnixToTime(this=value, scale=scale_or_fmt)
+-                if not int_scale_or_fmt and not is_float(value.name):
+-                    expr = build_formatted_time(exp.StrToTime, "snowflake")(args)
+-                    expr.set("safe", safe)
+-                    expr.set("target_type", exp.DataType.build(kind, dialect="snowflake"))
+-                    return expr
++                    # it's not easily transpilable. Also, numeric-looking strings with
++                    # format strings (e.g., TO_TIMESTAMP('20240115', 'YYYYMMDD')) should
++                    # use StrToTime, not UnixToTime.
++                    unix_expr = exp.UnixToTime(this=value, scale=scale_or_fmt)
++                    unix_expr.set("target_type", exp.DataType.build(kind, dialect="snowflake"))
++                    return unix_expr
++                if scale_or_fmt and not int_scale_or_fmt:
++                    # Format string provided (e.g., 'YYYY-MM-DD'), use StrToTime
++                    strtotime_expr = build_formatted_time(exp.StrToTime, "snowflake")(args)
++                    strtotime_expr.set("safe", safe)
++                    strtotime_expr.set("target_type", exp.DataType.build(kind, dialect="snowflake"))
++                    return strtotime_expr
+ 
+         if kind in (exp.DataType.Type.DATE, exp.DataType.Type.TIME) and not int_value:
+             klass = exp.TsOrDsToDate if kind == exp.DataType.Type.DATE else exp.TsOrDsToTime
+@@ -664,6 +678,10 @@ class Snowflake(Dialect):
+         "ss": "%S",
+         "FF6": "%f",
+         "ff6": "%f",
++        "AM": "%p",
++        "am": "%p",
++        "PM": "%p",
++        "pm": "%p",
+     }
+ 
+     DATE_PART_MAPPING = {
+@@ -750,6 +768,8 @@ class Snowflake(Dialect):
+             "BITMAP_OR_AGG": exp.BitmapOrAgg.from_arg_list,
+             "BOOLXOR": _build_bitwise(exp.Xor, "BOOLXOR"),
+             "DATE": _build_datetime("DATE", exp.DataType.Type.DATE),
++            "DATEFROMPARTS": _build_date_from_parts,
++            "DATE_FROM_PARTS": _build_date_from_parts,
+             "DATE_TRUNC": _date_trunc_to_time,
+             "DATEADD": _build_date_time_add(exp.DateAdd),
+             "DATEDIFF": _build_datediff,
+@@ -786,6 +806,7 @@ class Snowflake(Dialect):
+             ),
+             "LEN": lambda args: exp.Length(this=seq_get(args, 0), binary=True),
+             "LENGTH": lambda args: exp.Length(this=seq_get(args, 0), binary=True),
++            "LOCALTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
+             "NULLIFZERO": _build_if_from_nullifzero,
+             "OBJECT_CONSTRUCT": _build_object_construct,
+             "OCTET_LENGTH": exp.ByteLength.from_arg_list,
+@@ -851,6 +872,15 @@ class Snowflake(Dialect):
+             "TRY_TO_TIMESTAMP": _build_datetime(
+                 "TRY_TO_TIMESTAMP", exp.DataType.Type.TIMESTAMP, safe=True
+             ),
++            "TRY_TO_TIMESTAMP_LTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_LTZ", exp.DataType.Type.TIMESTAMPLTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_NTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_NTZ", exp.DataType.Type.TIMESTAMPNTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_TZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_TZ", exp.DataType.Type.TIMESTAMPTZ, safe=True
++            ),
+             "TO_CHAR": build_timetostr_or_tochar,
+             "TO_DATE": _build_datetime("TO_DATE", exp.DataType.Type.DATE),
+             **dict.fromkeys(
+@@ -1464,6 +1494,9 @@ class Snowflake(Dialect):
+             exp.CurrentTimestamp: lambda self, e: self.func("SYSDATE")
+             if e.args.get("sysdate")
+             else self.function_fallback_sql(e),
++            exp.Localtimestamp: lambda self, e: self.func("CURRENT_TIMESTAMP", e.this)
++            if e.this
++            else "CURRENT_TIMESTAMP",
+             exp.DateAdd: date_delta_sql("DATEADD"),
+             exp.DateDiff: date_delta_sql("DATEDIFF"),
+             exp.DatetimeAdd: date_delta_sql("TIMESTAMPADD"),
+@@ -1616,7 +1649,7 @@ class Snowflake(Dialect):
+                 f"{'TRY_' if e.args.get('safe') else ''}TO_TIME", e.this, self.format_time(e)
+             ),
+             exp.Unhex: rename_func("HEX_DECODE_BINARY"),
+-            exp.UnixToTime: rename_func("TO_TIMESTAMP"),
++            exp.UnixToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this, e.args.get("scale")),
+             exp.Uuid: rename_func("UUID_STRING"),
+             exp.VarMap: lambda self, e: var_map_sql(self, e, "OBJECT_CONSTRUCT"),
+             exp.Booland: rename_func("BOOLAND"),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 124c3859a..7827e94fa 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -6694,7 +6694,7 @@ class TimeTrunc(Func, TimeUnit):
+ 
+ class DateFromParts(Func):
+     _sql_names = ["DATE_FROM_PARTS", "DATEFROMPARTS"]
+-    arg_types = {"year": True, "month": False, "day": False}
++    arg_types = {"year": True, "month": False, "day": False, "allow_overflow": False}
+ 
+ 
+ class TimeFromParts(Func):
+@@ -8224,6 +8224,7 @@ class UnixToTime(Func):
+         "hours": False,
+         "minutes": False,
+         "format": False,
++        "target_type": False,
+     }
+ 
+     SECONDS = Literal.number(0)
+diff --git a/sqlglot/typing/__init__.py b/sqlglot/typing/__init__.py
+index 86af31b94..37dccf804 100644
+--- a/sqlglot/typing/__init__.py
++++ b/sqlglot/typing/__init__.py
+@@ -144,6 +144,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+         expr_type: {"returns": exp.DataType.Type.TIME}
+         for expr_type in {
+             exp.CurrentTime,
++            exp.Localtime,
+             exp.Time,
+             exp.TimeAdd,
+             exp.TimeSub,
+diff --git a/sqlglot/typing/mysql.py b/sqlglot/typing/mysql.py
+new file mode 100644
+index 000000000..05c689610
+--- /dev/null
++++ b/sqlglot/typing/mysql.py
+@@ -0,0 +1,9 @@
++from __future__ import annotations
++
++from sqlglot import exp
++from sqlglot.typing import EXPRESSION_METADATA
++
++EXPRESSION_METADATA = {
++    **EXPRESSION_METADATA,
++    exp.Localtime: {"returns": exp.DataType.Type.DATETIME},
++}
+diff --git a/sqlglot/typing/snowflake.py b/sqlglot/typing/snowflake.py
+index 720757f10..2e0f21daa 100644
+--- a/sqlglot/typing/snowflake.py
++++ b/sqlglot/typing/snowflake.py
+@@ -441,6 +441,13 @@ EXPRESSION_METADATA = {
+             exp.TsOrDsToTime,
+         }
+     },
++    **{
++        expr_type: {"returns": exp.DataType.Type.TIMESTAMPLTZ}
++        for expr_type in {
++            exp.CurrentTimestamp,
++            exp.Localtimestamp,
++        }
++    },
+     **{
+         expr_type: {"returns": exp.DataType.Type.VARCHAR}
+         for expr_type in {

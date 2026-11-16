@@ -1,0 +1,55 @@
+{
+ "instance_id": "sqlglot__w8679_8682",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": null,
+ "member_prs": [
+  8679,
+  8681,
+  8686,
+  8687,
+  8688,
+  8682
+ ],
+ "kind": "composite",
+ "pr_subject": "composite of 6 consecutive PRs: #8679, #8681, #8686, #8687, #8688, #8682",
+ "fix_commit": "fc1472a0d54c4e8d0d6700b0a4dbe66f0f32707b",
+ "base_commit": "e3d0dfb2279d390dfed6e86cc353ed65cb2b97bb",
+ "fix_commit_date": "2026-10-20T15:07:10+03:00",
+ "image_name": "sqlglot-bench:w8679_8682",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Implement the following 6 changes. All parts must be completed, and existing behaviour must otherwise be preserved.\n\n## Part 1: StarRocks generates `PIVOT` instead of dropping it\n\nStarRocks supports `PIVOT` (since v3.3), but when writing StarRocks SQL the clause is dropped with a \"PIVOT unsupported\" warning, e.g. `SELECT * FROM t PIVOT (SUM(v) FOR k IN ('a', 'b'))` becomes `SELECT * FROM t`. `PIVOT` must be generated for StarRocks as in other dialects that support it, written as `PIVOT(` with no space before the parenthesis:\n\n- `SELECT * FROM t1 PIVOT (SUM(c1) AS sum_c1, AVG(c2) AS avg_c2 FOR c3 IN (1, 2, 3, 4, 5))` -> `SELECT * FROM t1 PIVOT(SUM(c1) AS sum_c1, AVG(c2) AS avg_c2 FOR c3 IN (1, 2, 3, 4, 5))`\n- `SELECT * FROM t1 PIVOT(SUM(c1) FOR (c2, c3) IN ((1, 1), (2, 2)))` is unchanged; aliased values such as `IN (1 AS one, 2 AS two)` are kept too.\n\n`UNPIVOT` remains unsupported in StarRocks: generating `SELECT * FROM t1 UNPIVOT(c FOR k IN (c1, c2))` for StarRocks must still be reported as unsupported (an `UnsupportedError` when unsupported constructs are set to raise).\n\n## Part 2: StarRocks admin and job-control statements parse as commands\n\nStarRocks statements such as `ADMIN SET FRONTEND CONFIG ('disable_balance' = 'true')`, `PAUSE ROUTINE LOAD FOR db.job` or `BACKUP SNAPSHOT db.snapshot1 TO repo ON (tbl)` raise a `ParseError`. In the StarRocks dialect, statements starting with `ADMIN`, `BACKUP`, `RESTORE`, `RECOVER`, `CANCEL`, `EXPORT`, `SUBMIT`, `PAUSE`, `RESUME`, `STOP`, `DEALLOCATE`, `INSTALL` or `UNINSTALL` must fall back to an opaque command, exactly like `PREPARE` and `EXECUTE` do: the result is an `exp.Command`, the usual \"contains unsupported syntax. Falling back to parsing as a 'Command'\" warning is logged, and the statement is generated back verbatim.\n\nExample: `SUBMIT TASK AS INSERT INTO t2 SELECT * FROM t1` -> the same text, parsed as `exp.Command`.\n\nThese words must still work as identifiers: `SELECT admin, cancel, export, stop FROM t` round-trips unchanged.\n\n## Part 3: MySQL `XOR` precedence relative to `AND` and `OR`\n\nIn MySQL, logical operators bind in the order `AND` (tightest), then `XOR`, then `OR` (loosest); `&&` and `||` are synonyms of `AND` and `OR`. The MySQL dialect currently groups `XOR` incorrectly. Required parse trees (using `exp.Xor`, `exp.And`, `exp.Or`), all left-associative:\n\n- `TRUE XOR FALSE AND FALSE` -> `Xor(TRUE, And(FALSE, FALSE))`; `TRUE AND FALSE XOR TRUE` -> `Xor(And(...), TRUE)`\n- `TRUE OR TRUE XOR TRUE` -> `Or(TRUE, Xor(...))`; `TRUE XOR TRUE OR TRUE` -> `Or(Xor(...), TRUE)`\n- `TRUE XOR FALSE XOR TRUE` -> `Xor(Xor(...), TRUE)`; explicit parentheses are kept as `exp.Paren` operands.\n\nConsequences: `SELECT TRUE XOR FALSE AND FALSE` round-trips unchanged in MySQL and becomes `SELECT BOOLXOR(TRUE, FALSE AND FALSE)` in Snowflake. With the optimizer's simplify rule under the MySQL dialect, `TRUE XOR FALSE AND FALSE` simplifies to `FALSE XOR TRUE` and `TRUE OR TRUE XOR TRUE` simplifies to `TRUE`.\n\n## Part 4: MySQL `!` keeps its high precedence\n\nIn MySQL (default SQL mode) `!` binds more tightly than `NOT`, at unary-operator level, but both are parsed with `NOT` precedence: `SELECT !2 + 1` is generated as `SELECT NOT 2 + 1`, which means `NOT (2 + 1)` and gives a different result. When reading MySQL, `!` must apply only to its unary operand, and the result must be a parenthesised `NOT`, so the grouping survives in every target dialect. The parsed tree must be identical to the tree obtained by parsing the expected output text.\n\n- `SELECT !2 + 1` -> `SELECT (NOT 2) + 1` (MySQL and e.g. SQLite)\n- `SELECT 1 + !2` -> `SELECT 1 + (NOT 2)`; the same holds next to `*`, `^`, `=`, `!=` (written `<>`), `IS NULL`, `IN (...)`, `BETWEEN`.\n- Other unary operators: `SELECT -!0` -> `SELECT -(NOT 0)`, `SELECT ~!0` -> `SELECT ~(NOT 0)`, `SELECT !-2 + 1` -> `SELECT (NOT -2) + 1`\n- Nesting: `SELECT ! !2 + 1` -> `SELECT (NOT (NOT 2)) + 1`; `SELECT !(2 + 1)` -> `SELECT (NOT (2 + 1))`; `SELECT NOT !2 + 1` -> `SELECT NOT (NOT 2) + 1`\n\nThe keyword `NOT` keeps its low precedence: `SELECT NOT 2 + 1` round-trips unchanged.\n\n## Part 5: MySQL bitwise operator precedence\n\nThe MySQL dialect groups bitwise operators with the wrong tiers: `SELECT 1 | 2 & 4` transpiles to Snowflake as `BITAND(BITOR(1, 2), 4)` and `SELECT 2 ^ 3 * 4` as `BITXOR(2, 3 * 4)`. MySQL's precedence, from loosest to tightest, is: `|`, then `&`, then `<<` / `>>`, then `+` / `-`, then `*` / `/`, then `^`, then unary `-` / `~`. Operators of the same tier are left-associative. Reading MySQL must produce these groupings; MySQL output stays identical to the input, and the Snowflake output shows the grouping:\n\n- `SELECT 1 | 2 & 4` -> `SELECT BITOR(1, BITAND(2, 4))`; `SELECT 1 & 2 << 1` -> `SELECT BITAND(1, BITSHIFTLEFT(2, 1))`\n- `SELECT 8 >> 1 << 1` -> `SELECT BITSHIFTLEFT(BITSHIFTRIGHT(8, 1), 1)`; `SELECT 1 << 1 + 1` -> `SELECT BITSHIFTLEFT(1, 1 + 1)`\n- `SELECT 2 ^ 3 * 4` -> `SELECT BITXOR(2, 3) * 4`; `SELECT 4 * 2 ^ 3` -> `SELECT 4 * BITXOR(2, 3)`\n- `SELECT ~2 ^ 3` -> `SELECT BITXOR(BITNOT(2), 3)`\n- Explicit parentheses are preserved: `SELECT (1 | 2) & 4` -> `SELECT BITAND((BITOR(1, 2)), 4)`\n\n## Part 6: StarRocks `map{...}` literals are maps\n\nStarRocks' `map{key:value, ...}` literal is parsed as a struct and `map` is lost: `SELECT map{'a':1}['a']` is generated as `SELECT STRUCT(1 AS a)['a']`, which StarRocks rejects. In the StarRocks dialect such a literal must be parsed as `exp.ToMap` (required interface, as for DuckDB's `MAP {...}` literal) and generated as `MAP{k:v, k2:v2}`: upper-case `MAP`, no space before `{`, no space after `:`, entries separated by `, `; the empty literal is `MAP{}`. Keys and values may be any expressions (literals, `NULL`, columns, qualified columns such as `t.k`, nested maps), and the literal can be subscripted.\n\n- `SELECT map{true:map{3.13:\"abc\"}, false:map{}} AS nest` -> `SELECT MAP{TRUE:MAP{3.13:'abc'}, FALSE:MAP{}} AS nest`\n- `SELECT MAP{1:MAP{2:1}, 3:NULL}[1][2]` round-trips unchanged.\n\n`map` must still work as an ordinary identifier: `SELECT map, t.map, map[1] FROM t` round-trips unchanged.\n\nTranspilation with DuckDB works both ways: StarRocks `SELECT MAP{'a':1, 'b':2}['a'] AS x` <-> DuckDB `SELECT MAP {'a': 1, 'b': 2}['a'] AS x`, and StarRocks `SELECT MAP{k:v}['a'] FROM (SELECT 'a' AS k, 10 AS v) AS t` -> DuckDB `SELECT MAP {k: v}['a'] FROM (SELECT 'a' AS k, 10 AS v) AS t`. DuckDB itself must round-trip `SELECT MAP {t.k: t.v} FROM (SELECT 'a' AS k, 10 AS v) AS t` unchanged.",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/starrocks.py",
+   "sqlglot/generators/starrocks.py",
+   "sqlglot/parser.py",
+   "sqlglot/parsers/mysql.py",
+   "sqlglot/parsers/starrocks.py"
+  ],
+  "src_lines_changed": 128,
+  "n_fail_to_pass": 8,
+  "n_pass_to_pass": 1370
+ },
+ "prompt_version": 2,
+ "task_version": 1,
+ "tier": "composite6",
+ "sources": {
+  "pr_urls": [
+   "https://github.com/tobymao/sqlglot/pull/8679",
+   "https://github.com/tobymao/sqlglot/pull/8681",
+   "https://github.com/tobymao/sqlglot/pull/8686",
+   "https://github.com/tobymao/sqlglot/pull/8687",
+   "https://github.com/tobymao/sqlglot/pull/8688",
+   "https://github.com/tobymao/sqlglot/pull/8682"
+  ],
+  "issue_urls": [
+   "https://github.com/tobymao/sqlglot/issues/8683",
+   "https://github.com/tobymao/sqlglot/issues/8685"
+  ]
+ }
+}

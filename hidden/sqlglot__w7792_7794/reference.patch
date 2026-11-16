@@ -1,0 +1,395 @@
+diff --git a/sqlglot/expressions/core.py b/sqlglot/expressions/core.py
+index c2cbee6d4..99bf642e2 100644
+--- a/sqlglot/expressions/core.py
++++ b/sqlglot/expressions/core.py
+@@ -10,12 +10,14 @@ import re
+ import sys
+ import textwrap
+ import typing as t
++from builtins import type as Type
+ from collections import deque
++from collections.abc import Collection, Iterator, Mapping, MutableMapping, Sequence
+ from copy import deepcopy
+ from decimal import Decimal
+ from functools import reduce
+-from collections.abc import Iterator, Sequence, Collection, Mapping, MutableMapping
+-from sqlglot._typing import E, T
++
++from sqlglot._typing import E, GeneratorNoDialectArgs, ParserNoDialectArgs, T
+ from sqlglot.errors import ParseError
+ from sqlglot.helper import (
+     camel_to_snake_case,
+@@ -24,17 +26,15 @@ from sqlglot.helper import (
+     to_bool,
+     trait,
+ )
+-
+ from sqlglot.tokenizer_core import Token
+-from builtins import type as Type
+-from sqlglot._typing import GeneratorNoDialectArgs, ParserNoDialectArgs
+ 
+ if t.TYPE_CHECKING:
+-    from typing_extensions import Self, Unpack, Concatenate
++    from typing_extensions import Concatenate, Self, Unpack
++
++    from sqlglot._typing import P
+     from sqlglot.dialects.dialect import DialectType
+     from sqlglot.expressions.datatypes import DATA_TYPE, DataType, DType, Interval
+     from sqlglot.expressions.query import Select
+-    from sqlglot._typing import P
+ 
+     R = t.TypeVar("R")
+ 
+@@ -1808,8 +1808,10 @@ class Identifier(Expression):
+ 
+ 
+ # https://docs.snowflake.com/en/sql-reference/identifier-literal
++# "expressions" holds the arguments when the resolved identifier is invoked as a
++# function, e.g. `IDENTIFIER('my_func')(1, 2)`
+ class DynamicIdentifier(Expression, Func):
+-    pass
++    arg_types = {"this": True, "expressions": False}
+ 
+ 
+ class Opclass(Expression):
+@@ -2425,7 +2427,8 @@ def convert(value: t.Any, copy: bool = False) -> Expr:
+ 
+         return _Array(expressions=[convert(v, copy=copy) for v in value])
+     if isinstance(value, dict):
+-        from sqlglot.expressions.array import Array as _Array, Map as _Map
++        from sqlglot.expressions.array import Array as _Array
++        from sqlglot.expressions.array import Map as _Map
+ 
+         return _Map(
+             keys=_Array(expressions=[convert(k, copy=copy) for k in value]),
+diff --git a/sqlglot/expressions/properties.py b/sqlglot/expressions/properties.py
+index 261c86816..9f8cc3205 100644
+--- a/sqlglot/expressions/properties.py
++++ b/sqlglot/expressions/properties.py
+@@ -5,8 +5,8 @@ from __future__ import annotations
+ import typing as t
+ from enum import auto
+ 
++from sqlglot.expressions.core import ColumnConstraintKind, Expression, Literal, convert
+ from sqlglot.helper import AutoName
+-from sqlglot.expressions.core import Expression, ColumnConstraintKind, Literal, convert
+ 
+ 
+ class Property(Expression):
+@@ -63,6 +63,10 @@ class BlockCompressionProperty(Property):
+     }
+ 
+ 
++class CalledOnNullInputProperty(Property):
++    arg_types = {}
++
++
+ class CatalogProperty(Property):
+     arg_types = {}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 6dd4294d3..af1f42130 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -149,6 +149,7 @@ class Generator:
+         exp.CaseSpecificColumnConstraint: lambda _, e: (
+             f"{'NOT ' if e.args.get('not_') else ''}CASESPECIFIC"
+         ),
++        exp.CalledOnNullInputProperty: lambda *_: "CALLED ON NULL INPUT",
+         exp.Ceil: lambda self, e: self.ceil_floor(e),
+         exp.CharacterSetColumnConstraint: lambda self, e: f"CHARACTER SET {self.sql(e, 'this')}",
+         exp.CharacterSetProperty: lambda self, e: (
+@@ -677,6 +678,7 @@ class Generator:
+         exp.AutoRefreshProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.BackupProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.BlockCompressionProperty: exp.Properties.Location.POST_NAME,
++        exp.CalledOnNullInputProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.CatalogProperty: exp.Properties.Location.POST_CREATE,
+         exp.CharacterSetProperty: exp.Properties.Location.POST_SCHEMA,
+         exp.ChecksumProperty: exp.Properties.Location.POST_NAME,
+@@ -1958,7 +1960,14 @@ class Generator:
+     def dynamicidentifier_sql(self, expression: exp.DynamicIdentifier) -> str:
+         this = expression.this
+         if this and this.is_string:
+-            return maybe_parse(this.name).sql(self.dialect)
++            resolved = maybe_parse(this.name).sql(self.dialect)
++            if "expressions" in expression.args:
++                # `IDENTIFIER(...)` invoked as a function, e.g. `IDENTIFIER('my_func')(1, 2)`
++                # We can't safely emit the call to other dialects since name/arg semantics may differ
++                self.unsupported(
++                    "Transpiling dynamically-invoked IDENTIFIER() functions is unsupported"
++                )
++            return resolved
+         self.unsupported("IDENTIFIER() with non-literal arguments is not supported")
+         return self.func("IDENTIFIER", this)
+ 
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index d2b538148..e95b37552 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -280,6 +280,7 @@ class ClickHouseGenerator(generator.Generator):
+         exp.ArrayConcat: rename_func("arrayConcat"),
+         exp.ArrayContains: rename_func("has"),
+         exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
++        exp.Transform: lambda self, e: self.func("arrayMap", e.expression, e.this),
+         exp.ArrayRemove: remove_from_array_using_filter,
+         exp.ArrayReverse: rename_func("arrayReverse"),
+         exp.ArraySlice: rename_func("arraySlice"),
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index 401188f4e..dd8522094 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import typing as t
++from collections import defaultdict
+ 
+ from sqlglot import exp, generator, transforms
+ from sqlglot.dialects.dialect import (
+@@ -34,7 +35,6 @@ from sqlglot.parsers.snowflake import (
+     build_object_construct,
+ )
+ from sqlglot.tokens import TokenType
+-from collections import defaultdict
+ 
+ if t.TYPE_CHECKING:
+     from sqlglot._typing import E
+@@ -475,7 +475,6 @@ class SnowflakeGenerator(generator.Generator):
+         exp.DayOfWeekIso: rename_func("DAYOFWEEKISO"),
+         exp.DayOfYear: rename_func("DAYOFYEAR"),
+         exp.DotProduct: rename_func("VECTOR_INNER_PRODUCT"),
+-        exp.DynamicIdentifier: rename_func("IDENTIFIER"),
+         exp.Explode: rename_func("FLATTEN"),
+         exp.Extract: lambda self, e: self.func(
+             "DATE_PART", map_date_part(e.this, self.dialect), e.expression
+@@ -617,6 +616,13 @@ class SnowflakeGenerator(generator.Generator):
+         ),
+     }
+ 
++    def dynamicidentifier_sql(self, expression: exp.DynamicIdentifier) -> str:
++        this = self.func("IDENTIFIER", expression.this)
++        if "expressions" in expression.args:
++            # `IDENTIFIER(...)` invoked as a function, e.g. `IDENTIFIER('my_func')(1, 2)`
++            return self.func(this, *expression.expressions, normalize=False)
++        return this
++
+     def sortarray_sql(self, expression: exp.SortArray) -> str:
+         asc = expression.args.get("asc")
+         nulls_first = expression.args.get("nulls_first")
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index 4e1e83940..6c45f5c56 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -183,6 +183,10 @@ class Resolver:
+                     if isinstance(explode_col, exp.Column) and explode_col.table and source.parent:
+                         col_type = self._get_unnest_column_type(explode_col, source.parent)
+                         columns.extend(self._struct_field_names(col_type))
++                elif isinstance(source_expr, exp.Lateral) and isinstance(
++                    source_expr.this, exp.Query
++                ):
++                    columns = source_expr.this.named_selects
+             elif isinstance(source, Scope) and isinstance(source.expression, exp.SetOperation):
+                 columns = self.get_source_columns_from_set_op(source.expression)
+             else:
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 57a645f9d..2a87abca9 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -4,7 +4,9 @@ import itertools
+ import logging
+ import re
+ import typing as t
++from builtins import type as Type
+ from collections import defaultdict
++from collections.abc import Sequence
+ 
+ from sqlglot import exp
+ from sqlglot.errors import (
+@@ -17,20 +19,17 @@ from sqlglot.errors import (
+ )
+ from sqlglot.expressions import apply_index_offset
+ from sqlglot.helper import ensure_list, i64, seq_get
+-from sqlglot.trie import new_trie
+ from sqlglot.time import format_time
+ from sqlglot.tokens import Token, Tokenizer, TokenType
+-from sqlglot.trie import TrieResult, in_trie
+-from collections.abc import Sequence
+-from builtins import type as Type
++from sqlglot.trie import TrieResult, in_trie, new_trie
+ 
+ if t.TYPE_CHECKING:
+-    from sqlglot.expressions import ExpOrStr
+-    from sqlglot._typing import E, BuilderArgs
+-    from sqlglot.dialects.dialect import Dialect, DialectType
+-
+     from re import Pattern
+ 
++    from sqlglot._typing import BuilderArgs, E
++    from sqlglot.dialects.dialect import Dialect, DialectType
++    from sqlglot.expressions import ExpOrStr
++
+     T = t.TypeVar("T")
+     TCeilFloor = t.TypeVar("TCeilFloor", exp.Ceil, exp.Floor)
+ 
+@@ -1236,6 +1235,7 @@ class Parser:
+             exp.BackupProperty(this=self._parse_var(any_token=True))
+         ),
+         "BLOCKCOMPRESSION": lambda self: self._parse_blockcompression(),
++        "CALLED": lambda self: self._parse_called_on_null_input_property(),
+         "CHARSET": lambda self, **kwargs: self._parse_character_set(**kwargs),
+         "CHARACTER SET": lambda self, **kwargs: self._parse_character_set(**kwargs),
+         "CHECKSUM": lambda self: self._parse_checksum(),
+@@ -2812,6 +2812,12 @@ class Parser:
+             return seq_props
+ 
+         self._retreat(index)
++        return self._parse_key_value_property()
++
++    def _parse_key_value_property(
++        self, parse_value: t.Callable[[], exp.Expr | None] | None = None
++    ) -> exp.Property | None:
++        index = self._index
+         key = self._parse_column()
+ 
+         if not self._match(TokenType.EQ):
+@@ -2822,7 +2828,11 @@ class Parser:
+         if isinstance(key, exp.Column):
+             key = key.to_dot() if len(key.parts) > 1 else exp.var(key.name)
+ 
+-        value = self._parse_bitwise() or self._parse_var(any_token=True)
++        value = (
++            parse_value()
++            if parse_value
++            else self._parse_bitwise() or self._parse_var(any_token=True)
++        )
+ 
+         # Transform the value to exp.Var if it was parsed as exp.Column(exp.Identifier())
+         if isinstance(value, exp.Column):
+@@ -2900,6 +2910,13 @@ class Parser:
+             exp.SettingsProperty(expressions=self._parse_csv(self._parse_assignment))
+         )
+ 
++    def _parse_called_on_null_input_property(self) -> exp.CalledOnNullInputProperty | None:
++        if not self._match_text_seq("ON", "NULL", "INPUT"):
++            self._retreat(self._index - 1)
++            return None
++
++        return self.expression(exp.CalledOnNullInputProperty())
++
+     def _parse_volatile_property(self) -> exp.VolatileProperty | exp.StabilityProperty:
+         if self._index >= 2:
+             pre_volatile_token = self._tokens[self._index - 2]
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 45bdf03af..a613812a0 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -262,6 +262,10 @@ class ClickHouseParser(parser.Parser):
+         "ARRAYMIN": exp.ArrayMin.from_arg_list,
+         "ARRAYREVERSE": exp.ArrayReverse.from_arg_list,
+         "ARRAYSLICE": exp.ArraySlice.from_arg_list,
++        "ARRAYFILTER": lambda args: exp.ArrayFilter(
++            this=seq_get(args, 1), expression=seq_get(args, 0)
++        ),
++        "ARRAYMAP": lambda args: exp.Transform(this=seq_get(args, 1), expression=seq_get(args, 0)),
+         "CURRENTDATABASE": exp.CurrentDatabase.from_arg_list,
+         "CURRENTSCHEMAS": exp.CurrentSchemas.from_arg_list,
+         "COUNTIF": _build_count_if,
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index c19a6c8e4..be57cf67d 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -3,24 +3,25 @@ from __future__ import annotations
+ import typing as t
+ 
+ from sqlglot import exp, parser
+-from sqlglot.trie import new_trie
+ from sqlglot.dialects.dialect import (
+     Dialect,
++    binary_from_function,
+     build_default_decimal_type,
+     build_formatted_time,
+     build_like,
+     build_replace_with_optional_replacement,
+     build_timetostr_or_tochar,
+     build_trunc,
+-    binary_from_function,
+     date_trunc_to_time,
+     map_date_part,
+ )
+ from sqlglot.helper import is_date_unit, is_int, seq_get
+ from sqlglot.tokens import TokenType
++from sqlglot.trie import new_trie
+ 
+ if t.TYPE_CHECKING:
+     from collections.abc import Collection
++
+     from sqlglot._typing import B, E
+     from sqlglot.dialects.dialect import Dialect
+ 
+@@ -976,6 +977,18 @@ class SnowflakeParser(parser.Parser):
+     def _parse_tag(self) -> exp.Tags:
+         return self.expression(exp.Tags(expressions=self._parse_wrapped_csv(self._parse_property)))
+ 
++    def _parse_property_before(self) -> exp.Expr | list[exp.Expr] | None:
++        prop = super()._parse_property_before()
++        if prop:
++            return prop
++
++        if not self._next or self._next.token_type != TokenType.EQ:
++            return None
++
++        return self._parse_sequence_properties() or self._parse_key_value_property(
++            self._parse_primary_or_var
++        )
++
+     def _parse_with_constraint(self) -> exp.Expr | None:
+         if self._prev.token_type != TokenType.WITH:
+             self._retreat(self._index - 1)
+@@ -1143,6 +1156,31 @@ class SnowflakeParser(parser.Parser):
+ 
+         return table
+ 
++    def _parse_function_call(
++        self,
++        functions: dict[str, t.Callable] | None = None,
++        anonymous: bool = False,
++        optional_parens: bool = True,
++        any_token: bool = False,
++    ) -> exp.Expr | None:
++        this = super()._parse_function_call(
++            functions=functions,
++            anonymous=anonymous,
++            optional_parens=optional_parens,
++            any_token=any_token,
++        )
++
++        # Snowflake can invoke a function whose name is dynamically resolved, e.g.
++        # `IDENTIFIER('my_func')(1, 2)`. The trailing argument list is the call's arguments.
++        #
++        # https://docs.snowflake.com/en/sql-reference/identifier-literal
++        if isinstance(this, exp.DynamicIdentifier) and self._match(
++            TokenType.L_PAREN, advance=False
++        ):
++            this.set("expressions", self._parse_wrapped_csv(self._parse_lambda))
++
++        return this
++
+     def _parse_id_var(
+         self,
+         any_token: bool = True,
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 6a86fe729..9958c157e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -37,8 +37,9 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DType.BIGINT}
+         for expr_type in {
+-            exp.StrToUnix,
+             exp.Factorial,
++            exp.IntDiv,
++            exp.StrToUnix,
+         }
+     },
+     **{

@@ -1,0 +1,65 @@
+[
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer import annotate_types, qualify\nschema={\"tbl\":{\"int_col\":\"INT\",\"double_col\":\"DOUBLE\"}}\ne=parse_one(\"SELECT ASIN(tbl.int_col) FROM tbl\", read=\"hive\")\ne=annotate_types.annotate_types(qualify.qualify(e, schema=schema, dialect=\"hive\"), schema=schema, dialect=\"hive\")\ne.selects[0].type.sql(\"hive\")",
+  "expected": "DOUBLE",
+  "base": "UNKNOWN",
+  "reference": "DOUBLE",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer import annotate_types, qualify\nschema={\"tbl\":{\"int_col\":\"INT\",\"double_col\":\"DOUBLE\"}}\ne=parse_one(\"SELECT ASINH(tbl.int_col) FROM tbl\", read=\"spark\")\ne=annotate_types.annotate_types(qualify.qualify(e, schema=schema, dialect=\"spark\"), schema=schema, dialect=\"spark\")\ne.selects[0].type.sql(\"spark\")",
+  "expected": "DOUBLE",
+  "base": "UNKNOWN",
+  "reference": "DOUBLE",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nparse_one(\"ARRAY_PREPEND(arr, x)\", dialect=\"snowflake\").sql(\"duckdb\")",
+  "expected": "CASE WHEN arr IS NULL THEN NULL ELSE LIST_PREPEND(x, arr) END",
+  "base": "LIST_PREPEND(x, arr)",
+  "reference": "CASE WHEN arr IS NULL THEN NULL ELSE LIST_PREPEND(x, arr) END",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nparse_one(\"ARRAY_PREPEND(x, arr)\", dialect=\"postgres\").sql(\"spark\")",
+  "expected": "ARRAY_PREPEND(COALESCE(arr, ARRAY()), x)",
+  "base": "ARRAY_PREPEND(arr, x)",
+  "reference": "ARRAY_PREPEND(COALESCE(arr, ARRAY()), x)",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"PERCENTILE_APPROX(ALL x, 0.5, 200)\", read=\"spark2\", write=\"hive\")[0]",
+  "expected": "PERCENTILE_APPROX(x, 0.5, 200)",
+  "base": "<ParseError>",
+  "reference": "PERCENTILE_APPROX(x, 0.5, 200)",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"APPROX_PERCENTILE(DISTINCT col, 0.3, 200)\", read=\"databricks\", write=\"spark\")[0]",
+  "expected": "PERCENTILE_APPROX(DISTINCT col, 0.3, 200)",
+  "base": "<ParseError>",
+  "reference": "PERCENTILE_APPROX(DISTINCT col, 0.3, 200)",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT TIME_SLICE(TIMESTAMP '2024-03-15 14:37:42', 1, 'HOUR', 'END')\", read=\"snowflake\", write=\"duckdb\")[0]",
+  "expected": "SELECT TIME_BUCKET(INTERVAL 1 HOUR, CAST('2024-03-15 14:37:42' AS TIMESTAMP)) + INTERVAL 1 HOUR",
+  "base": "SELECT TIME_SLICE(CAST('2024-03-15 14:37:42' AS TIMESTAMP), 1, HOUR, 'END')",
+  "reference": "SELECT TIME_BUCKET(INTERVAL 1 HOUR, CAST('2024-03-15 14:37:42' AS TIMESTAMP)) + INTERVAL 1 HOUR",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT TIME_SLICE(DATE '2024-03-15', 1, 'DAY', 'END')\", read=\"snowflake\", write=\"duckdb\")[0]",
+  "expected": "SELECT CAST(TIME_BUCKET(INTERVAL 1 DAY, CAST('2024-03-15' AS DATE)) + INTERVAL 1 DAY AS DATE)",
+  "base": "SELECT TIME_SLICE(CAST('2024-03-15' AS DATE), 1, DAY, 'END')",
+  "reference": "SELECT CAST(TIME_BUCKET(INTERVAL 1 DAY, CAST('2024-03-15' AS DATE)) + INTERVAL 1 DAY AS DATE)",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"CREATE TABLE foo (col1 BIGINT, col2 BIGINT) ROLLUP (r1(col1, col2), r2(col1))\", read=\"starrocks\", write=\"duckdb\")[0]",
+  "expected": "CREATE TABLE foo (col1 BIGINT, col2 BIGINT)",
+  "base": "CREATE TABLE foo (col1 BIGINT, col2 BIGINT) ROLLUP (r1(col1, col2), r2(col1))",
+  "reference": "CREATE TABLE foo (col1 BIGINT, col2 BIGINT)",
+  "ok": true
+ }
+]

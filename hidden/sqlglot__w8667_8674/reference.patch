@@ -1,0 +1,296 @@
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index b49150474..2ea5cdbec 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -37,6 +37,7 @@ class Oracle(Dialect):
+         "HH12": "%I",  # alias for HH
+         "HH24": "%H",  # Hour of day (0-23)
+         "IW": "%V",  # Calendar week of year (1-52 or 1-53), as defined by the ISO 8601 standard
++        "IYYY": "%G",  # 4-digit year of the ISO 8601 week-numbering calendar
+         "MI": "%M",  # Minute (0-59)
+         "MM": "%m",  # Month (01-12; January = 01)
+         "MON": "%b",  # Abbreviated name of month
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 30a7cdeb5..812afc9a8 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -44,6 +44,10 @@ class Postgres(Dialect):
+         "FMSS": "%-S",  # Second
+         "HH12": "%I",  # 09
+         "HH24": "%H",  # 09
++        "iw": "%V",  # ISO 8601 week of year
++        "IW": "%V",  # ISO 8601 week of year
++        "iyyy": "%G",  # ISO 8601 week-numbering year
++        "IYYY": "%G",  # ISO 8601 week-numbering year
+         "mi": "%M",  # zero padded minute
+         "MI": "%M",  # zero padded minute
+         "mm": "%m",  # 01
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 73821f391..e011278c7 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -2320,6 +2320,10 @@ class Generator:
+         override = " OVERRIDE" if expression.args.get("override") else ""
+         return f"LOCKING {kind}{this}{for_or_in} {lock_type}{override}"
+ 
++    def lockingstatement_sql(self, expression: exp.LockingStatement) -> str:
++        self.unsupported("LOCKING request modifier is not supported")
++        return self.sql(expression, "expression")
++
+     def withdataproperty_sql(self, expression: exp.WithDataProperty) -> str:
+         data_sql = f"WITH {'NO ' if expression.args.get('no') else ''}DATA"
+         statistics = expression.args.get("statistics")
+@@ -2562,6 +2566,10 @@ class Generator:
+         expression: exp.TableSample,
+         tablesample_keyword: str | None = None,
+     ) -> str:
++        if expression.expressions:
++            self.unsupported("Multiple sample sets are not supported")
++            return ""
++
+         method = self.sql(expression, "method")
+         method = f"{method} " if method and self.TABLESAMPLE_WITH_METHOD else ""
+         numerator = self.sql(expression, "bucket_numerator")
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index d3da45017..cf74d6590 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -206,11 +206,13 @@ def _array_agg_fold_sql(
+     self: BigQueryGenerator, expression: exp.ArrayDistinct | exp.ArraySort
+ ) -> str:
+     distinct = False
++    ignore_nulls = False
+     sort: exp.ArraySort | None = None
+     agg: exp.Expr = expression
+     while isinstance(agg, (exp.ArrayDistinct, exp.ArraySort)) and not agg.expression:
+         if isinstance(agg, exp.ArrayDistinct):
+             distinct = True
++            ignore_nulls |= agg.args.get("check_null") is False
+         elif sort is None:
+             sort = agg
+         agg = agg.this
+@@ -238,7 +240,7 @@ def _array_agg_fold_sql(
+         keys = [exp.Ordered(this=value.copy(), desc=not asc or None, nulls_first=asc)]
+ 
+         # Aggregate ORDER BY only puts NULLs first when ascending, so other placements need a key
+-        if nulls_first is not None and nulls_first != asc:
++        if not ignore_nulls and nulls_first is not None and nulls_first != asc:
+             if distinct:
+                 self.unsupported("ARRAY_AGG(DISTINCT) only puts NULLs first when ascending")
+             else:
+@@ -251,6 +253,13 @@ def _array_agg_fold_sql(
+                 )
+         folded = exp.Order(this=folded, expressions=keys)
+     agg.set("this", folded)
++    if ignore_nulls:
++        # All-NULL input yields [], but an empty input still yields NULL.
++        agg = exp.If(
++            this=exp.Count(this=exp.Star()).eq(0),
++            true=exp.null(),
++            false=exp.func("COALESCE", exp.IgnoreNulls(this=agg), exp.array()),
++        )
+     return self.sql(agg)
+ 
+ 
+@@ -689,6 +698,13 @@ class BigQueryGenerator(generator.Generator):
+         return self.sql(exp.cast(prefixed, exp.DType.BIGINT, copy=False))
+ 
+     def approxquantile_sql(self, expression: exp.ApproxQuantile) -> str:
++        node: exp.Expr = expression
++        while node.parent and not isinstance(node.parent, (exp.Window, exp.AggFunc, exp.Select)):
++            node = node.parent
++        if isinstance(node.parent, exp.Window) and node.arg_key == "this":
++            self.unsupported("APPROX_QUANTILES does not support window functions")
++            return self.function_fallback_sql(expression)
++
+         # The k/n quantile is APPROX_QUANTILES(x, n)[k], e.g. 0.95 -> n = 20, k = 19. n is at most
+         # 100,000, so the quantile has at most 5 decimal places, and Decimal comparisons are exact
+         quantile = expression.args["quantile"]
+@@ -698,7 +714,7 @@ class BigQueryGenerator(generator.Generator):
+             value is None
+             or not 0 <= value <= 1
+             or round(value, 5) != value
+-            or (weight and weight.name != "1")
++            or (weight and (not weight.is_number or weight.to_py() != 1))
+         ):
+             self.unsupported("APPROX_QUANTILE needs a literal quantile and no weight")
+             return self.function_fallback_sql(expression)
+diff --git a/sqlglot/generators/teradata.py b/sqlglot/generators/teradata.py
+index 7f2375b81..02ce32955 100644
+--- a/sqlglot/generators/teradata.py
++++ b/sqlglot/generators/teradata.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import typing as t
++from decimal import Decimal
+ 
+ from sqlglot import exp, generator, transforms
+ from sqlglot.dialects.dialect import (
+@@ -116,7 +117,16 @@ class TeradataGenerator(generator.Generator):
+         expression: exp.TableSample,
+         tablesample_keyword: str | None = None,
+     ) -> str:
+-        return f"{self.sql(expression, 'this')} SAMPLE {self.expressions(expression)}"
++        sample = expression.args.get("size")
++        percent = expression.args.get("percent")
++        if percent and percent.is_number:
++            fraction = Decimal(percent.to_py()).scaleb(-2)
++            # 100 percent keeps its decimal point, otherwise it'd be read back as a row count
++            sample = exp.Literal.number(
++                format(fraction.normalize() if fraction < 1 else fraction, "f")
++            )
++
++        return f" SAMPLE {self.sql(sample) or self.expressions(expression)}"
+ 
+     def window_sql(self, expression: exp.Window) -> str:
+         spec = expression.args.get("spec")
+diff --git a/sqlglot/optimizer/scope.py b/sqlglot/optimizer/scope.py
+index 6a2702345..141989d45 100644
+--- a/sqlglot/optimizer/scope.py
++++ b/sqlglot/optimizer/scope.py
+@@ -926,13 +926,12 @@ def _traverse_tables(scope: Scope) -> Iterator[Scope]:
+             source_name = expression.alias_or_name
+ 
+             if table_name in scope.sources and not expression.db:
+-                # This is a reference to a parent source (e.g. a CTE), not an actual table, unless
+-                # it is pivoted, because then we get back a new table and hence a new source.
++                # This is a reference to a parent source (e.g. a CTE), not an actual table. If
++                # it is pivoted, we also register the pivot's alias as a new table source.
++                sources[source_name] = scope.sources[table_name]
+                 pivots = expression.args.get("pivots")
+                 if pivots:
+                     sources[pivots[-1].alias] = expression
+-                else:
+-                    sources[source_name] = scope.sources[table_name]
+             elif source_name in sources:
+                 sources[find_new_name(sources, table_name)] = expression
+             else:
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index c3bdd8c4d..166d91b19 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -138,6 +138,10 @@ class DuckDBParser(parser.Parser):
+ 
+     FUNCTIONS = {
+         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k not in ("DATE_SUB", "GLOB")},
++        **dict.fromkeys(
++            ("ARRAY_DISTINCT", "LIST_DISTINCT"),
++            lambda args: exp.ArrayDistinct(this=seq_get(args, 0), check_null=False),
++        ),
+         "ANY_VALUE": lambda args: exp.IgnoreNulls(this=exp.AnyValue.from_arg_list(args)),
+         "ARRAY_PREPEND": _build_array_prepend,
+         "ARRAY_REVERSE_SORT": _build_list_sort("ARRAY_REVERSE_SORT", desc=True),
+@@ -179,7 +183,6 @@ class DuckDBParser(parser.Parser):
+         "JSON_EXTRACT_PATH": parser.build_extract_json_with_path(exp.JSONExtract),
+         "JSON_EXTRACT_STRING": parser.build_extract_json_with_path(exp.JSONExtractScalar),
+         "LIST": exp.ArrayAgg.from_arg_list,
+-        "LIST_DISTINCT": exp.ArrayDistinct.from_arg_list,
+         "LIST_APPEND": exp.ArrayAppend.from_arg_list,
+         "LIST_CONCAT": parser.build_array_concat,
+         "LIST_CONTAINS": exp.ArrayContains.from_arg_list,
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 7190e4053..1ba30f1c4 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -130,13 +130,12 @@ class StarRocksParser(MySQLParser):
+ 
+             if not alias:
+                 # Starrocks defaults to naming the table alias as "unnest"
+-                alias = exp.TableAlias(
+-                    this=exp.to_identifier("unnest"), columns=[exp.to_identifier("unnest")]
+-                )
++                alias = exp.TableAlias(this=exp.to_identifier("unnest"))
+                 unnest.set("alias", alias)
+-            elif not alias.args.get("columns"):
+-                # Starrocks defaults to naming the UNNEST column as "unnest"
+-                # if it's not otherwise specified
++
++            # Starrocks defaults to naming the UNNEST column as "unnest" if it's not otherwise
++            # specified. With several arrays every column is named "unnest", so none is added.
++            if not alias.args.get("columns") and len(unnest.expressions) == 1:
+                 alias.set("columns", [exp.to_identifier("unnest")])
+ 
+         return unnest
+diff --git a/sqlglot/parsers/teradata.py b/sqlglot/parsers/teradata.py
+index e65e888a7..8713f6ba7 100644
+--- a/sqlglot/parsers/teradata.py
++++ b/sqlglot/parsers/teradata.py
+@@ -146,6 +146,21 @@ class TeradataParser(parser.Parser):
+             )
+         )
+ 
++    def _parse_table_sample(self, as_modifier: bool = False) -> exp.TableSample | None:
++        sample = super()._parse_table_sample(as_modifier=as_modifier)
++
++        # A single integer sample is a row count, while a fraction is a proportion of rows
++        # https://docs.teradata.com/r/Enterprise_IntelliFlex_VMware/SQL-Data-Manipulation-Language/SELECT-Statements/SAMPLE-Clause/SAMPLE-Clause-Syntax
++        if sample and len(sample.expressions) == 1 and sample.expressions[0].is_number:
++            num = sample.expressions[0].pop()
++            if num.is_int:
++                sample.set("size", num)
++            else:
++                percent = format(num.to_py().scaleb(2).normalize(), "f")
++                sample.set("percent", exp.Literal.number(percent))
++
++        return sample
++
+     def _parse_rangen(self):
+         this = self._parse_id_var()
+         self._match(TokenType.BETWEEN)
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index 71d4a503b..a78a7e9d2 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -5,7 +5,7 @@ import typing as t
+ 
+ from sqlglot import exp, parser
+ from sqlglot.helper import ensure_list
+-from sqlglot.parsers.presto import PrestoParser
++from sqlglot.parsers.presto import PrestoParser, _build_approx_percentile
+ from sqlglot.tokens import TokenType
+ 
+ FRACTIONAL_SECONDS_RE = re.compile(r":\d+\.(\d+)")
+@@ -31,6 +31,11 @@ class TrinoParser(PrestoParser):
+ 
+     FUNCTIONS = {
+         **PrestoParser.FUNCTIONS,
++        "APPROX_PERCENTILE": lambda args: (
++            exp.ApproxQuantile(this=args[0], weight=args[1], quantile=args[2])
++            if len(args) == 3
++            else _build_approx_percentile(args)
++        ),
+         "VERSION": exp.CurrentVersion.from_arg_list,
+     }
+ 
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index f5d680eef..535c15435 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -419,7 +419,7 @@ def explode_projection_to_unnest(
+ 
+     def _explode_projection_to_unnest(expression: exp.Expr) -> exp.Expr:
+         if isinstance(expression, exp.Select):
+-            from sqlglot.optimizer.scope import Scope
++            from sqlglot.optimizer.scope import Scope, find_in_scope
+ 
+             taken_select_names = set(expression.named_selects)
+             taken_source_names = {name for name, _ in Scope(expression).references}
+@@ -441,7 +441,7 @@ def explode_projection_to_unnest(
+ 
+             # we use list here because expression.selects is mutated inside the loop
+             for select in list(expression.selects):
+-                explode = select.find(exp.Explode)
++                explode = find_in_scope(select, exp.Explode)
+ 
+                 if explode:
+                     if (
+@@ -496,7 +496,7 @@ def explode_projection_to_unnest(
+                         alias = select.replace(exp.alias_(select.this, "", copy=False))
+                     else:
+                         alias = select.replace(exp.alias_(select, ""))
+-                        explode = alias.find(exp.Explode)
++                        explode = find_in_scope(alias, exp.Explode)
+                         assert explode
+ 
+                     is_posexplode = isinstance(explode, exp.Posexplode)

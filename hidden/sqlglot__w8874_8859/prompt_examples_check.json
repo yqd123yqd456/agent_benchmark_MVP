@@ -1,0 +1,51 @@
+[
+ {
+  "code": "import sqlglot\nsqlglot.parse_one(\"SELECT TO_DATE(c, 'DD-MON-YYYY', 'NLS_DATE_LANGUAGE = AMERICAN') FROM t\", read='oracle').sql(dialect='oracle')",
+  "expected": "SELECT TO_DATE(c, 'DD-MON-YYYY', 'NLS_DATE_LANGUAGE = AMERICAN') FROM t",
+  "base": "SELECT TO_DATE(c, 'DD-MON-YYYY') FROM t",
+  "reference": "SELECT TO_DATE(c, 'DD-MON-YYYY', 'NLS_DATE_LANGUAGE = AMERICAN') FROM t",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.parse_one(\"SELECT TO_TIMESTAMP(c, 'DD-MON-YYYY', 'NLS_DATE_LANGUAGE = AMERICAN') FROM t\", read='oracle').sql(dialect='oracle')",
+  "expected": "SELECT TO_TIMESTAMP(c, 'DD-MON-YYYY', 'NLS_DATE_LANGUAGE = AMERICAN') FROM t",
+  "base": "SELECT TO_TIMESTAMP(c, 'DD-MON-YYYY') FROM t",
+  "reference": "SELECT TO_TIMESTAMP(c, 'DD-MON-YYYY', 'NLS_DATE_LANGUAGE = AMERICAN') FROM t",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile('SELECT * FROM (VALUES (1), (2)) AS t(x) PIVOT(SUM(x) FOR x IN (1))', read='', write='redshift')[0]",
+  "expected": "SELECT * FROM (SELECT 1 AS x UNION ALL SELECT 2) AS t PIVOT(SUM(x) FOR x IN (1))",
+  "base": "<ParseError>",
+  "reference": "SELECT * FROM (SELECT 1 AS x UNION ALL SELECT 2) AS t PIVOT(SUM(x) FOR x IN (1))",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile('SELECT * FROM ((VALUES (1), (2)) ORDER BY 1 LIMIT 1 OFFSET 1) AS t(x)', read='postgres', write='redshift')[0]",
+  "expected": "SELECT * FROM ((SELECT 1 UNION ALL SELECT 2 ORDER BY 1 LIMIT 1 OFFSET 1)) AS t(x)",
+  "base": "SELECT * FROM ((SELECT 1 UNION ALL SELECT 2)) AS t(x)",
+  "reference": "SELECT * FROM ((SELECT 1 UNION ALL SELECT 2 ORDER BY 1 LIMIT 1 OFFSET 1)) AS t(x)",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile('SELECT 2 IS (TRUE)', read='sqlite', write='duckdb')[0]",
+  "expected": "SELECT 2 IS TRUE",
+  "base": "SELECT 2 IS NOT DISTINCT FROM (TRUE)",
+  "reference": "SELECT 2 IS TRUE",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile('SELECT 2 IS NOT ((NULL))', read='sqlite', write='sqlite')[0]",
+  "expected": "SELECT NOT 2 IS NULL",
+  "base": "SELECT 2 IS NOT ((NULL))",
+  "reference": "SELECT NOT 2 IS NULL",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.eliminate_joins import eliminate_joins\nsql = \"SELECT days.day FROM (VALUES (DATE '2026-10-30'), (DATE '2026-10-31')) AS days(day) LEFT JOIN (SELECT DISTINCT events.occurred_at FROM (VALUES (TIMESTAMP '2026-10-30 09:00:00'), (TIMESTAMP '2026-10-30 18:00:00')) AS events(occurred_at)) AS event_times ON days.day = CAST(event_times.occurred_at AS DATE) ORDER BY days.day\"\n'LEFT JOIN' in eliminate_joins(parse_one(sql, read='duckdb')).sql('duckdb')",
+  "expected": "True",
+  "base": "False",
+  "reference": "True",
+  "ok": true
+ }
+]

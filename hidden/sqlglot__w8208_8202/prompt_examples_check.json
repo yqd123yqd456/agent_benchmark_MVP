@@ -1,0 +1,44 @@
+[
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer import annotate_types, qualify\nschema={\"tbl\":{\"str_col\":\"STRING\",\"int_col\":\"INT\",\"bigint_col\":\"BIGINT\",\"double_col\":\"DOUBLE\",\"float_col\":\"FLOAT\",\"bool_col\":\"BOOLEAN\",\"date_col\":\"DATE\",\"timestamp_col\":\"TIMESTAMP\",\"bin_col\":\"BINARY\"}}\ne=parse_one('SELECT NORMALIZE(tbl.str_col) FROM tbl', read='postgres')\ne=annotate_types.annotate_types(qualify.qualify(e, schema=schema, dialect='postgres'), schema=schema, dialect='postgres')\ne.selects[0].type.sql('postgres')",
+  "expected": "TEXT",
+  "base": "UNKNOWN",
+  "reference": "TEXT",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer import annotate_types, qualify\nschema={\"tbl\":{\"str_col\":\"STRING\",\"int_col\":\"INT\",\"bigint_col\":\"BIGINT\",\"double_col\":\"DOUBLE\",\"float_col\":\"FLOAT\",\"bool_col\":\"BOOLEAN\",\"date_col\":\"DATE\",\"timestamp_col\":\"TIMESTAMP\",\"bin_col\":\"BINARY\"}}\ne=parse_one(\"SELECT TO_NUMBER('123.45', '999.99') FROM tbl\", read='postgres')\ne=annotate_types.annotate_types(qualify.qualify(e, schema=schema, dialect='postgres'), schema=schema, dialect='postgres')\ne.selects[0].type.sql('postgres')",
+  "expected": "DECIMAL",
+  "base": "UNKNOWN",
+  "reference": "DECIMAL",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot.executor import execute\nexecute('SELECT a FROM x UNION ALL SELECT b FROM y ORDER BY a', {'x': {'a': 'int'}, 'y': {'b': 'int'}}, tables={'x': [{'a': 3}, {'a': 1}], 'y': [{'b': 1}, {'b': 2}]}).rows",
+  "expected": "[(1,), (1,), (2,), (3,)]",
+  "base": "[(), (), (), ()]",
+  "reference": "[(1,), (1,), (2,), (3,)]",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot.executor import execute\nexecute('SELECT a FROM x UNION ALL SELECT b FROM y ORDER BY a LIMIT 2', {'x': {'a': 'int'}, 'y': {'b': 'int'}}, tables={'x': [{'a': 3}, {'a': 1}], 'y': [{'b': 1}, {'b': 2}]}).rows",
+  "expected": "[(1,), (1,)]",
+  "base": "[(), ()]",
+  "reference": "[(1,), (1,)]",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nqualify(parse_one('WITH t AS (SELECT 1 AS \"lower\") SELECT t.$1 FROM t', read='snowflake'), dialect='snowflake', schema=None, quote_identifiers=False).sql(dialect='snowflake')",
+  "expected": "WITH T AS (SELECT 1 AS \"lower\") SELECT T.\"lower\" AS \"lower\" FROM T AS T",
+  "base": "<OptimizeError>",
+  "reference": "WITH T AS (SELECT 1 AS \"lower\") SELECT T.\"lower\" AS \"lower\" FROM T AS T",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import parse_one\nfrom sqlglot.optimizer.qualify import qualify\nqualify(parse_one('WITH t AS (SELECT 1 AS x, 2 AS x, 3 AS y) SELECT t.$2, t.$3 FROM t', read='snowflake'), dialect='snowflake', schema=None, quote_identifiers=False).sql(dialect='snowflake')",
+  "expected": "WITH T AS (SELECT 1 AS X, 2 AS X, 3 AS Y) SELECT T.$2 AS _COL_0, T.Y AS Y FROM T AS T",
+  "base": "<OptimizeError>",
+  "reference": "WITH T AS (SELECT 1 AS X, 2 AS X, 3 AS Y) SELECT T.$2 AS _COL_0, T.Y AS Y FROM T AS T",
+  "ok": true
+ }
+]

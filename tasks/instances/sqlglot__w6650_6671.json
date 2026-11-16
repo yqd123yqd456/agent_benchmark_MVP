@@ -1,0 +1,60 @@
+{
+ "instance_id": "sqlglot__w6650_6671",
+ "repo": "tobymao/sqlglot",
+ "repo_url": "https://github.com/tobymao/sqlglot",
+ "pr_number": null,
+ "member_prs": [
+  6650,
+  6640,
+  6651,
+  6652,
+  6654,
+  6664,
+  6622,
+  6671
+ ],
+ "kind": "composite",
+ "pr_subject": "composite of 8 consecutive PRs: #6650, #6640, #6651, #6652, #6654, #6664, #6622, #6671",
+ "fix_commit": "77b217d67310c7fe8cf7bdcef5a35ca77da3cb65",
+ "base_commit": "26223be6fb57b691b5ed9063bf2a609b94a9305e",
+ "fix_commit_date": "2026-01-07T11:32:35+02:00",
+ "image_name": "sqlglot-bench:w6650_6671",
+ "base_image": "sqlglot-bench-base:py312-legacy",
+ "problem_statement": "Implement the following 8 changes in sqlglot. All parts must be completed, and existing behaviour must otherwise be preserved.\n\n## Part 1: Exasol `TO_CHAR` format strings must be translated for the target dialect\n\nWhen Exasol SQL using `TO_CHAR(<datetime>, '<format>')` is transpiled to another dialect, sqlglot's internal (strftime-style) format tokens leak into the output, e.g. `'DY'` comes out as `'%a'` for Oracle or Postgres, which is invalid there. The format must be rendered in the target dialect's own format model, and Exasol-to-Exasol must stay unchanged.\n\nFor `SELECT TO_CHAR(CAST('2024-07-08 13:45:00' AS TIMESTAMP), 'DY')` read as Exasol:\n\n- exasol and oracle: `SELECT TO_CHAR(CAST('2024-07-08 13:45:00' AS TIMESTAMP), 'DY')`\n- postgres: `SELECT TO_CHAR(CAST('2024-07-08 13:45:00' AS TIMESTAMP), 'TMDy')` (old: format rendered as `'%a'`, also for Oracle)\n- databricks: `SELECT DATE_FORMAT(CAST('2024-07-08 13:45:00' AS TIMESTAMP), 'EEE')`\n\n## Part 2: Transpile Snowflake `UNIFORM` to DuckDB\n\nSnowflake `UNIFORM(min, max, gen)` returns a random value in `[min, max]`. DuckDB has no such function; previously the call was passed through unchanged. Required DuckDB output for integer bounds:\n\n- generator is `RANDOM()` or `RANDOM(seed)`: `UNIFORM(1, 10, RANDOM())` and `UNIFORM(1, 10, RANDOM(5))` -> `CAST(FLOOR(1 + RANDOM() * (10 - 1 + 1)) AS BIGINT)`\n- generator is a numeric constant (deterministic): `UNIFORM(1, 10, 5)` -> `CAST(FLOOR(1 + (ABS(HASH(5)) % 1000000) / 1000000.0 * (10 - 1 + 1)) AS BIGINT)`\n\nSnowflake and Databricks outputs are unchanged (`UNIFORM(1, 10, RANDOM(5))` -> Databricks `UNIFORM(1, 10, 5)`, `UNIFORM(1, 10, RANDOM())` -> `UNIFORM(1, 10)`).\n\n## Part 3: Type annotation of `LOCALTIME`\n\n`LOCALTIME` was annotated as an unknown type. It must be annotated as:\n\n- default dialect: `LOCALTIME()` -> `TIME`\n- MySQL dialect: `LOCALTIME` -> `DATETIME`\n\n## Part 4: Snowflake `LOCALTIMESTAMP` is an alias of `CURRENT_TIMESTAMP`\n\nIn the Snowflake dialect, `LOCALTIMESTAMP` must be parsed as the current-timestamp function, like `GETDATE()` and `SYSTIMESTAMP()`. This changes the Snowflake round trip (previously `LOCALTIMESTAMP` and `LOCALTIMESTAMP(n)` were written back unchanged):\n\n- `LOCALTIMESTAMP` -> `CURRENT_TIMESTAMP`\n- `LOCALTIMESTAMP()` -> `CURRENT_TIMESTAMP()`\n- `LOCALTIMESTAMP(3)` -> `CURRENT_TIMESTAMP(3)`\n\nType annotation in the Snowflake dialect must give `TIMESTAMPLTZ` for all three forms (`LOCALTIMESTAMP`, `LOCALTIMESTAMP()`, `LOCALTIMESTAMP(3)`). `LOCALTIME`/`LOCALTIMESTAMP` handling in other dialects (Postgres, DuckDB, Redshift, Presto, Trino, MySQL, SingleStore, Oracle) is unchanged.\n\n## Part 5: Transpile Snowflake `NORMAL` to DuckDB\n\nSnowflake `NORMAL(mean, stddev, gen)` must be written for DuckDB using the Box-Muller transform (previously passed through unchanged). The output shape is `<mean> + (<stddev> * SQRT(-2 * LN(GREATEST(<u1>, 1e-10))) * COS(2 * PI() * <u2>))`:\n\n- generator `RANDOM()` (no seed): `u1` and `u2` are both `RANDOM()`. `NORMAL(10.5, 2.5, RANDOM())` -> `10.5 + (2.5 * SQRT(-2 * LN(GREATEST(RANDOM(), 1e-10))) * COS(2 * PI() * RANDOM()))`\n- seeded generator, either a numeric constant `s` or `RANDOM(s)`: `u1` is `(ABS(HASH(s)) % 1000000) / 1000000.0` and `u2` is `(ABS(HASH(s + 1)) % 1000000) / 1000000.0`. `NORMAL(0, 1, 42)` -> `0 + (1 * SQRT(-2 * LN(GREATEST((ABS(HASH(42)) % 1000000) / 1000000.0, 1e-10))) * COS(2 * PI() * (ABS(HASH(42 + 1)) % 1000000) / 1000000.0))`; `NORMAL(10.5, 2.5, RANDOM(5))` uses `HASH(5)` and `HASH(5 + 1)` the same way.\n\nThe Snowflake round trip is unchanged.\n\n## Part 6: Druid array literals use square brackets\n\nThe Druid dialect generates array constructors as `ARRAY(...)`, which Druid rejects. They must be generated with square brackets:\n\n- `SELECT ARRAY[1, 2, 3]` read and written as Druid -> `SELECT ARRAY[1, 2, 3]` (old output: `SELECT ARRAY(1, 2, 3)`)\n\n## Part 7: Snowflake `TO_TIMESTAMP` family: DuckDB output and `TRY_TO_TIMESTAMP_*` variants\n\nTwo behaviours are required.\n\n1. Snowflake's `TO_TIMESTAMP(<number>[, scale])` returns a timestamp without time zone (interpreted as UTC), while DuckDB's `TO_TIMESTAMP(n)` returns a timestamp with time zone. When a Snowflake numeric (epoch) `TO_TIMESTAMP` is written for DuckDB, the result must be converted with `AT TIME ZONE 'UTC'`:\n   - `SELECT TO_TIMESTAMP(1659981729000000000, 9)` -> DuckDB old: `SELECT TO_TIMESTAMP(1659981729000000000 / POWER(10, 9))`; new: `SELECT TO_TIMESTAMP(1659981729000000000 / POWER(10, 9)) AT TIME ZONE 'UTC'`\n   - Outputs for other targets (BigQuery, Presto, Spark, Redshift, Snowflake) are unchanged.\n2. The Snowflake dialect must recognise `TRY_TO_TIMESTAMP_LTZ`, `TRY_TO_TIMESTAMP_NTZ` and `TRY_TO_TIMESTAMP_TZ` (with a string argument and an optional format argument such as `'AUTO'`). Type annotation in the Snowflake dialect must give `TIMESTAMPLTZ`, `TIMESTAMPNTZ` and `TIMESTAMPTZ` respectively, with or without the format argument, e.g. `TRY_TO_TIMESTAMP_LTZ('2024-01-15 12:30:00', 'AUTO')` -> `TIMESTAMPLTZ`. `TRY_TO_TIMESTAMP(...)` stays `TIMESTAMP`.\n\n## Part 8: Snowflake `DATE_FROM_PARTS` with out-of-range parts when writing DuckDB\n\nSnowflake's `DATE_FROM_PARTS(year, month, day)` accepts months and days outside 1-12 / 1-31 (e.g. `DATE_FROM_PARTS(2026, 1, 100)` is 2026-04-10), but the previous DuckDB output `MAKE_DATE(year, month, day)` raises an error for such values. The DuckDB output must instead build January 1st of the year and add the month and day offsets as intervals, for every `DATE_FROM_PARTS` call regardless of the argument values:\n\n- `SELECT DATE_FROM_PARTS(2026, 1, 100)` -> `SELECT CAST(MAKE_DATE(2026, 1, 1) + INTERVAL (1 - 1) MONTH + INTERVAL (100 - 1) DAY AS DATE)` (old: `SELECT MAKE_DATE(2026, 1, 100)`)\n- `SELECT DATE_FROM_PARTS(2024 + 2, 1 + 2, 2 + 3)` -> `SELECT CAST(MAKE_DATE(2024 + 2, 1, 1) + INTERVAL ((1 + 2) - 1) MONTH + INTERVAL ((2 + 3) - 1) DAY AS DATE)`\n\nThe year expression is used as is. Month and day expressions are inserted verbatim before ` - 1` when they are simple values (literals including negative numbers such as `-14`, `NULL`, column names) and wrapped in parentheses when they are compound expressions. The Snowflake round trip is unchanged.",
+ "prompt_status": "ai_drafted_from_issue_and_pr",
+ "allowed_patch_paths": [
+  "sqlglot/"
+ ],
+ "strata": {
+  "src_files": [
+   "sqlglot/dialects/druid.py",
+   "sqlglot/dialects/duckdb.py",
+   "sqlglot/dialects/exasol.py",
+   "sqlglot/dialects/mysql.py",
+   "sqlglot/dialects/snowflake.py",
+   "sqlglot/expressions.py",
+   "sqlglot/typing/__init__.py",
+   "sqlglot/typing/mysql.py",
+   "sqlglot/typing/snowflake.py"
+  ],
+  "src_lines_changed": 266,
+  "n_fail_to_pass": 4,
+  "n_pass_to_pass": 974
+ },
+ "prompt_version": 2,
+ "task_version": 1,
+ "tier": "composite8",
+ "sources": {
+  "pr_urls": [
+   "https://github.com/tobymao/sqlglot/pull/6650",
+   "https://github.com/tobymao/sqlglot/pull/6640",
+   "https://github.com/tobymao/sqlglot/pull/6651",
+   "https://github.com/tobymao/sqlglot/pull/6652",
+   "https://github.com/tobymao/sqlglot/pull/6654",
+   "https://github.com/tobymao/sqlglot/pull/6664",
+   "https://github.com/tobymao/sqlglot/pull/6622",
+   "https://github.com/tobymao/sqlglot/pull/6671"
+  ],
+  "issue_urls": []
+ }
+}

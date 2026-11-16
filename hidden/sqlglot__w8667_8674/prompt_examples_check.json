@@ -1,0 +1,100 @@
+[
+ {
+  "code": "import sqlglot\nfrom sqlglot.optimizer.qualify import qualify\nschema = {\"unpivotable\": {\"id\": \"INT\", \"jan\": \"INT\", \"feb\": \"INT\"}}\nsql = \"WITH base AS (SELECT id, jan, feb FROM unpivotable) SELECT p.amount FROM base AS m UNPIVOT(amount FOR metric IN (jan, feb)) AS p\"\nqualify(sqlglot.parse_one(sql, read=\"snowflake\"), schema=schema, dialect=\"snowflake\", quote_identifiers=False).sql(dialect=\"snowflake\")",
+  "expected": "WITH BASE AS (SELECT UNPIVOTABLE.ID AS ID, UNPIVOTABLE.JAN AS JAN, UNPIVOTABLE.FEB AS FEB FROM UNPIVOTABLE AS UNPIVOTABLE) SELECT P.AMOUNT AS AMOUNT FROM BASE AS M UNPIVOT(AMOUNT FOR METRIC IN (JAN, FEB)) AS P",
+  "base": "<OptimizeError>",
+  "reference": "WITH BASE AS (SELECT UNPIVOTABLE.ID AS ID, UNPIVOTABLE.JAN AS JAN, UNPIVOTABLE.FEB AS FEB FROM UNPIVOTABLE AS UNPIVOTABLE) SELECT P.AMOUNT AS AMOUNT FROM BASE AS M UNPIVOT(AMOUNT FOR METRIC IN (JAN, FEB)) AS P",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nfrom sqlglot.optimizer.qualify import qualify\nschema = {\"unpivotable\": {\"id\": \"INT\", \"jan\": \"INT\", \"feb\": \"INT\"}}\nsql = \"WITH c AS (SELECT id, jan, feb FROM unpivotable) SELECT piv.* FROM c AS m UNPIVOT(revenue FOR month IN (jan, feb)) AS piv\"\nqualify(sqlglot.parse_one(sql, read=\"duckdb\"), schema=schema, dialect=\"duckdb\", quote_identifiers=False).sql(dialect=\"duckdb\")",
+  "expected": "WITH c AS (SELECT unpivotable.id AS id, unpivotable.jan AS jan, unpivotable.feb AS feb FROM unpivotable AS unpivotable) SELECT piv.id AS id, piv.month AS month, piv.revenue AS revenue FROM c AS m UNPIVOT(revenue FOR month IN (jan, feb)) AS piv",
+  "base": "<OptimizeError>",
+  "reference": "WITH c AS (SELECT unpivotable.id AS id, unpivotable.jan AS jan, unpivotable.feb AS feb FROM unpivotable AS unpivotable) SELECT piv.id AS id, piv.month AS month, piv.revenue AS revenue FROM c AS m UNPIVOT(revenue FOR month IN (jan, feb)) AS piv",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"LOCKING ROW FOR ACCESS SELECT * FROM t\", read=\"teradata\", write=\"duckdb\")[0]",
+  "expected": "SELECT * FROM t",
+  "base": "<ValueError>",
+  "reference": "SELECT * FROM t",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT (SELECT MAX(value) FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[1, 2]')))) AS max_value\", read=\"snowflake\", write=\"snowflake\")[0]",
+  "expected": "SELECT (SELECT MAX(value) FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[1, 2]')))) AS max_value",
+  "base": "SELECT (SELECT MAX(value) FROM TABLE(IFF(_u.pos = _u_2.pos_2, _u_2.max_value, NULL))) AS max_value FROM TABLE(FLATTEN(INPUT => ARRAY_GENERATE_RANGE(0, (GREATEST(ARRAY_SIZE(INPUT => PARSE_JSON('[1, 2]'))) - 1) + 1))) AS _u(seq, key, path, index, pos, this) CROSS JOIN TABLE(FLATTEN(INPUT => PARSE_JSON('[1, 2]'))) AS _u_2(seq, key, path, pos_2, max_value, this) WHERE _u.pos = _u_2.pos_2 OR (_u.pos > (ARRAY_SIZE(INPUT => PARSE_JSON('[1, 2]')) - 1) AND _u_2.pos_2 = (ARRAY_SIZE(INPUT => PARSE_JSON('[1, 2]')) - 1))",
+  "reference": "SELECT (SELECT MAX(value) FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[1, 2]')))) AS max_value",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT (SELECT 1 WHERE 1 IN (SELECT value FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[1]'))))) AS nested_value\", read=\"snowflake\", write=\"snowflake\")[0]",
+  "expected": "SELECT (SELECT 1 WHERE 1 IN (SELECT value FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[1]'))))) AS nested_value",
+  "base": "SELECT (SELECT 1 WHERE 1 IN (SELECT value FROM TABLE(IFF(_u.pos = _u_2.pos_2, _u_2.nested_value, NULL)))) AS nested_value FROM TABLE(FLATTEN(INPUT => ARRAY_GENERATE_RANGE(0, (GREATEST(ARRAY_SIZE(INPUT => PARSE_JSON('[1]'))) - 1) + 1))) AS _u(seq, key, path, index, pos, this) CROSS JOIN TABLE(FLATTEN(INPUT => PARSE_JSON('[1]'))) AS _u_2(seq, key, path, pos_2, nested_value, this) WHERE _u.pos = _u_2.pos_2 OR (_u.pos > (ARRAY_SIZE(INPUT => PARSE_JSON('[1]')) - 1) AND _u_2.pos_2 = (ARRAY_SIZE(INPUT => PARSE_JSON('[1]')) - 1))",
+  "reference": "SELECT (SELECT 1 WHERE 1 IN (SELECT value FROM TABLE(FLATTEN(INPUT => PARSE_JSON('[1]'))))) AS nested_value",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT * FROM t SAMPLE 100\", read=\"teradata\", write=\"snowflake\")[0]",
+  "expected": "SELECT * FROM t TABLESAMPLE (100 ROWS)",
+  "base": "SELECT * FROM t TABLESAMPLE ()",
+  "reference": "SELECT * FROM t TABLESAMPLE (100 ROWS)",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT * FROM t TABLESAMPLE (25)\", read=\"snowflake\", write=\"teradata\")[0]",
+  "expected": "SELECT * FROM t SAMPLE 0.25",
+  "base": "SELECT * FROM t SAMPLE",
+  "reference": "SELECT * FROM t SAMPLE 0.25",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT TO_CHAR(x, 'IYYY-IW')\", read=\"postgres\", write=\"duckdb\")[0]",
+  "expected": "SELECT STRFTIME(x, '%G-%V')",
+  "base": "SELECT STRFTIME(x, 'I%Ythree-IW')",
+  "reference": "SELECT STRFTIME(x, '%G-%V')",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT TO_CHAR(x, 'iyyy-iw')\", read=\"postgres\", write=\"postgres\")[0]",
+  "expected": "SELECT TO_CHAR(x, 'IYYY-IW')",
+  "base": "SELECT TO_CHAR(x, 'iYYY-iw')",
+  "reference": "SELECT TO_CHAR(x, 'IYYY-IW')",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b'])\", read=\"starrocks\", write=\"starrocks\")[0]",
+  "expected": "SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b']) AS unnest",
+  "base": "SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b']) AS unnest(unnest)",
+  "reference": "SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b']) AS unnest",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b']) AS t\", read=\"starrocks\", write=\"starrocks\")[0]",
+  "expected": "SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b']) AS t",
+  "base": "SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b']) AS t(unnest)",
+  "reference": "SELECT * FROM (SELECT 1 AS id) AS s, UNNEST([1, 2], ['a', 'b']) AS t",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"SELECT FORMAT_DATE('%G-%V', x)\", read=\"bigquery\", write=\"oracle\")[0]",
+  "expected": "SELECT TO_CHAR(CAST(x AS DATE), 'IYYY-IW')",
+  "base": "SELECT TO_CHAR(CAST(x AS DATE), '%G-IW')",
+  "reference": "SELECT TO_CHAR(CAST(x AS DATE), 'IYYY-IW')",
+  "ok": true
+ },
+ {
+  "code": "from sqlglot import ErrorLevel, parse_one\nparse_one(\"APPROX_PERCENTILE(col, 1, 0.5)\", read=\"trino\").sql(\"bigquery\", unsupported_level=ErrorLevel.RAISE)",
+  "expected": "APPROX_QUANTILES(col, 2)[1]",
+  "base": "APPROX_QUANTILES(col, 1)[1]",
+  "reference": "APPROX_QUANTILES(col, 2)[1]",
+  "ok": true
+ },
+ {
+  "code": "import sqlglot\nsqlglot.transpile(\"LIST_SORT(LIST_DISTINCT(LIST(x)))\", read=\"duckdb\", write=\"bigquery\")[0]",
+  "expected": "IF(COUNT(*) = 0, NULL, COALESCE(ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x), []))",
+  "base": "ARRAY_AGG(DISTINCT x ORDER BY x)",
+  "reference": "IF(COUNT(*) = 0, NULL, COALESCE(ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x), []))",
+  "ok": true
+ }
+]
