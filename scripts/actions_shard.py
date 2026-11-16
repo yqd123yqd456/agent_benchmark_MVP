@@ -557,13 +557,28 @@ def cmd_finalize(a) -> int:
     res = res or {"exit_reason": "slot step was cancelled or killed before it could record its result; evidence may be incomplete",
                   "infrastructure_failure": True, "phases": {}}
     rel = [f"logs/actions/{a.run_id}/{key}", f"runs/{a.run_id}/{key}", f"results/{a.run_id}/{key}", f"dataset/{a.run_id}/{key}"]
-    hits = []
+    # Generic credential patterns: a match is replaced in place by a marker (kind, length and a hash prefix are
+    # recorded, never the text) and the evidence is still uploaded. The first real run lost two finished runs
+    # because a pattern match blocked the whole upload although the exact-value check of this job's keys was clean.
+    # Only an exact match of a key held by the job (checked in `slot`) or a reference patch blocks the upload.
+    hits, redactions = [], []
     for r in rel:
         for f in (p for p in (ROOT / r).rglob("*") if p.is_file()) if (ROOT / r).exists() else []:
-            if f.name == "reference.patch" or CREDENTIAL.search(f.read_text(errors="replace")):
+            if f.name == "reference.patch":
                 hits.append(str(f.relative_to(ROOT)))
+                continue
+            text = f.read_text(errors="replace")
+            found = [m.group(0) for m in CREDENTIAL.finditer(text)]
+            if found:
+                for v in sorted(set(found)):
+                    digest = hashlib.sha256(v.encode()).hexdigest()[:12]
+                    redactions.append({"file": str(f.relative_to(ROOT)), "kind": re.split(r"[^A-Za-z-]", v)[0][:8],
+                                       "length": len(v), "sha256_12": digest, "count": found.count(v)})
+                    text = text.replace(v, f"[REDACTED-CREDENTIAL-PATTERN-{digest}]")
+                f.write_text(text, newline="")
     meta = {**slot, **res, "run_id": a.run_id, "tag": a.tag, "shard": a.shard, "finalized_at": time.time(),
             "evidence_possibly_incomplete": killed or bool(res.get("timed_out")), "credential_scan_hits": hits,
+            "credential_pattern_redactions": redactions,
             "code_sha": plan["code_sha"], "manifest_sha256": plan["manifest_sha256"], "grader_version": plan["grader_version"],
             "github": {k: os.getenv(k) for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB", "GITHUB_SHA", "RUNNER_NAME")}}
     write_json(log_dir / "job_meta.json", meta)
@@ -578,7 +593,7 @@ def cmd_finalize(a) -> int:
     else:
         print(f"CREDENTIAL-LIKE CONTENT; evidence of {key} will NOT be uploaded: {hits}")
     set_output(scan_ok="true" if ok else "false")
-    print(json.dumps({k: meta.get(k) for k in ("key", "action", "exit_reason", "infrastructure_failure")}))
+    print(json.dumps({k: meta.get(k) for k in ("key", "action", "exit_reason", "infrastructure_failure", "credential_pattern_redactions")}))
     return 0
 
 
