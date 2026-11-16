@@ -48,9 +48,9 @@ Status: **proposed_not_frozen**. Slots: 100 / 100; complete: 100; pending: 0; re
 | 42 | `sqlglot__w9020_9024` | composite | #9020 #9025 #9024 | composite_r4 | composite3 | 7 | 1 | 2 | 3 | complete |
 | 43 | `sqlglot__pr6665` | single_pr | #6665 | single_dev_early | early | 1 | 1 | 1 | 5 | complete |
 | 44 | `sqlglot__pr7631` | single_pr | #7631 | single_dev_early | early | 1 | 1 | 1 | 5 | complete |
-| 45 | `sqlglot__pr8007` | single_pr | #8007 | single_dev_early | early | 1 | 1 | 1 | 6 | complete |
+| 45 | `sqlglot__pr8007` | single_pr | #8007 | single_dev_early | early | 1 | 1 | 1 | 7 | complete |
 | 46 | `sqlglot__pr8389` | single_pr | #8389 | single_dev_early | early | 1 | 1 | 1 | 4 | complete |
-| 47 | `sqlglot__pr9088` | single_pr | #9088 | single_dev_early | early | 2 | 1 | 1 | 6 | complete |
+| 47 | `sqlglot__pr9088` | single_pr | #9088 | single_dev_early | early | 2 | 1 | 1 | 7 | complete |
 | 48 | `sqlglot__pr6876` | single_pr | #6876 | single_dev_tiered | hard | 1 | 1 | 2 | 7 | complete |
 | 49 | `sqlglot__pr7263` | single_pr | #7263 | single_dev_tiered | hard | 1 | 1 | 2 | 7 | complete |
 | 50 | `sqlglot__pr7649` | single_pr | #7649 | single_dev_tiered | hard | 1 | 1 | 2 | 7 | complete |

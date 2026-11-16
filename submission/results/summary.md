@@ -7,7 +7,7 @@
 | slice | condition | expected | valid | resolved | model fail | limit/format stops | infra | missing | pending | strict rate | rate over valid (95% CI) | mean partial | cost USD | agent s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | all | luna | 100 | 100 | 81 | 19 | 3 | 0 | 0 | 0 | 0.81 | 0.81 [0.722, 0.875] | 0.8595 | 1.3602 | 16836.5 |
-| all | haiku | 100 | 100 | 94 | 6 | 1 | 0 | 0 | 0 | 0.94 | 0.94 [0.875, 0.972] | 0.95 | 2.1532 | 13694.2 |
+| all | haiku | 100 | 100 | 94 | 6 | 1 | 0 | 0 | 0 | 0.94 | 0.94 [0.875, 0.972] | 0.95 | 2.1515 | 13668.2 |
 | all | mini54 | 100 | 100 | 32 | 68 | 9 | 0 | 0 | 0 | 0.32 | 0.32 [0.237, 0.417] | 0.3633 | 8.5347 | 7056.9 |
 
 ### Sensitivity: subsets of scored tasks (pending slots left out)
@@ -15,7 +15,7 @@
 | slice | condition | expected | valid | resolved | model fail | limit/format stops | infra | missing | pending | strict rate | rate over valid (95% CI) | mean partial | cost USD | agent s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | without_single_tasks_overlapping_a_composite | luna | 92 | 92 | 75 | 17 | 3 | 0 | 0 | 0 | 0.8152 | 0.8152 [0.724, 0.881] | 0.8536 | 1.265 | 15096.4 |
-| without_single_tasks_overlapping_a_composite | haiku | 92 | 92 | 86 | 6 | 1 | 0 | 0 | 0 | 0.9348 | 0.9348 [0.865, 0.97] | 0.9457 | 2.0167 | 12510.8 |
+| without_single_tasks_overlapping_a_composite | haiku | 92 | 92 | 86 | 6 | 1 | 0 | 0 | 0 | 0.9348 | 0.9348 [0.865, 0.97] | 0.9457 | 2.015 | 12484.8 |
 | without_single_tasks_overlapping_a_composite | mini54 | 92 | 92 | 31 | 61 | 7 | 0 | 0 | 0 | 0.337 | 0.337 [0.249, 0.438] | 0.3749 | 7.8082 | 6525.3 |
 | without_early_development_tasks | luna | 95 | 95 | 76 | 19 | 3 | 0 | 0 | 0 | 0.8 | 0.8 [0.709, 0.868] | 0.8521 | 1.3201 | 16255.2 |
 | without_early_development_tasks | haiku | 95 | 95 | 89 | 6 | 1 | 0 | 0 | 0 | 0.9368 | 0.9368 [0.869, 0.971] | 0.9474 | 2.0922 | 13029.8 |
@@ -32,7 +32,7 @@
 | composite | haiku | 14 | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 0.9286 | 0.9286 [0.685, 0.987] | 0.9286 | 1.2172 | 4475.0 |
 | composite | mini54 | 14 | 14 | 1 | 13 | 1 | 0 | 0 | 0 | 0.0714 | 0.0714 [0.013, 0.315] | 0.1848 | 2.0495 | 1284.3 |
 | single_pr | luna | 86 | 86 | 73 | 13 | 3 | 0 | 0 | 0 | 0.8488 | 0.8488 [0.758, 0.909] | 0.8869 | 0.8166 | 11961.5 |
-| single_pr | haiku | 86 | 86 | 81 | 5 | 1 | 0 | 0 | 0 | 0.9419 | 0.9419 [0.871, 0.975] | 0.9535 | 0.936 | 9219.2 |
+| single_pr | haiku | 86 | 86 | 81 | 5 | 1 | 0 | 0 | 0 | 0.9419 | 0.9419 [0.871, 0.975] | 0.9535 | 0.9344 | 9193.2 |
 | single_pr | mini54 | 86 | 86 | 31 | 55 | 8 | 0 | 0 | 0 | 0.3605 | 0.3605 [0.267, 0.466] | 0.3923 | 6.4851 | 5772.6 |
 
 ### By group
@@ -49,7 +49,7 @@
 | composite_r4 | haiku | 14 | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 0.9286 | 0.9286 [0.685, 0.987] | 0.9286 | 1.2172 | 4475.0 |
 | composite_r4 | mini54 | 14 | 14 | 1 | 13 | 1 | 0 | 0 | 0 | 0.0714 | 0.0714 [0.013, 0.315] | 0.1848 | 2.0495 | 1284.3 |
 | single_dev_early | luna | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.0401 | 581.3 |
-| single_dev_early | haiku | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.061 | 664.4 |
+| single_dev_early | haiku | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.0593 | 638.4 |
 | single_dev_early | mini54 | 5 | 5 | 2 | 3 | 0 | 0 | 0 | 0 | 0.4 | 0.4 [0.118, 0.769] | 0.4 | 0.3383 | 253.1 |
 | single_dev_tiered | luna | 15 | 15 | 13 | 2 | 0 | 0 | 0 | 0 | 0.8667 | 0.8667 [0.621, 0.963] | 0.8667 | 0.0926 | 1231.4 |
 | single_dev_tiered | haiku | 15 | 15 | 14 | 1 | 1 | 0 | 0 | 0 | 0.9333 | 0.9333 [0.702, 0.988] | 0.9333 | 0.1014 | 1022.5 |
@@ -93,7 +93,7 @@
 | composite_r4/composite8 | haiku | 3 | 3 | 2 | 1 | 0 | 0 | 0 | 0 | 0.6667 | 0.6667 [0.208, 0.939] | 0.6667 | 0.4259 | 1251.0 |
 | composite_r4/composite8 | mini54 | 3 | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0.0 | 0.0 [0.0, 0.562] | 0.0 | 0.4572 | 285.6 |
 | single_dev_early/early | luna | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.0401 | 581.3 |
-| single_dev_early/early | haiku | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.061 | 664.4 |
+| single_dev_early/early | haiku | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.0593 | 638.4 |
 | single_dev_early/early | mini54 | 5 | 5 | 2 | 3 | 0 | 0 | 0 | 0 | 0.4 | 0.4 [0.118, 0.769] | 0.4 | 0.3383 | 253.1 |
 | single_dev_tiered/easy | luna | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.0206 | 371.9 |
 | single_dev_tiered/easy | haiku | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 1.0 | 1.0 [0.566, 1.0] | 1.0 | 0.0162 | 329.1 |
@@ -137,7 +137,7 @@ Exact sign test on discordant tasks, one run per task and model, no correction f
 
 ### Repeated runs (not used in any rate)
 
-75 task x condition pairs have more than one eligible run; resolved/not-resolved differs in 6 of them.
+77 task x condition pairs have more than one eligible run; resolved/not-resolved differs in 6 of them.
 
 - `sqlglot__pr6884` x mini54: used c50a_run2_20261116_051718 = resolved; other clean50a_gha_20261116_053527/sqlglot__pr6884__mini54/d1 = empty_patch
 - `sqlglot__pr7514` x mini54: used c50a_run1_20261116_050152 = resolved; other clean50a_gha_20261116_053527/sqlglot__pr7514__mini54/d1 = functional_fail
