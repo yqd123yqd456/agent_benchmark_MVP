@@ -1,0 +1,31 @@
+diff --git a/sqlglot/generators/spark.py b/sqlglot/generators/spark.py
+index c687d4926..f0421cd27 100644
+--- a/sqlglot/generators/spark.py
++++ b/sqlglot/generators/spark.py
+@@ -128,6 +128,9 @@ class SparkGenerator(Spark2Generator):
+             exp.SafeMultiply: rename_func("TRY_MULTIPLY"),
+             exp.SafeSubtract: rename_func("TRY_SUBTRACT"),
+             exp.StartsWith: rename_func("STARTSWITH"),
++            exp.StabilityProperty: lambda self, e: (
++                "DETERMINISTIC" if e.name == "IMMUTABLE" else "NOT DETERMINISTIC"
++            ),
+             exp.TimeAdd: date_delta_to_binary_interval_op(cast=False),
+             exp.TimeSub: date_delta_to_binary_interval_op(cast=False),
+             exp.TsOrDsAdd: _dateadd_sql,
+diff --git a/sqlglot/parsers/spark.py b/sqlglot/parsers/spark.py
+index 652ea1010..bda84d017 100644
+--- a/sqlglot/parsers/spark.py
++++ b/sqlglot/parsers/spark.py
+@@ -53,6 +53,12 @@ def _build_dateadd(args: list) -> exp.Expr:
+ 
+ 
+ class SparkParser(Spark2Parser):
++    def _parse_property(self) -> exp.Expr | list[exp.Expr] | None:
++        if self._match_text_seq("NOT", "DETERMINISTIC"):
++            return self.expression(exp.StabilityProperty(this=exp.Literal.string("VOLATILE")))
++
++        return super()._parse_property()
++
+     NO_PAREN_FUNCTIONS = {
+         **Spark2Parser.NO_PAREN_FUNCTIONS,
+         TokenType.SESSION_USER: exp.SessionUser,

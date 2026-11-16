@@ -1,0 +1,94 @@
+diff --git a/sqlglot/expressions/core.py b/sqlglot/expressions/core.py
+index d7ec8fe..117825b 100644
+--- a/sqlglot/expressions/core.py
++++ b/sqlglot/expressions/core.py
+@@ -2340,6 +2340,21 @@ class TeradataTitle(Expression):
+         return self.this.output_name
+ 
+ 
++class TeradataNamed(Expression):
++    """A Teradata NAMED attribute phrase."""
++
++    arg_types = {"this": True, "name": True}
++
++    @property
++    def name(self) -> str:
++        return self.this.name
++
++    @property
++    def output_name(self) -> str:
++        name = self.args.get("name")
++        return name.name if isinstance(name, Expression) else self.this.output_name
++
++
+ class Between(Expression, Predicate):
+     arg_types = {"this": True, "low": True, "high": True, "symmetric": False}
+ 
+diff --git a/sqlglot/generators/teradata.py b/sqlglot/generators/teradata.py
+index adc0d4c..378e4d2 100644
+--- a/sqlglot/generators/teradata.py
++++ b/sqlglot/generators/teradata.py
+@@ -112,6 +112,9 @@ class TeradataGenerator(generator.Generator):
+     def teradatatitle_sql(self, expression: exp.TeradataTitle) -> str:
+         return f"{self.sql(expression, 'this')} (TITLE {self.sql(expression, 'title')})"
+ 
++    def teradatanamed_sql(self, expression: exp.TeradataNamed) -> str:
++        return self.sql(expression, "this")
++
+     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
+         if expression.to.this == exp.DType.UNKNOWN and expression.args.get("format"):
+             # We don't actually want to print the unknown type in CAST(<value> AS FORMAT <format>)
+diff --git a/sqlglot/parsers/teradata.py b/sqlglot/parsers/teradata.py
+index 6492c17..a47527a 100644
+--- a/sqlglot/parsers/teradata.py
++++ b/sqlglot/parsers/teradata.py
+@@ -239,7 +239,7 @@ class TeradataParser(parser.Parser):
+             and self._next.token_type == TokenType.L_PAREN
+             and self._index + 3 < len(self._tokens)
+             and self._tokens[self._index + 2].token_type in {TokenType.FORMAT, TokenType.VAR}
+-            and self._tokens[self._index + 2].text.upper() in {"FORMAT", "TITLE"}
++            and self._tokens[self._index + 2].text.upper() in {"FORMAT", "TITLE", "NAMED"}
+             and self._tokens[self._index + 3].token_type != TokenType.L_PAREN
+         ):
+             return None
+@@ -258,30 +258,35 @@ class TeradataParser(parser.Parser):
+             this
+             and self._curr.token_type == TokenType.L_PAREN
+             and self._next.token_type in {TokenType.FORMAT, TokenType.VAR}
+-            and self._next.text.upper() in {"FORMAT", "TITLE"}
++            and self._next.text.upper() in {"FORMAT", "TITLE", "NAMED"}
+         ):
+             self._advance()
+             attributes: dict[str, exp.Expr | None] = {}
+             while True:
+                 attribute = self._curr.text.upper()
+-                if not self._match_texts(("FORMAT", "TITLE")):
+-                    self.raise_error("Expected FORMAT or TITLE")
++                if not self._match_texts(("FORMAT", "TITLE", "NAMED")):
++                    self.raise_error("Expected FORMAT, TITLE, or NAMED")
+                     break
+                 if attribute in attributes:
+                     self.raise_error(f"Duplicate {attribute} attribute")
+-                value = self._parse_string()
++                value = self._parse_string() if attribute != "NAMED" else self._parse_expression()
+                 if not value:
+-                    self.raise_error(f"Expected string after {attribute}")
++                    self.raise_error(f"Expected value after {attribute}")
+                 elif attribute == "TITLE" and not value.is_string:
+                     self.raise_error("Expected string literal after TITLE")
++                elif attribute == "NAMED" and not (value.is_string or isinstance(value, exp.Column)):
++                    self.raise_error("Expected identifier or string after NAMED")
+                 attributes[attribute] = value
+                 if not self._match(TokenType.COMMA):
+                     break
+             self._match_r_paren()
++            named = attributes.get("NAMED")
+             if "FORMAT" in attributes:
+                 this = self.expression(exp.FormatPhrase(this=this, format=attributes["FORMAT"]))
+             if "TITLE" in attributes:
+                 this = self.expression(exp.TeradataTitle(this=this, title=attributes["TITLE"]))
++            if named is not None:
++                this = self.expression(exp.TeradataNamed(this=this, name=named))
+             this = super()._parse_column_ops(this)
+ 
+         return this

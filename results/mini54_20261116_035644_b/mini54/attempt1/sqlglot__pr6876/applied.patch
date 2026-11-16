@@ -1,0 +1,47 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 10ab958..b399702 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1059,6 +1059,9 @@ class Generator(metaclass=_Generator):
+     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+         column = self.sql(expression, "this")
+         kind = self.sql(expression, "kind")
++
++        mode = expression.args.get("mode")
++        mode = f"{mode} " if mode else ""
+         constraints = self.expressions(expression, key="constraints", sep=" ", flat=True)
+         exists = "IF NOT EXISTS " if expression.args.get("exists") else ""
+         kind = f"{sep}{kind}" if kind else ""
+@@ -1069,7 +1072,7 @@ class Generator(metaclass=_Generator):
+         if expression.find(exp.ComputedColumnConstraint) and not self.COMPUTED_COLUMN_WITH_TYPE:
+             kind = ""
+ 
+-        return f"{exists}{column}{kind}{constraints}{position}"
++        return f"{exists}{mode}{column}{kind}{constraints}{position}"
+ 
+     def columnconstraint_sql(self, expression: exp.ColumnConstraint) -> str:
+         this = self.sql(expression, "this")
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index ffb37f0..693624d 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6238,7 +6238,18 @@ class Parser(metaclass=_Parser):
+         return self._parse_statement()
+ 
+     def _parse_function_parameter(self) -> t.Optional[exp.Expression]:
+-        return self._parse_column_def(this=self._parse_id_var(), computed_column=False)
++        mode = self._match_texts(("IN", "OUT", "INOUT", "VARIADIC")) and self._prev.text.upper()
++        if mode:
++            if self._curr and self._curr.token_type == TokenType.IDENTIFIER:
++                this = self._parse_id_var()
++                kind = self._parse_types(schema=True)
++                return self.expression(exp.ColumnDef, this=this, kind=kind, mode=mode)
++            this = exp.to_identifier(mode.lower())
++            mode = None
++        else:
++            this = self._parse_id_var()
++
++        return self._parse_column_def(this=this, computed_column=False)
+ 
+     def _parse_user_defined_function(
+         self, kind: t.Optional[TokenType] = None

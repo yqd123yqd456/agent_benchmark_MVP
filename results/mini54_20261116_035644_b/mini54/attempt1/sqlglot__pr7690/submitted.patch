@@ -1,0 +1,112 @@
+diff --git a/sqlglot/expressions/ddl.py b/sqlglot/expressions/ddl.py
+index 829c917..e9b1b88 100644
+--- a/sqlglot/expressions/ddl.py
++++ b/sqlglot/expressions/ddl.py
+@@ -226,6 +226,10 @@ class UserDefinedFunction(Expression):
+     arg_types = {"this": True, "expressions": False, "wrapped": False}
+ 
+ 
++class MacroOverloads(Expression):
++    arg_types = {"expressions": True}
++
++
+ class CharacterSet(Expression):
+     arg_types = {"this": True, "default": False}
+ 
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 49a4d48..54daff2 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1453,6 +1453,19 @@ def _sha_sql(
+ 
+ 
+ class DuckDBGenerator(generator.Generator):
++
++    def create_sql(self, expression: exp.Create) -> str:
++        if isinstance(expression.expression, exp.MacroOverloads):
++            this = self.sql(expression, "this")
++            overloads = []
++            for overload in expression.expression.expressions:
++                params = self.expressions(overload)
++                body = self.sql(overload, "this")
++                prefix = "TABLE " if overload.args.get("is_table") else ""
++                overloads.append(f"({params}) AS {prefix}{body}")
++            replace = " OR REPLACE" if expression.args.get("replace") else ""
++            return f"CREATE{replace} MACRO {this} {', '.join(overloads)}"
++        return super().create_sql(expression)
+     PARAMETER_TOKEN = "$"
+     NAMED_PLACEHOLDER_TOKEN = "$"
+     JOIN_HINTS = False
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 40d144d..a50f5e7 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -234,6 +234,7 @@ class DuckDBParser(parser.Parser):
+     SHOW_TRIE = new_trie(key.split(" ") for key in SHOW_PARSERS)
+     SET_TRIE = new_trie(key.split(" ") for key in SET_PARSERS)
+ 
++
+     def _parse_function_properties(self) -> exp.Properties | None:
+         if self._match(TokenType.TABLE):
+             return exp.Properties(
+@@ -246,6 +247,60 @@ class DuckDBParser(parser.Parser):
+             )
+         return super()._parse_function_properties()
+ 
++
++    def _parse_create(self) -> exp.Create | exp.Command:
++        if not self._match(TokenType.CREATE, advance=False):
++            return super()._parse_create()
++
++        self._advance()
++        replace = self._match(TokenType.OR) and self._match(TokenType.REPLACE)
++        if not replace and self._prev.token_type == TokenType.OR:
++            self._retreat(self._index - 1)
++        unique = self._match(TokenType.UNIQUE)
++        create_token = self._match_set(self.CREATABLES) and self._prev
++        if not create_token:
++            return self._parse_as_command(self._prev)
++
++        create_token_type = create_token.token_type
++        if create_token_type != TokenType.MACRO:
++            self._retreat(self._index - 2)
++            return super()._parse_create()
++
++        this = self._parse_user_defined_function(kind=create_token_type)
++        expression = self._parse_macro_overloads()
++        if expression is None:
++            return self._parse_as_command(self._prev)
++
++        return self.expression(
++            exp.Create,
++            this=this,
++            kind=create_token.text,
++            expression=expression,
++            replace=replace,
++            unique=unique,
++        )
++
++    def _parse_macro_overloads(self) -> exp.Expr | None:
++        overloads = [self._parse_macro_overload()]
++        if not overloads[0]:
++            return None
++        while self._match(TokenType.COMMA):
++            overload = self._parse_macro_overload()
++            if not overload:
++                return None
++            overloads.append(overload)
++        if len(overloads) == 1:
++            return overloads[0]
++        return self.expression(exp.MacroOverloads, expressions=overloads)
++
++    def _parse_macro_overload(self) -> exp.Expr | None:
++        expressions = self._parse_csv(self._parse_function_parameter)
++        if not self._match(TokenType.ALIAS):
++            return None
++        is_table = self._match(TokenType.TABLE)
++        this = self._parse_assignment()
++        return self.expression(exp.UserDefinedFunction(this=this, expressions=expressions, wrapped=True), is_table=is_table)
++
+     def _parse_lambda(self, alias: bool = False) -> exp.Expr | None:
+         index = self._index
+         if not self._match_text_seq("LAMBDA"):

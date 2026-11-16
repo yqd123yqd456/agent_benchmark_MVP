@@ -1,0 +1,37 @@
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 589899e..7ae20a4 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -10,6 +10,19 @@ from sqlglot.dialects.dialect import (
+ from sqlglot.generators.spark import SparkGenerator
+ 
+ 
++
++
++def _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:
++    precision_param = expression.find(exp.DataTypeParam)
++    if not precision_param or not precision_param.this.is_int:
++        return expression
++
++    precision = precision_param.this.to_py()
++    if 6 <= precision <= 9:
++        return expression
++
++    return exp.DataType(this=expression.this)
++
+ class DatabricksGenerator(SparkGenerator):
+     TABLESAMPLE_SEED_KEYWORD = "REPEATABLE"
+     COPY_PARAMS_ARE_WRAPPED = False
+@@ -21,6 +34,12 @@ class DatabricksGenerator(SparkGenerator):
+     PARSE_JSON_NAME: str | None = "PARSE_JSON"
+     SUPPORTS_TEMPORAL_PRECISION = True
+ 
++    def datatype_sql(self, expression: exp.DataType) -> str:
++        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:
++            expression = _drop_invalid_timestamp_precision(expression)
++
++        return super().datatype_sql(expression)
++
+     TRANSFORMS = {
+         k: v
+         for k, v in {

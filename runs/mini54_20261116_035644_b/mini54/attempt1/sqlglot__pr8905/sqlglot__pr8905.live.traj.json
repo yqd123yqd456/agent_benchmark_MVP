@@ -1,0 +1,1213 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.0373173,
+      "api_calls": 7
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.475,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP/runs/mini54_20261116_035644_b/mini54/attempt1/sqlglot__pr8905/sqlglot__pr8905.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "openai/gpt-5.4-mini",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": null,
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr8905",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..7ae20a4 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -10,6 +10,19 @@ from sqlglot.dialects.dialect import (\n from sqlglot.generators.spark import SparkGenerator\n \n \n+\n+\n+def _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\n+    precision_param = expression.find(exp.DataTypeParam)\n+    if not precision_param or not precision_param.this.is_int:\n+        return expression\n+\n+    precision = precision_param.this.to_py()\n+    if 6 <= precision <= 9:\n+        return expression\n+\n+    return exp.DataType(this=expression.this)\n+\n class DatabricksGenerator(SparkGenerator):\n     TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n     COPY_PARAMS_ARE_WRAPPED = False\n@@ -21,6 +34,12 @@ class DatabricksGenerator(SparkGenerator):\n     PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n     SUPPORTS_TEMPORAL_PRECISION = True\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\n+            expression = _drop_invalid_timestamp_precision(expression)\n+\n+        return super().datatype_sql(expression)\n+\n     TRANSFORMS = {\n         k: v\n         for k, v in {\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 16.609158011002364,
+      "tool_seconds": 8.39143226700071,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nDatabricks: timestamp precisions that Databricks rejects are emitted\n\nThe Databricks generator emits any timestamp precision it is given. Databricks only accepts a parameterless `TIMESTAMP`, or a precision from 6 to 9. A precision of 0 to 5 (or above 9) carried over from another dialect therefore produces SQL that Databricks rejects with `INVALID_TIMESTAMP_PRECISION`. The most common source is a Trino timestamp literal without a fractional part, which parses as precision 0.\n\n```python\nimport sqlglot\nprint(sqlglot.transpile(\"SELECT CAST(x AS TIMESTAMP(3))\", read=\"snowflake\", write=\"databricks\")[0])\n# currently: SELECT CAST(x AS TIMESTAMP(3))\n```\n\nExpected behaviour when writing Databricks SQL: for every type that is written as a Databricks timestamp type (`TIMESTAMP`, `TIMESTAMP_NTZ`, `TIMESTAMP_LTZ`, including types of other dialects that map to them), a numeric precision outside 6 to 9 is dropped, and a precision from 6 to 9 is kept. For example\n\n- snowflake `SELECT CAST(x AS TIMESTAMP(3))` -> `SELECT CAST(x AS TIMESTAMP)`\n- trino `SELECT TIMESTAMP '2024-01-01 00:00:00'` -> `SELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP)`\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": "THOUGHT: I\u2019ll inspect the Databricks dialect code and reproduce the timestamp precision behavior so I can make a targeted fix in the source, then verify it with a focused test or a small script.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"class Databricks\\\\|TIMESTAMP_NTZ\\\\|TIMESTAMP_LTZ\\\\|INVALID_TIMESTAMP_PRECISION\\\\|timestamp precision\\\" -n sqlglot | head -200\"}",
+            "name": "bash"
+          },
+          "id": "call_YsOcTzInvF3PPNC7cyRHTqUm",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                194
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "a2a03dc98d125ad8db8ebdc8ea6be409ca22b65c2ca70a6acc0fdef0525922f9"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -R \"class Databricks\\|TIMESTAMP_NTZ\\|TIMESTAMP_LTZ\\|INVALID_TIMESTAMP_PRECISION\\|timestamp precision\" -n sqlglot | head -200",
+            "tool_call_id": "call_YsOcTzInvF3PPNC7cyRHTqUm"
+          }
+        ],
+        "response": {
+          "id": "resp_0198690e5104852b006afa7fea0ec887d2a7b10b58bdc5d05e",
+          "created": 1794801641,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: I\u2019ll inspect the Databricks dialect code and reproduce the timestamp precision behavior so I can make a targeted fix in the source, then verify it with a focused test or a small script.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"class Databricks\\\\|TIMESTAMP_NTZ\\\\|TIMESTAMP_LTZ\\\\|INVALID_TIMESTAMP_PRECISION\\\\|timestamp precision\\\" -n sqlglot | head -200\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_YsOcTzInvF3PPNC7cyRHTqUm",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          194
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "a2a03dc98d125ad8db8ebdc8ea6be409ca22b65c2ca70a6acc0fdef0525922f9"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 111,
+            "prompt_tokens": 1668,
+            "total_tokens": 1779,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0017504999999999999,
+        "timestamp": 1794801643.1351492
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/tokens.py:510:        \"TIMESTAMP_LTZ\": TokenType.TIMESTAMPLTZ,\nsqlglot/tokens.py:512:        \"TIMESTAMP_NTZ\": TokenType.TIMESTAMPNTZ,\nsqlglot/typing/snowflake.py:33:    TIMESTAMP_FROM_PARTS without time_zone -> TIMESTAMP (defaults to TIMESTAMP_NTZ)\nsqlglot/expressions/temporal.py:396:    _sql_names = [\"TIMESTAMP_LTZ_FROM_PARTS\", \"TIMESTAMPLTZFROMPARTS\"]\nsqlglot/parsers/spark.py:98:        \"TIMESTAMP_LTZ\": build_as_cast(\"TIMESTAMP_LTZ\"),\nsqlglot/parsers/spark.py:99:        \"TIMESTAMP_NTZ\": build_as_cast(\"TIMESTAMP_NTZ\"),\nsqlglot/parsers/snowflake.py:76:    exp.DType.TIMESTAMPLTZ: \"TO_TIMESTAMP_LTZ\",\nsqlglot/parsers/snowflake.py:77:    exp.DType.TIMESTAMPNTZ: \"TO_TIMESTAMP_NTZ\",\nsqlglot/parsers/snowflake.py:643:        \"TIMESTAMP_NTZ_FROM_PARTS\": _build_timestamp_from_parts,\nsqlglot/parsers/snowflake.py:680:        \"TRY_TO_TIMESTAMP_LTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:681:            \"TRY_TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ, safe=True\nsqlglot/parsers/snowflake.py:683:        \"TRY_TO_TIMESTAMP_NTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:684:            \"TRY_TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ, safe=True\nsqlglot/parsers/snowflake.py:697:        \"TO_TIMESTAMP_LTZ\": _build_datetime(\"TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ),\nsqlglot/parsers/snowflake.py:698:        \"TO_TIMESTAMP_NTZ\": _build_datetime(\"TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ),\nsqlglot/parsers/databricks.py:10:class DatabricksParser(SparkParser):\nsqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/generators/spark.py:81:        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\nsqlglot/generators/spark.py:82:        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\nsqlglot/generators/databricks.py:13:class DatabricksGenerator(SparkGenerator):\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/tokens.py:510:        \"TIMESTAMP_LTZ\": TokenType.TIMESTAMPLTZ,\nsqlglot/tokens.py:512:        \"TIMESTAMP_NTZ\": TokenType.TIMESTAMPNTZ,\nsqlglot/typing/snowflake.py:33:    TIMESTAMP_FROM_PARTS without time_zone -> TIMESTAMP (defaults to TIMESTAMP_NTZ)\nsqlglot/expressions/temporal.py:396:    _sql_names = [\"TIMESTAMP_LTZ_FROM_PARTS\", \"TIMESTAMPLTZFROMPARTS\"]\nsqlglot/parsers/spark.py:98:        \"TIMESTAMP_LTZ\": build_as_cast(\"TIMESTAMP_LTZ\"),\nsqlglot/parsers/spark.py:99:        \"TIMESTAMP_NTZ\": build_as_cast(\"TIMESTAMP_NTZ\"),\nsqlglot/parsers/snowflake.py:76:    exp.DType.TIMESTAMPLTZ: \"TO_TIMESTAMP_LTZ\",\nsqlglot/parsers/snowflake.py:77:    exp.DType.TIMESTAMPNTZ: \"TO_TIMESTAMP_NTZ\",\nsqlglot/parsers/snowflake.py:643:        \"TIMESTAMP_NTZ_FROM_PARTS\": _build_timestamp_from_parts,\nsqlglot/parsers/snowflake.py:680:        \"TRY_TO_TIMESTAMP_LTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:681:            \"TRY_TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ, safe=True\nsqlglot/parsers/snowflake.py:683:        \"TRY_TO_TIMESTAMP_NTZ\": _build_datetime(\nsqlglot/parsers/snowflake.py:684:            \"TRY_TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ, safe=True\nsqlglot/parsers/snowflake.py:697:        \"TO_TIMESTAMP_LTZ\": _build_datetime(\"TO_TIMESTAMP_LTZ\", exp.DType.TIMESTAMPLTZ),\nsqlglot/parsers/snowflake.py:698:        \"TO_TIMESTAMP_NTZ\": _build_datetime(\"TO_TIMESTAMP_NTZ\", exp.DType.TIMESTAMPNTZ),\nsqlglot/parsers/databricks.py:10:class DatabricksParser(SparkParser):\nsqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/generators/spark.py:81:        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\nsqlglot/generators/spark.py:82:        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\nsqlglot/generators/databricks.py:13:class DatabricksGenerator(SparkGenerator):\n",
+        "returncode": 0,
+        "timestamp": 1794801643.5607202,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_YsOcTzInvF3PPNC7cyRHTqUm",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The generator likely formats all timestamp-like DTypes through a shared Spark path. I\u2019ll inspect the Databricks generator and the dtype rendering helpers to see where precision is preserved and where to normalize it.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/databricks.py\"}",
+            "name": "bash"
+          },
+          "id": "call_gWe2VbRZ8tYsLAO5BG1pSICe",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/spark.py\"}",
+            "name": "bash"
+          },
+          "id": "call_TVybWVaYhtMeOuW1pzfmiwKD",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"def datatype\\\\|def dtype\\\\|precision\\\" -n sqlglot/generators | head -100\"}",
+            "name": "bash"
+          },
+          "id": "call_nA0ke8GYvxrjL3zST7Z45w1N",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                225
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "a51f7d6fb96b13b7f13d87912b13438e12a7ebc95de8ea43f9d644cbb70b1d93"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,220p' sqlglot/generators/databricks.py",
+            "tool_call_id": "call_gWe2VbRZ8tYsLAO5BG1pSICe"
+          },
+          {
+            "command": "cd /testbed && sed -n '1,220p' sqlglot/generators/spark.py",
+            "tool_call_id": "call_TVybWVaYhtMeOuW1pzfmiwKD"
+          },
+          {
+            "command": "cd /testbed && grep -R \"def datatype\\|def dtype\\|precision\" -n sqlglot/generators | head -100",
+            "tool_call_id": "call_nA0ke8GYvxrjL3zST7Z45w1N"
+          }
+        ],
+        "response": {
+          "id": "resp_09e39b792ba71b6e006afa7feba68c87d2b246191e0a71675b",
+          "created": 1794801643,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The generator likely formats all timestamp-like DTypes through a shared Spark path. I\u2019ll inspect the Databricks generator and the dtype rendering helpers to see where precision is preserved and where to normalize it.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/databricks.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_gWe2VbRZ8tYsLAO5BG1pSICe",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/spark.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_TVybWVaYhtMeOuW1pzfmiwKD",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"def datatype\\\\|def dtype\\\\|precision\\\" -n sqlglot/generators | head -100\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_nA0ke8GYvxrjL3zST7Z45w1N",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          225
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "a51f7d6fb96b13b7f13d87912b13438e12a7ebc95de8ea43f9d644cbb70b1d93"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 188,
+            "prompt_tokens": 2354,
+            "total_tokens": 2542,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0026115,
+        "timestamp": 1794801645.0521767
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nfrom __future__ import annotations\n\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    date_delta_sql,\n    timestamptrunc_sql,\n    groupconcat_sql,\n)\nfrom sqlglot.generators.spark import SparkGenerator\n\n\nclass DatabricksGenerator(SparkGenerator):\n    TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n    COPY_PARAMS_ARE_WRAPPED = False\n    COPY_PARAMS_EQ_REQUIRED = True\n    JSON_PATH_SINGLE_QUOTE_ESCAPE = False\n    JSON_PATH_KEY_QUOTED_FORCES_BRACKETS = True\n    SAFE_JSON_PATH_KEY_RE = exp.SAFE_IDENTIFIER_RE\n    QUOTE_JSON_PATH = False\n    PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n    SUPPORTS_TEMPORAL_PRECISION = True\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **SparkGenerator.TRANSFORMS,\n            exp.CurrentVersion: lambda *_: \"CURRENT_VERSION()\",\n            exp.DateAdd: date_delta_sql(\"DATEADD\"),\n            exp.DateDiff: date_delta_sql(\"DATEDIFF\"),\n            exp.DatetimeAdd: lambda self, e: self.func(\n                \"TIMESTAMPADD\", e.unit, e.expression, e.this\n            ),\n            exp.DatetimeSub: lambda self, e: self.func(\n                \"TIMESTAMPADD\",\n                e.unit,\n                exp.Mul(this=e.expression, expression=exp.Literal.number(-1)),\n                e.this,\n            ),\n            exp.DatetimeTrunc: timestamptrunc_sql(),\n            exp.GroupConcat: groupconcat_sql,\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\n            exp.JSONExtract: lambda self, e: f\"{self.sql(e, 'this')}:{self.sql(e, 'expression')}\",\n            exp.JSONPathRoot: lambda self, e: (\n                \"$\" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else \"\"\n            ),\n            exp.ToChar: lambda self, e: (\n                self.cast_sql(exp.Cast(this=e.this, to=exp.DataType(this=\"STRING\")))\n                if e.args.get(\"is_numeric\")\n                else self.function_fallback_sql(e)\n            ),\n            exp.CurrentCatalog: lambda *_: \"CURRENT_CATALOG()\",\n            exp.RegexpLike: None,\n            exp.TryCast: None,\n            exp.RegrAvgx: lambda self, e: self._regr_sql(e),\n            exp.RegrSxx: lambda self, e: self._regr_sql(e),\n            exp.RegrSyy: lambda self, e: self._regr_sql(e),\n        }.items()\n        if v is not None\n    }\n\n    TYPE_MAPPING = {\n        **SparkGenerator.TYPE_MAPPING,\n        exp.DType.NULL: \"VOID\",\n    }\n\n    def create_sql(self, expression: exp.Create) -> str:\n        body = expression.expression\n        if (\n            body\n            and not isinstance(body, exp.Return)\n            and expression.kind == \"FUNCTION\"\n            and any(p.args.get(\"is_table\") for p in expression.find_all(exp.ReturnsProperty))\n        ):\n            expression.set(\"expression\", exp.Return(this=body))\n        return super().create_sql(expression)\n\n    def columndef_sql(self, expression: exp.ColumnDef, sep: str = \" \") -> str:\n        constraint = expression.find(exp.GeneratedAsIdentityColumnConstraint)\n        kind = expression.kind\n        if (\n            constraint\n            and isinstance(kind, exp.DataType)\n            and kind.this in exp.DataType.INTEGER_TYPES\n        ):\n            # only BIGINT generated identity constraints are supported\n            expression.set(\"kind\", exp.DType.BIGINT.into_expr())\n\n        return super().columndef_sql(expression, sep)\n\n    def timeserieskey_sql(self, expression: exp.TimeseriesKey) -> str:\n        return f\"{self.sql(expression, 'this')} TIMESERIES\"\n\n    def jsonpath_sql(self, expression: exp.JSONPath) -> str:\n        path = super().jsonpath_sql(expression)\n\n        if isinstance(expression.parent, exp.JSONExtractScalar):\n            path = self.escape_str(path)\n            return f\"{self.dialect.QUOTE_START}{path}{self.dialect.QUOTE_END}\"\n\n        return path\n\n    def uniform_sql(self, expression: exp.Uniform) -> str:\n        gen = expression.args.get(\"gen\")\n        seed = expression.args.get(\"seed\")\n\n        # From Snowflake UNIFORM(min, max, gen) as RANDOM(), RANDOM(seed), or constant value -> Extract seed\n        if gen:\n            seed = gen.this\n\n        return self.func(\"UNIFORM\", expression.this, expression.expression, seed)\n\n    def _regr_sql(self, expression: exp.RegrAvgx | exp.RegrSxx | exp.RegrSyy) -> str:\n        name = expression.sql_name()\n        x = expression.expression\n        if isinstance(x, exp.Distinct):\n            return self.func(name, exp.Distinct(expressions=[expression.this]), *x.expressions)\n        return self.func(name, expression.this, x)\n\n    def clusterproperty_sql(self, expression):\n        this = self.sql(expression, \"this\") or f\"({self.expressions(expression, flat=True)})\"\n        return f\"CLUSTER BY {this}\"\n</output>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    date_delta_sql,\n    timestamptrunc_sql,\n    groupconcat_sql,\n)\nfrom sqlglot.generators.spark import SparkGenerator\n\n\nclass DatabricksGenerator(SparkGenerator):\n    TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n    COPY_PARAMS_ARE_WRAPPED = False\n    COPY_PARAMS_EQ_REQUIRED = True\n    JSON_PATH_SINGLE_QUOTE_ESCAPE = False\n    JSON_PATH_KEY_QUOTED_FORCES_BRACKETS = True\n    SAFE_JSON_PATH_KEY_RE = exp.SAFE_IDENTIFIER_RE\n    QUOTE_JSON_PATH = False\n    PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n    SUPPORTS_TEMPORAL_PRECISION = True\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **SparkGenerator.TRANSFORMS,\n            exp.CurrentVersion: lambda *_: \"CURRENT_VERSION()\",\n            exp.DateAdd: date_delta_sql(\"DATEADD\"),\n            exp.DateDiff: date_delta_sql(\"DATEDIFF\"),\n            exp.DatetimeAdd: lambda self, e: self.func(\n                \"TIMESTAMPADD\", e.unit, e.expression, e.this\n            ),\n            exp.DatetimeSub: lambda self, e: self.func(\n                \"TIMESTAMPADD\",\n                e.unit,\n                exp.Mul(this=e.expression, expression=exp.Literal.number(-1)),\n                e.this,\n            ),\n            exp.DatetimeTrunc: timestamptrunc_sql(),\n            exp.GroupConcat: groupconcat_sql,\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\n            exp.JSONExtract: lambda self, e: f\"{self.sql(e, 'this')}:{self.sql(e, 'expression')}\",\n            exp.JSONPathRoot: lambda self, e: (\n                \"$\" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else \"\"\n            ),\n            exp.ToChar: lambda self, e: (\n                self.cast_sql(exp.Cast(this=e.this, to=exp.DataType(this=\"STRING\")))\n                if e.args.get(\"is_numeric\")\n                else self.function_fallback_sql(e)\n            ),\n            exp.CurrentCatalog: lambda *_: \"CURRENT_CATALOG()\",\n            exp.RegexpLike: None,\n            exp.TryCast: None,\n            exp.RegrAvgx: lambda self, e: self._regr_sql(e),\n            exp.RegrSxx: lambda self, e: self._regr_sql(e),\n            exp.RegrSyy: lambda self, e: self._regr_sql(e),\n        }.items()\n        if v is not None\n    }\n\n    TYPE_MAPPING = {\n        **SparkGenerator.TYPE_MAPPING,\n        exp.DType.NULL: \"VOID\",\n    }\n\n    def create_sql(self, expression: exp.Create) -> str:\n        body = expression.expression\n        if (\n            body\n            and not isinstance(body, exp.Return)\n            and expression.kind == \"FUNCTION\"\n            and any(p.args.get(\"is_table\") for p in expression.find_all(exp.ReturnsProperty))\n        ):\n            expression.set(\"expression\", exp.Return(this=body))\n        return super().create_sql(expression)\n\n    def columndef_sql(self, expression: exp.ColumnDef, sep: str = \" \") -> str:\n        constraint = expression.find(exp.GeneratedAsIdentityColumnConstraint)\n        kind = expression.kind\n        if (\n            constraint\n            and isinstance(kind, exp.DataType)\n            and kind.this in exp.DataType.INTEGER_TYPES\n        ):\n            # only BIGINT generated identity constraints are supported\n            expression.set(\"kind\", exp.DType.BIGINT.into_expr())\n\n        return super().columndef_sql(expression, sep)\n\n    def timeserieskey_sql(self, expression: exp.TimeseriesKey) -> str:\n        return f\"{self.sql(expression, 'this')} TIMESERIES\"\n\n    def jsonpath_sql(self, expression: exp.JSONPath) -> str:\n        path = super().jsonpath_sql(expression)\n\n        if isinstance(expression.parent, exp.JSONExtractScalar):\n            path = self.escape_str(path)\n            return f\"{self.dialect.QUOTE_START}{path}{self.dialect.QUOTE_END}\"\n\n        return path\n\n    def uniform_sql(self, expression: exp.Uniform) -> str:\n        gen = expression.args.get(\"gen\")\n        seed = expression.args.get(\"seed\")\n\n        # From Snowflake UNIFORM(min, max, gen) as RANDOM(), RANDOM(seed), or constant value -> Extract seed\n        if gen:\n            seed = gen.this\n\n        return self.func(\"UNIFORM\", expression.this, expression.expression, seed)\n\n    def _regr_sql(self, expression: exp.RegrAvgx | exp.RegrSxx | exp.RegrSyy) -> str:\n        name = expression.sql_name()\n        x = expression.expression\n        if isinstance(x, exp.Distinct):\n            return self.func(name, exp.Distinct(expressions=[expression.this]), *x.expressions)\n        return self.func(name, expression.this, x)\n\n    def clusterproperty_sql(self, expression):\n        this = self.sql(expression, \"this\") or f\"({self.expressions(expression, flat=True)})\"\n        return f\"CLUSTER BY {this}\"\n",
+        "returncode": 0,
+        "timestamp": 1794801646.4084475,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_gWe2VbRZ8tYsLAO5BG1pSICe",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nfrom __future__ import annotations\n\nfrom sqlglot import exp\nfrom sqlglot import generator\nfrom sqlglot.dialects.dialect import (\n    array_append_sql,\n    rename_func,\n    unit_to_var,\n    timestampdiff_sql,\n    date_delta_to_binary_interval_op,\n    groupconcat_sql,\n)\nfrom sqlglot.generators.spark2 import Spark2Generator, temporary_storage_provider\nfrom sqlglot.helper import seq_get\nfrom sqlglot.transforms import (\n    ctas_with_tmp_tables_to_create_tmp_view,\n    remove_unique_constraints,\n    preprocess,\n    move_partitioned_by_to_schema_columns,\n)\n\n\ndef _normalize_partition(e: exp.Expr) -> exp.Expr:\n    \"\"\"Normalize the expressions in PARTITION BY (<expression>, <expression>, ...)\"\"\"\n    if isinstance(e, str):\n        return exp.to_identifier(e)\n    if isinstance(e, exp.Literal):\n        return exp.to_identifier(e.name)\n    return e\n\n\ndef _dateadd_sql(self: SparkGenerator, expression: exp.TsOrDsAdd | exp.TimestampAdd) -> str:\n    if not expression.unit or (\n        isinstance(expression, exp.TsOrDsAdd) and expression.text(\"unit\").upper() == \"DAY\"\n    ):\n        # Coming from Hive/Spark2 DATE_ADD or roundtripping the 2-arg version of Spark3/DB\n        return self.func(\"DATE_ADD\", expression.this, expression.expression)\n\n    this = self.func(\n        \"DATE_ADD\",\n        unit_to_var(expression),\n        expression.expression,\n        expression.this,\n    )\n\n    if isinstance(expression, exp.TsOrDsAdd):\n        # The 3 arg version of DATE_ADD produces a timestamp in Spark3/DB but possibly not\n        # in other dialects\n        return_type = expression.return_type\n        if not return_type.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME):\n            this = f\"CAST({this} AS {return_type})\"\n\n    return this\n\n\ndef _groupconcat_sql(self: SparkGenerator, expression: exp.GroupConcat) -> str:\n    if self.dialect.version < (4,):\n        expr = exp.ArrayToString(\n            this=exp.ArrayAgg(this=expression.this),\n            expression=expression.args.get(\"separator\") or exp.Literal.string(\"\"),\n        )\n        return self.sql(expr)\n\n    return groupconcat_sql(self, expression)\n\n\nclass SparkGenerator(Spark2Generator):\n    SUPPORTS_TO_NUMBER = True\n    PAD_FILL_PATTERN_IS_REQUIRED = False\n    SUPPORTS_CONVERT_TIMEZONE = True\n    SUPPORTS_MEDIAN = True\n    SUPPORTS_UNIX_SECONDS = True\n    SUPPORTS_DECODE_CASE = True\n    SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True\n\n    TYPE_MAPPING = {\n        **Spark2Generator.TYPE_MAPPING,\n        exp.DType.MONEY: \"DECIMAL\",\n        exp.DType.SMALLMONEY: \"DECIMAL\",\n        exp.DType.UUID: \"STRING\",\n        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\n        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\n    }\n\n    TYPE_PARAM_SETTINGS = {\n        **Spark2Generator.TYPE_PARAM_SETTINGS,\n        exp.DType.MONEY: ((15, 4), ()),\n        exp.DType.SMALLMONEY: ((6, 4), ()),\n    }\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **Spark2Generator.TRANSFORMS,\n            exp.ArrayConstructCompact: lambda self, e: self.func(\n                \"ARRAY_COMPACT\", self.func(\"ARRAY\", *e.expressions)\n            ),\n            exp.ArrayAppend: array_append_sql(\"ARRAY_APPEND\"),\n            exp.ArrayPrepend: array_append_sql(\"ARRAY_PREPEND\"),\n            exp.BitwiseAndAgg: rename_func(\"BIT_AND\"),\n            exp.BitwiseOrAgg: rename_func(\"BIT_OR\"),\n            exp.BitwiseXorAgg: rename_func(\"BIT_XOR\"),\n            exp.BitwiseCount: rename_func(\"BIT_COUNT\"),\n            exp.Create: preprocess(\n                [\n                    remove_unique_constraints,\n                    lambda e: ctas_with_tmp_tables_to_create_tmp_view(\n                        e, temporary_storage_provider\n                    ),\n                    move_partitioned_by_to_schema_columns,\n                ]\n            ),\n            exp.CurrentVersion: rename_func(\"VERSION\"),\n            exp.DateFromUnixDate: rename_func(\"DATE_FROM_UNIX_DATE\"),\n            exp.DatetimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.GroupConcat: _groupconcat_sql,\n            exp.EndsWith: rename_func(\"ENDSWITH\"),\n            exp.JSONKeys: rename_func(\"JSON_OBJECT_KEYS\"),\n            exp.PartitionedByProperty: lambda self, e: (\n                f\"PARTITIONED BY {self.wrap(self.expressions(sqls=[_normalize_partition(e) for e in e.this.expressions], skip_first=True))}\"\n            ),\n            exp.SafeAdd: rename_func(\"TRY_ADD\"),\n            exp.SafeDivide: rename_func(\"TRY_DIVIDE\"),\n            exp.SafeMultiply: rename_func(\"TRY_MULTIPLY\"),\n            exp.SafeSubtract: rename_func(\"TRY_SUBTRACT\"),\n            exp.StartsWith: rename_func(\"STARTSWITH\"),\n            exp.StabilityProperty: lambda self, e: (\n                \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n            ),\n            exp.TimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.TimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.TsOrDsAdd: _dateadd_sql,\n            exp.TimestampAdd: _dateadd_sql,\n            exp.TimestampFromParts: rename_func(\"MAKE_TIMESTAMP\"),\n            exp.TimestampSub: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeDiff: timestampdiff_sql,\n            exp.TimestampDiff: timestampdiff_sql,\n            exp.TryCast: lambda self, e: (\n                self.trycast_sql(e) if e.args.get(\"safe\") else self.cast_sql(e)\n            ),\n            exp.AnyValue: None,\n            exp.DateDiff: None,\n            exp.With: None,\n        }.items()\n        if v is not None\n    }\n\n    def ignorenulls_sql(self, expression: exp.IgnoreNulls) -> str:\n        return generator.Generator.ignorenulls_sql(self, expression)\n\n    def arrayinsert_sql(self, expression: exp.ArrayInsert, index_offset: int = 0) -> str:\n        return super().arrayinsert_sql(expression, index_offset=1)\n\n    def bracket_sql(self, expression: exp.Bracket) -> str:\n        if expression.args.get(\"safe\"):\n            key = seq_get(self.bracket_offset_expressions(expression, index_offset=1), 0)\n            return self.func(\"TRY_ELEMENT_AT\", expression.this, key)\n\n        return super().bracket_sql(expression)\n\n    def computedcolumnconstraint_sql(self, expression: exp.ComputedColumnConstraint) -> str:\n        return f\"GENERATED ALWAYS AS ({self.sql(expression, 'this')})\"\n\n    def anyvalue_sql(self, expression: exp.AnyValue) -> str:\n        return self.function_fallback_sql(expression)\n\n    def datediff_sql(self, expression: exp.DateDiff) -> str:\n        end = self.sql(expression, \"this\")\n        start = self.sql(expression, \"expression\")\n\n        if expression.unit:\n            return self.func(\"DATEDIFF\", unit_to_var(expression), start, end)\n\n        return self.func(\"DATEDIFF\", end, start)\n\n    def placeholder_sql(self, expression: exp.Placeholder) -> str:\n        if not expression.args.get(\"widget\"):\n            return super().placeholder_sql(expression)\n\n        return f\"{{{expression.name}}}\"\n\n    def readparquet_sql(self, expression: exp.ReadParquet) -> str:\n        if len(expression.expressions) != 1:\n            self.unsupported(\"READ_PARQUET with multiple arguments is not supported\")\n            return \"\"\n\n        parquet_file = expression.expressions[0]\n        return f\"parquet.`{parquet_file.name}`\"\n\n    def ifblock_sql(self, expression: exp.IfBlock) -> str:\n        condition = expression.this\n        true_block = expression.args.get(\"true\")\n\n        condition_expr = None\n        if isinstance(condition, exp.Not):\n            inner = condition.this\n            if isinstance(inner, exp.Is) and isinstance(inner.expression, exp.Null):\n                condition_expr = inner.this\n\n        if isinstance(condition_expr, exp.ObjectId):\n            object_type = condition_expr.expression\n            if (\n                (object_type is None or object_type.name.upper() == \"U\")\n                and isinstance(true_block, exp.Block)\n                and isinstance(drop := true_block.expressions[0], exp.Drop)\n            ):\n                drop.set(\"exists\", True)\n                return self.sql(drop)\n\n        return super().ifblock_sql(expression)\n</output>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\nfrom sqlglot import exp\nfrom sqlglot import generator\nfrom sqlglot.dialects.dialect import (\n    array_append_sql,\n    rename_func,\n    unit_to_var,\n    timestampdiff_sql,\n    date_delta_to_binary_interval_op,\n    groupconcat_sql,\n)\nfrom sqlglot.generators.spark2 import Spark2Generator, temporary_storage_provider\nfrom sqlglot.helper import seq_get\nfrom sqlglot.transforms import (\n    ctas_with_tmp_tables_to_create_tmp_view,\n    remove_unique_constraints,\n    preprocess,\n    move_partitioned_by_to_schema_columns,\n)\n\n\ndef _normalize_partition(e: exp.Expr) -> exp.Expr:\n    \"\"\"Normalize the expressions in PARTITION BY (<expression>, <expression>, ...)\"\"\"\n    if isinstance(e, str):\n        return exp.to_identifier(e)\n    if isinstance(e, exp.Literal):\n        return exp.to_identifier(e.name)\n    return e\n\n\ndef _dateadd_sql(self: SparkGenerator, expression: exp.TsOrDsAdd | exp.TimestampAdd) -> str:\n    if not expression.unit or (\n        isinstance(expression, exp.TsOrDsAdd) and expression.text(\"unit\").upper() == \"DAY\"\n    ):\n        # Coming from Hive/Spark2 DATE_ADD or roundtripping the 2-arg version of Spark3/DB\n        return self.func(\"DATE_ADD\", expression.this, expression.expression)\n\n    this = self.func(\n        \"DATE_ADD\",\n        unit_to_var(expression),\n        expression.expression,\n        expression.this,\n    )\n\n    if isinstance(expression, exp.TsOrDsAdd):\n        # The 3 arg version of DATE_ADD produces a timestamp in Spark3/DB but possibly not\n        # in other dialects\n        return_type = expression.return_type\n        if not return_type.is_type(exp.DType.TIMESTAMP, exp.DType.DATETIME):\n            this = f\"CAST({this} AS {return_type})\"\n\n    return this\n\n\ndef _groupconcat_sql(self: SparkGenerator, expression: exp.GroupConcat) -> str:\n    if self.dialect.version < (4,):\n        expr = exp.ArrayToString(\n            this=exp.ArrayAgg(this=expression.this),\n            expression=expression.args.get(\"separator\") or exp.Literal.string(\"\"),\n        )\n        return self.sql(expr)\n\n    return groupconcat_sql(self, expression)\n\n\nclass SparkGenerator(Spark2Generator):\n    SUPPORTS_TO_NUMBER = True\n    PAD_FILL_PATTERN_IS_REQUIRED = False\n    SUPPORTS_CONVERT_TIMEZONE = True\n    SUPPORTS_MEDIAN = True\n    SUPPORTS_UNIX_SECONDS = True\n    SUPPORTS_DECODE_CASE = True\n    SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True\n\n    TYPE_MAPPING = {\n        **Spark2Generator.TYPE_MAPPING,\n        exp.DType.MONEY: \"DECIMAL\",\n        exp.DType.SMALLMONEY: \"DECIMAL\",\n        exp.DType.UUID: \"STRING\",\n        exp.DType.TIMESTAMPLTZ: \"TIMESTAMP_LTZ\",\n        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP_NTZ\",\n    }\n\n    TYPE_PARAM_SETTINGS = {\n        **Spark2Generator.TYPE_PARAM_SETTINGS,\n        exp.DType.MONEY: ((15, 4), ()),\n        exp.DType.SMALLMONEY: ((6, 4), ()),\n    }\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **Spark2Generator.TRANSFORMS,\n            exp.ArrayConstructCompact: lambda self, e: self.func(\n                \"ARRAY_COMPACT\", self.func(\"ARRAY\", *e.expressions)\n            ),\n            exp.ArrayAppend: array_append_sql(\"ARRAY_APPEND\"),\n            exp.ArrayPrepend: array_append_sql(\"ARRAY_PREPEND\"),\n            exp.BitwiseAndAgg: rename_func(\"BIT_AND\"),\n            exp.BitwiseOrAgg: rename_func(\"BIT_OR\"),\n            exp.BitwiseXorAgg: rename_func(\"BIT_XOR\"),\n            exp.BitwiseCount: rename_func(\"BIT_COUNT\"),\n            exp.Create: preprocess(\n                [\n                    remove_unique_constraints,\n                    lambda e: ctas_with_tmp_tables_to_create_tmp_view(\n                        e, temporary_storage_provider\n                    ),\n                    move_partitioned_by_to_schema_columns,\n                ]\n            ),\n            exp.CurrentVersion: rename_func(\"VERSION\"),\n            exp.DateFromUnixDate: rename_func(\"DATE_FROM_UNIX_DATE\"),\n            exp.DatetimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.GroupConcat: _groupconcat_sql,\n            exp.EndsWith: rename_func(\"ENDSWITH\"),\n            exp.JSONKeys: rename_func(\"JSON_OBJECT_KEYS\"),\n            exp.PartitionedByProperty: lambda self, e: (\n                f\"PARTITIONED BY {self.wrap(self.expressions(sqls=[_normalize_partition(e) for e in e.this.expressions], skip_first=True))}\"\n            ),\n            exp.SafeAdd: rename_func(\"TRY_ADD\"),\n            exp.SafeDivide: rename_func(\"TRY_DIVIDE\"),\n            exp.SafeMultiply: rename_func(\"TRY_MULTIPLY\"),\n            exp.SafeSubtract: rename_func(\"TRY_SUBTRACT\"),\n            exp.StartsWith: rename_func(\"STARTSWITH\"),\n            exp.StabilityProperty: lambda self, e: (\n                \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n            ),\n            exp.TimeAdd: date_delta_to_binary_interval_op(cast=False),\n            exp.TimeSub: date_delta_to_binary_interval_op(cast=False),\n            exp.TsOrDsAdd: _dateadd_sql,\n            exp.TimestampAdd: _dateadd_sql,\n            exp.TimestampFromParts: rename_func(\"MAKE_TIMESTAMP\"),\n            exp.TimestampSub: date_delta_to_binary_interval_op(cast=False),\n            exp.DatetimeDiff: timestampdiff_sql,\n            exp.TimestampDiff: timestampdiff_sql,\n            exp.TryCast: lambda self, e: (\n                self.trycast_sql(e) if e.args.get(\"safe\") else self.cast_sql(e)\n            ),\n            exp.AnyValue: None,\n            exp.DateDiff: None,\n            exp.With: None,\n        }.items()\n        if v is not None\n    }\n\n    def ignorenulls_sql(self, expression: exp.IgnoreNulls) -> str:\n        return generator.Generator.ignorenulls_sql(self, expression)\n\n    def arrayinsert_sql(self, expression: exp.ArrayInsert, index_offset: int = 0) -> str:\n        return super().arrayinsert_sql(expression, index_offset=1)\n\n    def bracket_sql(self, expression: exp.Bracket) -> str:\n        if expression.args.get(\"safe\"):\n            key = seq_get(self.bracket_offset_expressions(expression, index_offset=1), 0)\n            return self.func(\"TRY_ELEMENT_AT\", expression.this, key)\n\n        return super().bracket_sql(expression)\n\n    def computedcolumnconstraint_sql(self, expression: exp.ComputedColumnConstraint) -> str:\n        return f\"GENERATED ALWAYS AS ({self.sql(expression, 'this')})\"\n\n    def anyvalue_sql(self, expression: exp.AnyValue) -> str:\n        return self.function_fallback_sql(expression)\n\n    def datediff_sql(self, expression: exp.DateDiff) -> str:\n        end = self.sql(expression, \"this\")\n        start = self.sql(expression, \"expression\")\n\n        if expression.unit:\n            return self.func(\"DATEDIFF\", unit_to_var(expression), start, end)\n\n        return self.func(\"DATEDIFF\", end, start)\n\n    def placeholder_sql(self, expression: exp.Placeholder) -> str:\n        if not expression.args.get(\"widget\"):\n            return super().placeholder_sql(expression)\n\n        return f\"{{{expression.name}}}\"\n\n    def readparquet_sql(self, expression: exp.ReadParquet) -> str:\n        if len(expression.expressions) != 1:\n            self.unsupported(\"READ_PARQUET with multiple arguments is not supported\")\n            return \"\"\n\n        parquet_file = expression.expressions[0]\n        return f\"parquet.`{parquet_file.name}`\"\n\n    def ifblock_sql(self, expression: exp.IfBlock) -> str:\n        condition = expression.this\n        true_block = expression.args.get(\"true\")\n\n        condition_expr = None\n        if isinstance(condition, exp.Not):\n            inner = condition.this\n            if isinstance(inner, exp.Is) and isinstance(inner.expression, exp.Null):\n                condition_expr = inner.this\n\n        if isinstance(condition_expr, exp.ObjectId):\n            object_type = condition_expr.expression\n            if (\n                (object_type is None or object_type.name.upper() == \"U\")\n                and isinstance(true_block, exp.Block)\n                and isinstance(drop := true_block.expressions[0], exp.Drop)\n            ):\n                drop.set(\"exists\", True)\n                return self.sql(drop)\n\n        return super().ifblock_sql(expression)\n",
+        "returncode": 0,
+        "timestamp": 1794801646.4141076,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_TVybWVaYhtMeOuW1pzfmiwKD",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/generators/fabric.py:8:def _cap_data_type_precision(expression: exp.DataType, max_precision: int = 6) -> exp.DataType:\nsqlglot/generators/fabric.py:10:    Cap the precision of to a maximum of `max_precision` digits.\nsqlglot/generators/fabric.py:11:    If no precision is specified, default to `max_precision`.\nsqlglot/generators/fabric.py:14:    precision_param = expression.find(exp.DataTypeParam)\nsqlglot/generators/fabric.py:16:    if precision_param and precision_param.this.is_int:\nsqlglot/generators/fabric.py:17:        current_precision = precision_param.this.to_py()\nsqlglot/generators/fabric.py:18:        target_precision = min(current_precision, max_precision)\nsqlglot/generators/fabric.py:20:        target_precision = max_precision\nsqlglot/generators/fabric.py:24:        expressions=[exp.DataTypeParam(this=exp.Literal.number(target_precision))],\nsqlglot/generators/fabric.py:28:def _add_default_precision_to_varchar(expression: exp.Expr) -> exp.Expr:\nsqlglot/generators/fabric.py:43:                    # For transpilation, VARCHAR/CHAR without precision becomes VARCHAR(MAX)/CHAR(MAX)\nsqlglot/generators/fabric.py:76:        exp.Create: transforms.preprocess([_add_default_precision_to_varchar]),\nsqlglot/generators/fabric.py:79:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/fabric.py:80:        # Check if this is a temporal type that needs precision handling. Fabric limits temporal\nsqlglot/generators/fabric.py:81:        # types to max 6 digits precision. When no precision is specified, we default to 6 digits.\nsqlglot/generators/fabric.py:83:            # Create a new expression with the capped precision\nsqlglot/generators/fabric.py:84:            expression = _cap_data_type_precision(expression)\nsqlglot/generators/fabric.py:98:            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\nsqlglot/generators/fabric.py:99:            capped_data_type = _cap_data_type_precision(expression.to, max_precision=6)\nsqlglot/generators/fabric.py:100:            precision = capped_data_type.find(exp.DataTypeParam)\nsqlglot/generators/fabric.py:101:            precision_value = precision.this.to_py() if precision and precision.this.is_int else 6\nsqlglot/generators/fabric.py:104:            datetimeoffset = f\"CAST({expression.this} AS DATETIMEOFFSET({precision_value}))\"\nsqlglot/generators/fabric.py:115:            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\nsqlglot/generators/fabric.py:117:            capped_data_type = _cap_data_type_precision(data_type, max_precision=6)\nsqlglot/generators/fabric.py:118:            precision_param = capped_data_type.find(exp.DataTypeParam)\nsqlglot/generators/fabric.py:119:            precision = precision_param.this.to_py() if precision_param else 6\nsqlglot/generators/fabric.py:130:            return f\"CAST({at_time_zone_sql} AS DATETIME2({precision}))\"\nsqlglot/generators/postgres.py:266:    # ROUND(double precision, integer) is not permitted in Postgres\nsqlglot/generators/postgres.py:562:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/postgres.py:573:            # Postgres doesn't support precision for REAL and DOUBLE PRECISION types\nsqlglot/generators/exasol.py:318:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/exasol.py:319:        # Exasol supports a fixed default precision of 3 for TIMESTAMP WITH LOCAL TIME ZONE\nsqlglot/generators/exasol.py:320:        # and does not allow specifying a different custom precision\nsqlglot/generators/exasol.py:512:        \"datetime_interval_precision\",\nsqlglot/generators/presto.py:512:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/presto.py:515:                self.unsupported(\"Presto only supports millisecond precision for temporal types\")\nsqlglot/generators/bigquery.py:190:            precision, *rest = (param.this for param in node.expressions)\nsqlglot/generators/bigquery.py:192:            if precision.is_int and scale.is_int:\nsqlglot/generators/bigquery.py:194:                if int(precision.name) - scale_digits > 29 or scale_digits > 9:\nsqlglot/generators/bigquery.py:415:            [_widen_decimal, transforms.remove_precision_parameterized_types]\nsqlglot/generators/dremio.py:87:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/hive.py:502:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/tsql.py:420:        if expression.args.get(\"precision\") is None:\nsqlglot/generators/tsql.py:421:            expression.set(\"precision\", exp.Literal.number(0))\nsqlglot/generators/duckdb.py:1176:    - FLOAT/DOUBLE: Use ROUND(arg)::INT to round to nearest integer, required due to float precision loss\nsqlglot/generators/duckdb.py:1194:            # float types need to be rounded first due to precision loss\nsqlglot/generators/duckdb.py:2405:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/duckdb.py:2712:        precision = expression.args.get(\"precision\")\nsqlglot/generators/duckdb.py:2715:        if not fmt and precision and scale:\nsqlglot/generators/duckdb.py:2716:            to = exp.DataType.build(f\"DECIMAL({precision.name}, {scale.name})\", dialect=\"duckdb\")\nsqlglot/generators/duckdb.py:3140:            # For NANOSECOND, cast to TIMESTAMP_NS to preserve nanosecond precision\nsqlglot/generators/redshift.py:343:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/redshift.py:347:        without precision we convert it to `VARCHAR(max)` and if it does have precision then we just convert\nsqlglot/generators/redshift.py:352:            precision = expression.args.get(\"expressions\")\nsqlglot/generators/redshift.py:354:            if not precision:\nsqlglot/generators/risingwave.py:28:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/clickhouse.py:94:        # or microsecond (6 digit) precision. It will error if passed any other number of fractional\nsqlglot/generators/clickhouse.py:126:    # Non-nullable DateTime64 with microsecond precision\nsqlglot/generators/clickhouse.py:583:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/trino.py:46:        exp.TimeStrToTime: lambda self, e: timestrtotime_sql(self, e, include_precision=True),\nsqlglot/generators/mysql.py:217:            include_precision=not e.args.get(\"zone\"),\nsqlglot/generators/mysql.py:520:        \"precision\",\nsqlglot/generators/mysql.py:690:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/snowflake.py:681:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/snowflake.py:713:        precision = expression.args.get(\"precision\")\nsqlglot/generators/snowflake.py:716:        default_precision = isinstance(precision, exp.Literal) and precision.name == \"38\"\nsqlglot/generators/snowflake.py:719:        if default_precision and default_scale:\nsqlglot/generators/snowflake.py:720:            precision = None\nsqlglot/generators/snowflake.py:731:            precision,\nsqlglot/generators/singlestore.py:1066:        \"precision\",\nsqlglot/generators/singlestore.py:1490:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/singlestore.py:1511:                precision = \"9\"\nsqlglot/generators/singlestore.py:1513:                precision = \"18\"\nsqlglot/generators/singlestore.py:1515:                precision = \"38\"\nsqlglot/generators/singlestore.py:1517:                # 65 is a maximum precision supported in SingleStore\nsqlglot/generators/singlestore.py:1518:                precision = \"65\"\nsqlglot/generators/singlestore.py:1520:                return f\"DECIMAL({precision}, {scale[0]})\"\nsqlglot/generators/singlestore.py:1522:                return f\"DECIMAL({precision})\"\nsqlglot/generators/materialize.py:40:    def datatype_sql(self, expression: exp.DataType) -> str:\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/generators/fabric.py:8:def _cap_data_type_precision(expression: exp.DataType, max_precision: int = 6) -> exp.DataType:\nsqlglot/generators/fabric.py:10:    Cap the precision of to a maximum of `max_precision` digits.\nsqlglot/generators/fabric.py:11:    If no precision is specified, default to `max_precision`.\nsqlglot/generators/fabric.py:14:    precision_param = expression.find(exp.DataTypeParam)\nsqlglot/generators/fabric.py:16:    if precision_param and precision_param.this.is_int:\nsqlglot/generators/fabric.py:17:        current_precision = precision_param.this.to_py()\nsqlglot/generators/fabric.py:18:        target_precision = min(current_precision, max_precision)\nsqlglot/generators/fabric.py:20:        target_precision = max_precision\nsqlglot/generators/fabric.py:24:        expressions=[exp.DataTypeParam(this=exp.Literal.number(target_precision))],\nsqlglot/generators/fabric.py:28:def _add_default_precision_to_varchar(expression: exp.Expr) -> exp.Expr:\nsqlglot/generators/fabric.py:43:                    # For transpilation, VARCHAR/CHAR without precision becomes VARCHAR(MAX)/CHAR(MAX)\nsqlglot/generators/fabric.py:76:        exp.Create: transforms.preprocess([_add_default_precision_to_varchar]),\nsqlglot/generators/fabric.py:79:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/fabric.py:80:        # Check if this is a temporal type that needs precision handling. Fabric limits temporal\nsqlglot/generators/fabric.py:81:        # types to max 6 digits precision. When no precision is specified, we default to 6 digits.\nsqlglot/generators/fabric.py:83:            # Create a new expression with the capped precision\nsqlglot/generators/fabric.py:84:            expression = _cap_data_type_precision(expression)\nsqlglot/generators/fabric.py:98:            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\nsqlglot/generators/fabric.py:99:            capped_data_type = _cap_data_type_precision(expression.to, max_precision=6)\nsqlglot/generators/fabric.py:100:            precision = capped_data_type.find(exp.DataTypeParam)\nsqlglot/generators/fabric.py:101:            precision_value = precision.this.to_py() if precision and precision.this.is_int else 6\nsqlglot/generators/fabric.py:104:            datetimeoffset = f\"CAST({expression.this} AS DATETIMEOFFSET({precision_value}))\"\nsqlglot/generators/fabric.py:115:            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\nsqlglot/generators/fabric.py:117:            capped_data_type = _cap_data_type_precision(data_type, max_precision=6)\nsqlglot/generators/fabric.py:118:            precision_param = capped_data_type.find(exp.DataTypeParam)\nsqlglot/generators/fabric.py:119:            precision = precision_param.this.to_py() if precision_param else 6\nsqlglot/generators/fabric.py:130:            return f\"CAST({at_time_zone_sql} AS DATETIME2({precision}))\"\nsqlglot/generators/postgres.py:266:    # ROUND(double precision, integer) is not permitted in Postgres\nsqlglot/generators/postgres.py:562:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/postgres.py:573:            # Postgres doesn't support precision for REAL and DOUBLE PRECISION types\nsqlglot/generators/exasol.py:318:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/exasol.py:319:        # Exasol supports a fixed default precision of 3 for TIMESTAMP WITH LOCAL TIME ZONE\nsqlglot/generators/exasol.py:320:        # and does not allow specifying a different custom precision\nsqlglot/generators/exasol.py:512:        \"datetime_interval_precision\",\nsqlglot/generators/presto.py:512:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/presto.py:515:                self.unsupported(\"Presto only supports millisecond precision for temporal types\")\nsqlglot/generators/bigquery.py:190:            precision, *rest = (param.this for param in node.expressions)\nsqlglot/generators/bigquery.py:192:            if precision.is_int and scale.is_int:\nsqlglot/generators/bigquery.py:194:                if int(precision.name) - scale_digits > 29 or scale_digits > 9:\nsqlglot/generators/bigquery.py:415:            [_widen_decimal, transforms.remove_precision_parameterized_types]\nsqlglot/generators/dremio.py:87:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/hive.py:502:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/tsql.py:420:        if expression.args.get(\"precision\") is None:\nsqlglot/generators/tsql.py:421:            expression.set(\"precision\", exp.Literal.number(0))\nsqlglot/generators/duckdb.py:1176:    - FLOAT/DOUBLE: Use ROUND(arg)::INT to round to nearest integer, required due to float precision loss\nsqlglot/generators/duckdb.py:1194:            # float types need to be rounded first due to precision loss\nsqlglot/generators/duckdb.py:2405:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/duckdb.py:2712:        precision = expression.args.get(\"precision\")\nsqlglot/generators/duckdb.py:2715:        if not fmt and precision and scale:\nsqlglot/generators/duckdb.py:2716:            to = exp.DataType.build(f\"DECIMAL({precision.name}, {scale.name})\", dialect=\"duckdb\")\nsqlglot/generators/duckdb.py:3140:            # For NANOSECOND, cast to TIMESTAMP_NS to preserve nanosecond precision\nsqlglot/generators/redshift.py:343:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/redshift.py:347:        without precision we convert it to `VARCHAR(max)` and if it does have precision then we just convert\nsqlglot/generators/redshift.py:352:            precision = expression.args.get(\"expressions\")\nsqlglot/generators/redshift.py:354:            if not precision:\nsqlglot/generators/risingwave.py:28:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/clickhouse.py:94:        # or microsecond (6 digit) precision. It will error if passed any other number of fractional\nsqlglot/generators/clickhouse.py:126:    # Non-nullable DateTime64 with microsecond precision\nsqlglot/generators/clickhouse.py:583:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/trino.py:46:        exp.TimeStrToTime: lambda self, e: timestrtotime_sql(self, e, include_precision=True),\nsqlglot/generators/mysql.py:217:            include_precision=not e.args.get(\"zone\"),\nsqlglot/generators/mysql.py:520:        \"precision\",\nsqlglot/generators/mysql.py:690:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/snowflake.py:681:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/snowflake.py:713:        precision = expression.args.get(\"precision\")\nsqlglot/generators/snowflake.py:716:        default_precision = isinstance(precision, exp.Literal) and precision.name == \"38\"\nsqlglot/generators/snowflake.py:719:        if default_precision and default_scale:\nsqlglot/generators/snowflake.py:720:            precision = None\nsqlglot/generators/snowflake.py:731:            precision,\nsqlglot/generators/singlestore.py:1066:        \"precision\",\nsqlglot/generators/singlestore.py:1490:    def datatype_sql(self, expression: exp.DataType) -> str:\nsqlglot/generators/singlestore.py:1511:                precision = \"9\"\nsqlglot/generators/singlestore.py:1513:                precision = \"18\"\nsqlglot/generators/singlestore.py:1515:                precision = \"38\"\nsqlglot/generators/singlestore.py:1517:                # 65 is a maximum precision supported in SingleStore\nsqlglot/generators/singlestore.py:1518:                precision = \"65\"\nsqlglot/generators/singlestore.py:1520:                return f\"DECIMAL({precision}, {scale[0]})\"\nsqlglot/generators/singlestore.py:1522:                return f\"DECIMAL({precision})\"\nsqlglot/generators/materialize.py:40:    def datatype_sql(self, expression: exp.DataType) -> str:\n",
+        "returncode": 0,
+        "timestamp": 1794801646.4194381,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_nA0ke8GYvxrjL3zST7Z45w1N",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: Fabric already has a utility for capping temporal precision, so I can mirror that pattern for Databricks but with the Databricks-specific rule: keep 6\u20139, drop everything else. I\u2019ll inspect Fabric\u2019s implementation and Databricks\u2019 datatype handling to patch the right method.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/fabric.py\"}",
+            "name": "bash"
+          },
+          "id": "call_MDzG1n8HIs9gtzngMs1hxHEu",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/spark2.py\"}",
+            "name": "bash"
+          },
+          "id": "call_2THeBe7RKpDiodpcOk9XgZ9r",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\ncases = [\\n    (\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n    (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\", \\\"databricks\\\"),\\n]\\nfor sql, read, write in cases:\\n    try:\\n        print(sqlglot.transpile(sql, read=read, write=write)[0])\\n    except Exception as e:\\n        print(type(e).__name__, e)\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_X7rnkCympc9FD4DIBskwbyJN",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                282
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "8ed511696ef846d9d0326f352d841e12072ecae74446edc38d180635a7f25858"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,220p' sqlglot/generators/fabric.py",
+            "tool_call_id": "call_MDzG1n8HIs9gtzngMs1hxHEu"
+          },
+          {
+            "command": "cd /testbed && sed -n '1,220p' sqlglot/generators/spark2.py",
+            "tool_call_id": "call_2THeBe7RKpDiodpcOk9XgZ9r"
+          },
+          {
+            "command": "cd /testbed && python - <<'PY'\nimport sqlglot\ncases = [\n    (\"SELECT CAST(x AS TIMESTAMP(3))\", \"snowflake\", \"databricks\"),\n    (\"SELECT TIMESTAMP '2024-01-01 00:00:00'\", \"trino\", \"databricks\"),\n]\nfor sql, read, write in cases:\n    try:\n        print(sqlglot.transpile(sql, read=read, write=write)[0])\n    except Exception as e:\n        print(type(e).__name__, e)\nPY",
+            "tool_call_id": "call_X7rnkCympc9FD4DIBskwbyJN"
+          }
+        ],
+        "response": {
+          "id": "resp_0280df085c3a1b19006afa7fee837887d29d068a42eb5d14ce",
+          "created": 1794801646,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: Fabric already has a utility for capping temporal precision, so I can mirror that pattern for Databricks but with the Databricks-specific rule: keep 6\u20139, drop everything else. I\u2019ll inspect Fabric\u2019s implementation and Databricks\u2019 datatype handling to patch the right method.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/fabric.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_MDzG1n8HIs9gtzngMs1hxHEu",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/spark2.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_2THeBe7RKpDiodpcOk9XgZ9r",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\ncases = [\\n    (\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n    (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\", \\\"databricks\\\"),\\n]\\nfor sql, read, write in cases:\\n    try:\\n        print(sqlglot.transpile(sql, read=read, write=write)[0])\\n    except Exception as e:\\n        print(type(e).__name__, e)\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_X7rnkCympc9FD4DIBskwbyJN",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          282
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "8ed511696ef846d9d0326f352d841e12072ecae74446edc38d180635a7f25858"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 311,
+            "prompt_tokens": 7666,
+            "total_tokens": 7977,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.007149000000000001,
+        "timestamp": 1794801648.6087189
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nfrom __future__ import annotations\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.generators.tsql import TSQLGenerator\nfrom sqlglot.optimizer.scope import find_in_scope\n\n\ndef _cap_data_type_precision(expression: exp.DataType, max_precision: int = 6) -> exp.DataType:\n    \"\"\"\n    Cap the precision of to a maximum of `max_precision` digits.\n    If no precision is specified, default to `max_precision`.\n    \"\"\"\n\n    precision_param = expression.find(exp.DataTypeParam)\n\n    if precision_param and precision_param.this.is_int:\n        current_precision = precision_param.this.to_py()\n        target_precision = min(current_precision, max_precision)\n    else:\n        target_precision = max_precision\n\n    return exp.DataType(\n        this=expression.this,\n        expressions=[exp.DataTypeParam(this=exp.Literal.number(target_precision))],\n    )\n\n\ndef _add_default_precision_to_varchar(expression: exp.Expr) -> exp.Expr:\n    \"\"\"Transform function to add VARCHAR(MAX) or CHAR(MAX) for cross-dialect conversion.\"\"\"\n    if (\n        isinstance(expression, exp.Create)\n        and expression.kind == \"TABLE\"\n        and isinstance(expression.this, exp.Schema)\n    ):\n        for column in expression.this.expressions:\n            if isinstance(column, exp.ColumnDef):\n                column_type = column.kind\n                if (\n                    isinstance(column_type, exp.DataType)\n                    and column_type.this in (exp.DType.VARCHAR, exp.DType.CHAR)\n                    and not column_type.expressions\n                ):\n                    # For transpilation, VARCHAR/CHAR without precision becomes VARCHAR(MAX)/CHAR(MAX)\n                    column_type.set(\"expressions\", [exp.var(\"MAX\")])\n\n    return expression\n\n\nclass FabricGenerator(TSQLGenerator):\n    # Fabric-specific type mappings - override T-SQL types that aren't supported\n    # Reference: https://learn.microsoft.com/en-us/fabric/data-warehouse/data-types\n    TYPE_MAPPING = {\n        **TSQLGenerator.TYPE_MAPPING,\n        exp.DType.DATETIME: \"DATETIME2\",\n        exp.DType.DECIMAL: \"DECIMAL\",\n        exp.DType.IMAGE: \"VARBINARY(MAX)\",\n        exp.DType.INT: \"INT\",\n        exp.DType.JSON: \"VARCHAR(MAX)\",\n        exp.DType.MONEY: \"DECIMAL(19, 4)\",\n        exp.DType.NCHAR: \"CHAR\",\n        exp.DType.NVARCHAR: \"VARCHAR\",\n        exp.DType.ROWVERSION: \"ROWVERSION\",\n        exp.DType.SMALLDATETIME: \"DATETIME2\",\n        exp.DType.SMALLMONEY: \"DECIMAL(10, 4)\",\n        exp.DType.TIMESTAMP: \"DATETIME2\",\n        exp.DType.TIMESTAMPNTZ: \"DATETIME2\",\n        exp.DType.TIMESTAMPTZ: \"DATETIME2\",\n        exp.DType.TINYINT: \"SMALLINT\",\n        exp.DType.UTINYINT: \"SMALLINT\",\n        exp.DType.UUID: \"UNIQUEIDENTIFIER\",\n        exp.DType.XML: \"VARCHAR(MAX)\",\n    }\n\n    TRANSFORMS = {\n        **TSQLGenerator.TRANSFORMS,\n        exp.Create: transforms.preprocess([_add_default_precision_to_varchar]),\n    }\n\n    def datatype_sql(self, expression: exp.DataType) -> str:\n        # Check if this is a temporal type that needs precision handling. Fabric limits temporal\n        # types to max 6 digits precision. When no precision is specified, we default to 6 digits.\n        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\n            # Create a new expression with the capped precision\n            expression = _cap_data_type_precision(expression)\n\n        return super().datatype_sql(expression)\n\n    def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:\n        # Cast to DATETIMEOFFSET if inside an AT TIME ZONE expression\n        # https://learn.microsoft.com/en-us/sql/t-sql/data-types/datetimeoffset-transact-sql#microsoft-fabric-support\n        if expression.is_type(exp.DType.TIMESTAMPTZ):\n            at_time_zone = expression.find_ancestor(exp.AtTimeZone, exp.Select)\n\n            # Return normal cast, if the expression is not in an AT TIME ZONE context\n            if not isinstance(at_time_zone, exp.AtTimeZone):\n                return super().cast_sql(expression, safe_prefix)\n\n            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\n            capped_data_type = _cap_data_type_precision(expression.to, max_precision=6)\n            precision = capped_data_type.find(exp.DataTypeParam)\n            precision_value = precision.this.to_py() if precision and precision.this.is_int else 6\n\n            # Do the cast explicitly to bypass sqlglot's default handling\n            datetimeoffset = f\"CAST({expression.this} AS DATETIMEOFFSET({precision_value}))\"\n\n            return self.sql(datetimeoffset)\n\n        return super().cast_sql(expression, safe_prefix)\n\n    def attimezone_sql(self, expression: exp.AtTimeZone) -> str:\n        # Wrap the AT TIME ZONE expression in a cast to DATETIME2 if it contains a TIMESTAMPTZ\n        ## https://learn.microsoft.com/en-us/sql/t-sql/data-types/datetimeoffset-transact-sql#microsoft-fabric-support\n        timestamptz_cast = find_in_scope(expression, exp.Cast)\n        if timestamptz_cast and timestamptz_cast.to.is_type(exp.DType.TIMESTAMPTZ):\n            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\n            data_type = timestamptz_cast.to\n            capped_data_type = _cap_data_type_precision(data_type, max_precision=6)\n            precision_param = capped_data_type.find(exp.DataTypeParam)\n            precision = precision_param.this.to_py() if precision_param else 6\n\n            # Generate the AT TIME ZONE expression (which will handle the inner cast conversion)\n            at_time_zone_sql = super().attimezone_sql(expression)\n\n            # Don't wrap again if it's already cast to DATETIME2, e.g. when re-parsing our own output\n            parent = expression.parent\n            if isinstance(parent, exp.Cast) and parent.to.is_type(exp.DType.DATETIME2):\n                return at_time_zone_sql\n\n            # Wrap it in an outer cast to DATETIME2\n            return f\"CAST({at_time_zone_sql} AS DATETIME2({precision}))\"\n\n        return super().attimezone_sql(expression)\n\n    def unixtotime_sql(self, expression: exp.UnixToTime) -> str:\n        scale = expression.args.get(\"scale\")\n        timestamp = expression.this\n\n        if scale not in (None, exp.UnixToTime.SECONDS):\n            self.unsupported(f\"UnixToTime scale {scale} is not supported by Fabric\")\n            return \"\"\n\n        # Convert unix timestamp (seconds) to microseconds and round to avoid decimals\n        microseconds = timestamp * exp.Literal.number(\"1e6\")\n        rounded = exp.func(\"round\", microseconds, 0)\n        rounded_ms_as_bigint = exp.cast(rounded, exp.DType.BIGINT)\n\n        # Create the base datetime as '1970-01-01' cast to DATETIME2(6)\n        epoch_start = exp.cast(\"'1970-01-01'\", \"datetime2(6)\", dialect=\"fabric\")\n\n        dateadd = exp.DateAdd(\n            this=epoch_start,\n            expression=rounded_ms_as_bigint,\n            unit=exp.Literal.string(\"MICROSECONDS\"),\n        )\n        return self.sql(dateadd)\n</output>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.generators.tsql import TSQLGenerator\nfrom sqlglot.optimizer.scope import find_in_scope\n\n\ndef _cap_data_type_precision(expression: exp.DataType, max_precision: int = 6) -> exp.DataType:\n    \"\"\"\n    Cap the precision of to a maximum of `max_precision` digits.\n    If no precision is specified, default to `max_precision`.\n    \"\"\"\n\n    precision_param = expression.find(exp.DataTypeParam)\n\n    if precision_param and precision_param.this.is_int:\n        current_precision = precision_param.this.to_py()\n        target_precision = min(current_precision, max_precision)\n    else:\n        target_precision = max_precision\n\n    return exp.DataType(\n        this=expression.this,\n        expressions=[exp.DataTypeParam(this=exp.Literal.number(target_precision))],\n    )\n\n\ndef _add_default_precision_to_varchar(expression: exp.Expr) -> exp.Expr:\n    \"\"\"Transform function to add VARCHAR(MAX) or CHAR(MAX) for cross-dialect conversion.\"\"\"\n    if (\n        isinstance(expression, exp.Create)\n        and expression.kind == \"TABLE\"\n        and isinstance(expression.this, exp.Schema)\n    ):\n        for column in expression.this.expressions:\n            if isinstance(column, exp.ColumnDef):\n                column_type = column.kind\n                if (\n                    isinstance(column_type, exp.DataType)\n                    and column_type.this in (exp.DType.VARCHAR, exp.DType.CHAR)\n                    and not column_type.expressions\n                ):\n                    # For transpilation, VARCHAR/CHAR without precision becomes VARCHAR(MAX)/CHAR(MAX)\n                    column_type.set(\"expressions\", [exp.var(\"MAX\")])\n\n    return expression\n\n\nclass FabricGenerator(TSQLGenerator):\n    # Fabric-specific type mappings - override T-SQL types that aren't supported\n    # Reference: https://learn.microsoft.com/en-us/fabric/data-warehouse/data-types\n    TYPE_MAPPING = {\n        **TSQLGenerator.TYPE_MAPPING,\n        exp.DType.DATETIME: \"DATETIME2\",\n        exp.DType.DECIMAL: \"DECIMAL\",\n        exp.DType.IMAGE: \"VARBINARY(MAX)\",\n        exp.DType.INT: \"INT\",\n        exp.DType.JSON: \"VARCHAR(MAX)\",\n        exp.DType.MONEY: \"DECIMAL(19, 4)\",\n        exp.DType.NCHAR: \"CHAR\",\n        exp.DType.NVARCHAR: \"VARCHAR\",\n        exp.DType.ROWVERSION: \"ROWVERSION\",\n        exp.DType.SMALLDATETIME: \"DATETIME2\",\n        exp.DType.SMALLMONEY: \"DECIMAL(10, 4)\",\n        exp.DType.TIMESTAMP: \"DATETIME2\",\n        exp.DType.TIMESTAMPNTZ: \"DATETIME2\",\n        exp.DType.TIMESTAMPTZ: \"DATETIME2\",\n        exp.DType.TINYINT: \"SMALLINT\",\n        exp.DType.UTINYINT: \"SMALLINT\",\n        exp.DType.UUID: \"UNIQUEIDENTIFIER\",\n        exp.DType.XML: \"VARCHAR(MAX)\",\n    }\n\n    TRANSFORMS = {\n        **TSQLGenerator.TRANSFORMS,\n        exp.Create: transforms.preprocess([_add_default_precision_to_varchar]),\n    }\n\n    def datatype_sql(self, expression: exp.DataType) -> str:\n        # Check if this is a temporal type that needs precision handling. Fabric limits temporal\n        # types to max 6 digits precision. When no precision is specified, we default to 6 digits.\n        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\n            # Create a new expression with the capped precision\n            expression = _cap_data_type_precision(expression)\n\n        return super().datatype_sql(expression)\n\n    def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:\n        # Cast to DATETIMEOFFSET if inside an AT TIME ZONE expression\n        # https://learn.microsoft.com/en-us/sql/t-sql/data-types/datetimeoffset-transact-sql#microsoft-fabric-support\n        if expression.is_type(exp.DType.TIMESTAMPTZ):\n            at_time_zone = expression.find_ancestor(exp.AtTimeZone, exp.Select)\n\n            # Return normal cast, if the expression is not in an AT TIME ZONE context\n            if not isinstance(at_time_zone, exp.AtTimeZone):\n                return super().cast_sql(expression, safe_prefix)\n\n            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\n            capped_data_type = _cap_data_type_precision(expression.to, max_precision=6)\n            precision = capped_data_type.find(exp.DataTypeParam)\n            precision_value = precision.this.to_py() if precision and precision.this.is_int else 6\n\n            # Do the cast explicitly to bypass sqlglot's default handling\n            datetimeoffset = f\"CAST({expression.this} AS DATETIMEOFFSET({precision_value}))\"\n\n            return self.sql(datetimeoffset)\n\n        return super().cast_sql(expression, safe_prefix)\n\n    def attimezone_sql(self, expression: exp.AtTimeZone) -> str:\n        # Wrap the AT TIME ZONE expression in a cast to DATETIME2 if it contains a TIMESTAMPTZ\n        ## https://learn.microsoft.com/en-us/sql/t-sql/data-types/datetimeoffset-transact-sql#microsoft-fabric-support\n        timestamptz_cast = find_in_scope(expression, exp.Cast)\n        if timestamptz_cast and timestamptz_cast.to.is_type(exp.DType.TIMESTAMPTZ):\n            # Get the precision from the original TIMESTAMPTZ cast and cap it to 6\n            data_type = timestamptz_cast.to\n            capped_data_type = _cap_data_type_precision(data_type, max_precision=6)\n            precision_param = capped_data_type.find(exp.DataTypeParam)\n            precision = precision_param.this.to_py() if precision_param else 6\n\n            # Generate the AT TIME ZONE expression (which will handle the inner cast conversion)\n            at_time_zone_sql = super().attimezone_sql(expression)\n\n            # Don't wrap again if it's already cast to DATETIME2, e.g. when re-parsing our own output\n            parent = expression.parent\n            if isinstance(parent, exp.Cast) and parent.to.is_type(exp.DType.DATETIME2):\n                return at_time_zone_sql\n\n            # Wrap it in an outer cast to DATETIME2\n            return f\"CAST({at_time_zone_sql} AS DATETIME2({precision}))\"\n\n        return super().attimezone_sql(expression)\n\n    def unixtotime_sql(self, expression: exp.UnixToTime) -> str:\n        scale = expression.args.get(\"scale\")\n        timestamp = expression.this\n\n        if scale not in (None, exp.UnixToTime.SECONDS):\n            self.unsupported(f\"UnixToTime scale {scale} is not supported by Fabric\")\n            return \"\"\n\n        # Convert unix timestamp (seconds) to microseconds and round to avoid decimals\n        microseconds = timestamp * exp.Literal.number(\"1e6\")\n        rounded = exp.func(\"round\", microseconds, 0)\n        rounded_ms_as_bigint = exp.cast(rounded, exp.DType.BIGINT)\n\n        # Create the base datetime as '1970-01-01' cast to DATETIME2(6)\n        epoch_start = exp.cast(\"'1970-01-01'\", \"datetime2(6)\", dialect=\"fabric\")\n\n        dateadd = exp.DateAdd(\n            this=epoch_start,\n            expression=rounded_ms_as_bigint,\n            unit=exp.Literal.string(\"MICROSECONDS\"),\n        )\n        return self.sql(dateadd)\n",
+        "returncode": 0,
+        "timestamp": 1794801650.8664844,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_MDzG1n8HIs9gtzngMs1hxHEu",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    array_sort_order,\n    array_slice_to_slice_sql,\n    bracket_to_element_at_sql,\n    is_parse_json,\n    rename_func,\n    timestamptrunc_sql,\n    weekstart_unit_to_str,\n)\nfrom sqlglot.generators.hive import HIVE_DATE_FORMAT, HiveGenerator, HIVE_TS_OR_DS_EXPRESSIONS\nfrom sqlglot.transforms import (\n    preprocess,\n    remove_unique_constraints,\n    ctas_with_tmp_tables_to_create_tmp_view,\n    move_schema_columns_to_partitioned_by,\n)\n\n\ndef _array_sort_sql(self: Spark2Generator, expression: exp.ArraySort) -> str:\n    if expression.expression:\n        return self.func(\"ARRAY_SORT\", expression.this, expression.expression)\n\n    # ARRAY_SORT puts NULLs last, while SORT_ARRAY puts them first exactly when ascending\n    order = array_sort_order(expression)\n    if order is None:\n        asc = expression.args.get(\"asc\")\n        if expression.args.get(\"nulls_first\") != asc:\n            self.unsupported(\"SORT_ARRAY puts NULLs first exactly when ascending\")\n        return self.func(\"SORT_ARRAY\", expression.this, asc)\n\n    asc, nulls_first = order\n    if asc:\n        return self.func(\"SORT_ARRAY\" if nulls_first else \"ARRAY_SORT\", expression.this)\n    if nulls_first:\n        return self.func(\"REVERSE\", self.func(\"ARRAY_SORT\", expression.this))\n    return self.func(\"SORT_ARRAY\", expression.this, exp.false())\n\n\ndef _json_format_sql(self: Spark2Generator, expression: exp.JSONFormat) -> str:\n    this = expression.this\n\n    if is_parse_json(this):\n        if this.this.is_string:\n            # Since FROM_JSON requires a nested type, we always wrap the json string with\n            # an array to ensure that \"naked\" strings like \"'a'\" will be handled correctly\n            wrapped_json = exp.Literal.string(f\"[{this.this.name}]\")\n\n            from_json = self.func(\n                \"FROM_JSON\", wrapped_json, self.func(\"SCHEMA_OF_JSON\", wrapped_json)\n            )\n            to_json = self.func(\"TO_JSON\", from_json)\n\n            # This strips the [, ] delimiters of the dummy array printed by TO_JSON\n            return self.func(\"REGEXP_EXTRACT\", to_json, \"'^.(.*).$'\", \"1\")\n        return self.sql(this)\n\n    return self.func(\"TO_JSON\", this, expression.args.get(\"options\"))\n\n\ndef _map_sql(self: Spark2Generator, expression: exp.Map) -> str:\n    keys = expression.args.get(\"keys\")\n    values = expression.args.get(\"values\")\n\n    if not keys or not values:\n        return self.func(\"MAP\")\n\n    return self.func(\"MAP_FROM_ARRAYS\", keys, values)\n\n\ndef _str_to_date(self: Spark2Generator, expression: exp.StrToDate) -> str:\n    time_format = self.format_time(expression)\n    if time_format == HIVE_DATE_FORMAT:\n        return self.func(\"TO_DATE\", expression.this)\n    return self.func(\"TO_DATE\", expression.this, time_format)\n\n\ndef _unix_to_time_sql(self: Spark2Generator, expression: exp.UnixToTime) -> str:\n    scale = expression.args.get(\"scale\")\n    timestamp = expression.this\n\n    if scale is None:\n        return self.sql(exp.cast(exp.func(\"from_unixtime\", timestamp), exp.DType.TIMESTAMP))\n    if scale == exp.UnixToTime.SECONDS:\n        return self.func(\"TIMESTAMP_SECONDS\", timestamp)\n    if scale == exp.UnixToTime.MILLIS:\n        return self.func(\"TIMESTAMP_MILLIS\", timestamp)\n    if scale == exp.UnixToTime.MICROS:\n        return self.func(\"TIMESTAMP_MICROS\", timestamp)\n\n    unix_seconds = exp.Div(this=timestamp, expression=exp.func(\"POW\", 10, scale))\n    return self.func(\"TIMESTAMP_SECONDS\", unix_seconds)\n\n\ndef _unalias_pivot(expression: exp.Expr) -> exp.Expr:\n    \"\"\"\n    Spark doesn't allow PIVOT aliases, so we need to remove them and possibly wrap a\n    pivoted source in a subquery with the same alias to preserve the query's semantics.\n\n    Example:\n        >>> from sqlglot import parse_one\n        >>> expr = parse_one(\"SELECT piv.x FROM tbl PIVOT (SUM(a) FOR b IN ('x')) piv\")\n        >>> print(_unalias_pivot(expr).sql(dialect=\"spark\"))\n        SELECT piv.x FROM (SELECT * FROM tbl PIVOT(SUM(a) FOR b IN ('x'))) AS piv\n    \"\"\"\n    if isinstance(expression, exp.From) and expression.this.args.get(\"pivots\"):\n        pivot = expression.this.args[\"pivots\"][0]\n        if pivot.alias:\n            alias = pivot.args[\"alias\"].pop()\n            return exp.From(\n                this=expression.this.replace(\n                    exp.select(\"*\")\n                    .from_(expression.this.copy(), copy=False)\n                    .subquery(alias=alias, copy=False)\n                )\n            )\n\n    return expression\n\n\ndef temporary_storage_provider(expression: exp.Expr) -> exp.Expr:\n    # spark2, spark, Databricks require a storage provider for temporary tables\n    provider = exp.FileFormatProperty(this=exp.Literal.string(\"parquet\"))\n    expression.args[\"properties\"].append(\"expressions\", provider)\n    return expression\n\n\nclass Spark2Generator(HiveGenerator):\n    QUERY_HINTS = True\n    NVL2_SUPPORTED = True\n    CAN_IMPLEMENT_ARRAY_ANY = True\n    ALTER_SET_TYPE = \"TYPE\"\n    PARSE_JSON_NAME: str | None = None\n\n    PROPERTIES_LOCATION = {\n        **HiveGenerator.PROPERTIES_LOCATION,\n        exp.EngineProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.AutoIncrementProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.CharacterSetProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.CollateProperty: exp.Properties.Location.UNSUPPORTED,\n    }\n\n    TS_OR_DS_EXPRESSIONS: t.ClassVar = (\n        *HIVE_TS_OR_DS_EXPRESSIONS,\n        exp.DayOfMonth,\n        exp.DayOfWeek,\n        exp.DayOfYear,\n        exp.WeekOfYear,\n    )\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **HiveGenerator.TRANSFORMS,\n            exp.ArraySort: _array_sort_sql,\n            exp.ApproxDistinct: rename_func(\"APPROX_COUNT_DISTINCT\"),\n            exp.ArraySum: lambda self, e: (\n                f\"AGGREGATE({self.sql(e, 'this')}, 0, (acc, x) -> acc + x, acc -> acc)\"\n            ),\n            exp.ArrayToString: rename_func(\"ARRAY_JOIN\"),\n            exp.ArraySlice: array_slice_to_slice_sql,\n            exp.AtTimeZone: lambda self, e: self.func(\n                \"FROM_UTC_TIMESTAMP\", e.this, e.args.get(\"zone\")\n            ),\n            exp.BitwiseLeftShift: rename_func(\"SHIFTLEFT\"),\n            exp.BitwiseRightShift: rename_func(\"SHIFTRIGHT\"),\n            exp.Create: preprocess(\n                [\n                    remove_unique_constraints,\n                    lambda e: ctas_with_tmp_tables_to_create_tmp_view(\n                        e, temporary_storage_provider\n                    ),\n                    move_schema_columns_to_partitioned_by,\n                ]\n            ),\n            exp.DateFromParts: rename_func(\"MAKE_DATE\"),\n            exp.DateTrunc: lambda self, e: self.func(\n                \"TRUNC\", e.this, weekstart_unit_to_str(self, e)\n            ),\n            exp.DayOfMonth: rename_func(\"DAYOFMONTH\"),\n            exp.DayOfWeek: rename_func(\"DAYOFWEEK\"),\n            # (DAY_OF_WEEK(datetime) % 7) + 1 is equivalent to DAYOFWEEK_ISO(datetime)\n            exp.DayOfWeekIso: lambda self, e: f\"(({self.func('DAYOFWEEK', e.this)} % 7) + 1)\",\n            exp.DayOfYear: rename_func(\"DAYOFYEAR\"),\n            exp.Format: rename_func(\"FORMAT_STRING\"),\n            exp.From: transforms.preprocess([_unalias_pivot]),\n            exp.FromTimeZone: lambda self, e: self.func(\n                \"TO_UTC_TIMESTAMP\", e.this, e.args.get(\"zone\")\n            ),\n            exp.JSONFormat: _json_format_sql,\n            exp.LogicalAnd: rename_func(\"BOOL_AND\"),\n            exp.LogicalOr: rename_func(\"BOOL_OR\"),\n            exp.Map: _map_sql,\n            exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),\n            exp.Reduce: rename_func(\"AGGREGATE\"),\n            exp.RegexpReplace: lambda self, e: self.func(\n                \"REGEXP_REPLACE\",\n                e.this,\n                e.expression,\n                e.args[\"replacement\"],\n                e.args.get(\"position\"),\n            ),\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_qualify,\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\n            exp.SHA2Digest: lambda self, e: self.func(\n                \"SHA2\", e.this, e.args.get(\"length\") or exp.Literal.number(256)\n            ),\n            exp.StrToDate: _str_to_date,\n            exp.StrToTime: lambda self, e: self.func(\"TO_TIMESTAMP\", e.this, self.format_time(e)),\n            exp.TimestampTrunc: timestamptrunc_sql(),\n</output>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    array_sort_order,\n    array_slice_to_slice_sql,\n    bracket_to_element_at_sql,\n    is_parse_json,\n    rename_func,\n    timestamptrunc_sql,\n    weekstart_unit_to_str,\n)\nfrom sqlglot.generators.hive import HIVE_DATE_FORMAT, HiveGenerator, HIVE_TS_OR_DS_EXPRESSIONS\nfrom sqlglot.transforms import (\n    preprocess,\n    remove_unique_constraints,\n    ctas_with_tmp_tables_to_create_tmp_view,\n    move_schema_columns_to_partitioned_by,\n)\n\n\ndef _array_sort_sql(self: Spark2Generator, expression: exp.ArraySort) -> str:\n    if expression.expression:\n        return self.func(\"ARRAY_SORT\", expression.this, expression.expression)\n\n    # ARRAY_SORT puts NULLs last, while SORT_ARRAY puts them first exactly when ascending\n    order = array_sort_order(expression)\n    if order is None:\n        asc = expression.args.get(\"asc\")\n        if expression.args.get(\"nulls_first\") != asc:\n            self.unsupported(\"SORT_ARRAY puts NULLs first exactly when ascending\")\n        return self.func(\"SORT_ARRAY\", expression.this, asc)\n\n    asc, nulls_first = order\n    if asc:\n        return self.func(\"SORT_ARRAY\" if nulls_first else \"ARRAY_SORT\", expression.this)\n    if nulls_first:\n        return self.func(\"REVERSE\", self.func(\"ARRAY_SORT\", expression.this))\n    return self.func(\"SORT_ARRAY\", expression.this, exp.false())\n\n\ndef _json_format_sql(self: Spark2Generator, expression: exp.JSONFormat) -> str:\n    this = expression.this\n\n    if is_parse_json(this):\n        if this.this.is_string:\n            # Since FROM_JSON requires a nested type, we always wrap the json string with\n            # an array to ensure that \"naked\" strings like \"'a'\" will be handled correctly\n            wrapped_json = exp.Literal.string(f\"[{this.this.name}]\")\n\n            from_json = self.func(\n                \"FROM_JSON\", wrapped_json, self.func(\"SCHEMA_OF_JSON\", wrapped_json)\n            )\n            to_json = self.func(\"TO_JSON\", from_json)\n\n            # This strips the [, ] delimiters of the dummy array printed by TO_JSON\n            return self.func(\"REGEXP_EXTRACT\", to_json, \"'^.(.*).$'\", \"1\")\n        return self.sql(this)\n\n    return self.func(\"TO_JSON\", this, expression.args.get(\"options\"))\n\n\ndef _map_sql(self: Spark2Generator, expression: exp.Map) -> str:\n    keys = expression.args.get(\"keys\")\n    values = expression.args.get(\"values\")\n\n    if not keys or not values:\n        return self.func(\"MAP\")\n\n    return self.func(\"MAP_FROM_ARRAYS\", keys, values)\n\n\ndef _str_to_date(self: Spark2Generator, expression: exp.StrToDate) -> str:\n    time_format = self.format_time(expression)\n    if time_format == HIVE_DATE_FORMAT:\n        return self.func(\"TO_DATE\", expression.this)\n    return self.func(\"TO_DATE\", expression.this, time_format)\n\n\ndef _unix_to_time_sql(self: Spark2Generator, expression: exp.UnixToTime) -> str:\n    scale = expression.args.get(\"scale\")\n    timestamp = expression.this\n\n    if scale is None:\n        return self.sql(exp.cast(exp.func(\"from_unixtime\", timestamp), exp.DType.TIMESTAMP))\n    if scale == exp.UnixToTime.SECONDS:\n        return self.func(\"TIMESTAMP_SECONDS\", timestamp)\n    if scale == exp.UnixToTime.MILLIS:\n        return self.func(\"TIMESTAMP_MILLIS\", timestamp)\n    if scale == exp.UnixToTime.MICROS:\n        return self.func(\"TIMESTAMP_MICROS\", timestamp)\n\n    unix_seconds = exp.Div(this=timestamp, expression=exp.func(\"POW\", 10, scale))\n    return self.func(\"TIMESTAMP_SECONDS\", unix_seconds)\n\n\ndef _unalias_pivot(expression: exp.Expr) -> exp.Expr:\n    \"\"\"\n    Spark doesn't allow PIVOT aliases, so we need to remove them and possibly wrap a\n    pivoted source in a subquery with the same alias to preserve the query's semantics.\n\n    Example:\n        >>> from sqlglot import parse_one\n        >>> expr = parse_one(\"SELECT piv.x FROM tbl PIVOT (SUM(a) FOR b IN ('x')) piv\")\n        >>> print(_unalias_pivot(expr).sql(dialect=\"spark\"))\n        SELECT piv.x FROM (SELECT * FROM tbl PIVOT(SUM(a) FOR b IN ('x'))) AS piv\n    \"\"\"\n    if isinstance(expression, exp.From) and expression.this.args.get(\"pivots\"):\n        pivot = expression.this.args[\"pivots\"][0]\n        if pivot.alias:\n            alias = pivot.args[\"alias\"].pop()\n            return exp.From(\n                this=expression.this.replace(\n                    exp.select(\"*\")\n                    .from_(expression.this.copy(), copy=False)\n                    .subquery(alias=alias, copy=False)\n                )\n            )\n\n    return expression\n\n\ndef temporary_storage_provider(expression: exp.Expr) -> exp.Expr:\n    # spark2, spark, Databricks require a storage provider for temporary tables\n    provider = exp.FileFormatProperty(this=exp.Literal.string(\"parquet\"))\n    expression.args[\"properties\"].append(\"expressions\", provider)\n    return expression\n\n\nclass Spark2Generator(HiveGenerator):\n    QUERY_HINTS = True\n    NVL2_SUPPORTED = True\n    CAN_IMPLEMENT_ARRAY_ANY = True\n    ALTER_SET_TYPE = \"TYPE\"\n    PARSE_JSON_NAME: str | None = None\n\n    PROPERTIES_LOCATION = {\n        **HiveGenerator.PROPERTIES_LOCATION,\n        exp.EngineProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.AutoIncrementProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.CharacterSetProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.CollateProperty: exp.Properties.Location.UNSUPPORTED,\n    }\n\n    TS_OR_DS_EXPRESSIONS: t.ClassVar = (\n        *HIVE_TS_OR_DS_EXPRESSIONS,\n        exp.DayOfMonth,\n        exp.DayOfWeek,\n        exp.DayOfYear,\n        exp.WeekOfYear,\n    )\n\n    TRANSFORMS = {\n        k: v\n        for k, v in {\n            **HiveGenerator.TRANSFORMS,\n            exp.ArraySort: _array_sort_sql,\n            exp.ApproxDistinct: rename_func(\"APPROX_COUNT_DISTINCT\"),\n            exp.ArraySum: lambda self, e: (\n                f\"AGGREGATE({self.sql(e, 'this')}, 0, (acc, x) -> acc + x, acc -> acc)\"\n            ),\n            exp.ArrayToString: rename_func(\"ARRAY_JOIN\"),\n            exp.ArraySlice: array_slice_to_slice_sql,\n            exp.AtTimeZone: lambda self, e: self.func(\n                \"FROM_UTC_TIMESTAMP\", e.this, e.args.get(\"zone\")\n            ),\n            exp.BitwiseLeftShift: rename_func(\"SHIFTLEFT\"),\n            exp.BitwiseRightShift: rename_func(\"SHIFTRIGHT\"),\n            exp.Create: preprocess(\n                [\n                    remove_unique_constraints,\n                    lambda e: ctas_with_tmp_tables_to_create_tmp_view(\n                        e, temporary_storage_provider\n                    ),\n                    move_schema_columns_to_partitioned_by,\n                ]\n            ),\n            exp.DateFromParts: rename_func(\"MAKE_DATE\"),\n            exp.DateTrunc: lambda self, e: self.func(\n                \"TRUNC\", e.this, weekstart_unit_to_str(self, e)\n            ),\n            exp.DayOfMonth: rename_func(\"DAYOFMONTH\"),\n            exp.DayOfWeek: rename_func(\"DAYOFWEEK\"),\n            # (DAY_OF_WEEK(datetime) % 7) + 1 is equivalent to DAYOFWEEK_ISO(datetime)\n            exp.DayOfWeekIso: lambda self, e: f\"(({self.func('DAYOFWEEK', e.this)} % 7) + 1)\",\n            exp.DayOfYear: rename_func(\"DAYOFYEAR\"),\n            exp.Format: rename_func(\"FORMAT_STRING\"),\n            exp.From: transforms.preprocess([_unalias_pivot]),\n            exp.FromTimeZone: lambda self, e: self.func(\n                \"TO_UTC_TIMESTAMP\", e.this, e.args.get(\"zone\")\n            ),\n            exp.JSONFormat: _json_format_sql,\n            exp.LogicalAnd: rename_func(\"BOOL_AND\"),\n            exp.LogicalOr: rename_func(\"BOOL_OR\"),\n            exp.Map: _map_sql,\n            exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),\n            exp.Reduce: rename_func(\"AGGREGATE\"),\n            exp.RegexpReplace: lambda self, e: self.func(\n                \"REGEXP_REPLACE\",\n                e.this,\n                e.expression,\n                e.args[\"replacement\"],\n                e.args.get(\"position\"),\n            ),\n            exp.Select: transforms.preprocess(\n                [\n                    transforms.eliminate_qualify,\n                    transforms.eliminate_distinct_on,\n                    transforms.unnest_to_explode,\n                    transforms.any_to_exists,\n                ]\n            ),\n            exp.SHA2Digest: lambda self, e: self.func(\n                \"SHA2\", e.this, e.args.get(\"length\") or exp.Literal.number(256)\n            ),\n            exp.StrToDate: _str_to_date,\n            exp.StrToTime: lambda self, e: self.func(\"TO_TIMESTAMP\", e.this, self.format_time(e)),\n            exp.TimestampTrunc: timestamptrunc_sql(),\n",
+        "returncode": 0,
+        "timestamp": 1794801650.8692162,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_2THeBe7RKpDiodpcOk9XgZ9r",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(x AS TIMESTAMP(3))\nSELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP(0))\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(x AS TIMESTAMP(3))\nSELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP(0))\n",
+        "returncode": 0,
+        "timestamp": 1794801650.876391,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_X7rnkCympc9FD4DIBskwbyJN",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The reproduction confirms Databricks currently preserves invalid precisions and even emits `TIMESTAMP(0)` for a Trino literal. I\u2019ll add a Databricks-specific datatype override that strips temporal precision unless it is 6\u20139, and I\u2019ll verify with the same reproductions plus a couple of edge cases.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/generators/databricks.py')\\ntext = path.read_text()\\nold = 'from sqlglot import exp, transforms\\\\n'\\nnew = 'from sqlglot import exp, transforms\\\\n'\\nif old not in text:\\n    raise SystemExit('import block not found')\\ntext = text.replace(old, new, 1)\\ninsert_after = 'class DatabricksGenerator(SparkGenerator):\\\\n'\\nmarker = '    TRANSFORMS = {'\\nhelper = '''\\\\n\\\\ndef _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\\\\n    precision_param = expression.find(exp.DataTypeParam)\\\\n    if not precision_param or not precision_param.this.is_int:\\\\n        return expression\\\\n\\\\n    precision = precision_param.this.to_py()\\\\n    if 6 <= precision <= 9:\\\\n        return expression\\\\n\\\\n    return exp.DataType(this=expression.this)\\\\n\\\\n'''\\nif helper.strip() in text:\\n    raise SystemExit('helper already exists')\\ntext = text.replace(insert_after, helper + insert_after, 1)\\nmethod = '''    def datatype_sql(self, expression: exp.DataType) -> str:\\\\n        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\\\\n            expression = _drop_invalid_timestamp_precision(expression)\\\\n\\\\n        return super().datatype_sql(expression)\\\\n\\\\n'''\\ntext = text.replace(marker, method + marker, 1)\\npath.write_text(text)\\nPY\\npython - <<'PY'\\nimport sqlglot\\ncases = [\\n    (\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP(6))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n    (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\", \\\"databricks\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP_NTZ(10))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n]\\nfor sql, read, write in cases:\\n    print(sqlglot.transpile(sql, read=read, write=write)[0])\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_MICNVElLem1T58IIpRmNkC8E",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                306
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "c5ad5f180a5943c6ed6cdf5e60df4d08722693c06341a0a1a6d0f2f2b9653530"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nfrom pathlib import Path\npath = Path('sqlglot/generators/databricks.py')\ntext = path.read_text()\nold = 'from sqlglot import exp, transforms\\n'\nnew = 'from sqlglot import exp, transforms\\n'\nif old not in text:\n    raise SystemExit('import block not found')\ntext = text.replace(old, new, 1)\ninsert_after = 'class DatabricksGenerator(SparkGenerator):\\n'\nmarker = '    TRANSFORMS = {'\nhelper = '''\\n\\ndef _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\\n    precision_param = expression.find(exp.DataTypeParam)\\n    if not precision_param or not precision_param.this.is_int:\\n        return expression\\n\\n    precision = precision_param.this.to_py()\\n    if 6 <= precision <= 9:\\n        return expression\\n\\n    return exp.DataType(this=expression.this)\\n\\n'''\nif helper.strip() in text:\n    raise SystemExit('helper already exists')\ntext = text.replace(insert_after, helper + insert_after, 1)\nmethod = '''    def datatype_sql(self, expression: exp.DataType) -> str:\\n        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\\n            expression = _drop_invalid_timestamp_precision(expression)\\n\\n        return super().datatype_sql(expression)\\n\\n'''\ntext = text.replace(marker, method + marker, 1)\npath.write_text(text)\nPY\npython - <<'PY'\nimport sqlglot\ncases = [\n    (\"SELECT CAST(x AS TIMESTAMP(3))\", \"snowflake\", \"databricks\"),\n    (\"SELECT CAST(x AS TIMESTAMP(6))\", \"snowflake\", \"databricks\"),\n    (\"SELECT TIMESTAMP '2024-01-01 00:00:00'\", \"trino\", \"databricks\"),\n    (\"SELECT CAST(x AS TIMESTAMP_NTZ(10))\", \"snowflake\", \"databricks\"),\n]\nfor sql, read, write in cases:\n    print(sqlglot.transpile(sql, read=read, write=write)[0])\nPY",
+            "tool_call_id": "call_MICNVElLem1T58IIpRmNkC8E"
+          }
+        ],
+        "response": {
+          "id": "resp_0017a81df93b73a1006afa7ff2fbdc87d2bf1e46c12296edac",
+          "created": 1794801650,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The reproduction confirms Databricks currently preserves invalid precisions and even emits `TIMESTAMP(0)` for a Trino literal. I\u2019ll add a Databricks-specific datatype override that strips temporal precision unless it is 6\u20139, and I\u2019ll verify with the same reproductions plus a couple of edge cases.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/generators/databricks.py')\\ntext = path.read_text()\\nold = 'from sqlglot import exp, transforms\\\\n'\\nnew = 'from sqlglot import exp, transforms\\\\n'\\nif old not in text:\\n    raise SystemExit('import block not found')\\ntext = text.replace(old, new, 1)\\ninsert_after = 'class DatabricksGenerator(SparkGenerator):\\\\n'\\nmarker = '    TRANSFORMS = {'\\nhelper = '''\\\\n\\\\ndef _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\\\\n    precision_param = expression.find(exp.DataTypeParam)\\\\n    if not precision_param or not precision_param.this.is_int:\\\\n        return expression\\\\n\\\\n    precision = precision_param.this.to_py()\\\\n    if 6 <= precision <= 9:\\\\n        return expression\\\\n\\\\n    return exp.DataType(this=expression.this)\\\\n\\\\n'''\\nif helper.strip() in text:\\n    raise SystemExit('helper already exists')\\ntext = text.replace(insert_after, helper + insert_after, 1)\\nmethod = '''    def datatype_sql(self, expression: exp.DataType) -> str:\\\\n        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\\\\n            expression = _drop_invalid_timestamp_precision(expression)\\\\n\\\\n        return super().datatype_sql(expression)\\\\n\\\\n'''\\ntext = text.replace(marker, method + marker, 1)\\npath.write_text(text)\\nPY\\npython - <<'PY'\\nimport sqlglot\\ncases = [\\n    (\\\"SELECT CAST(x AS TIMESTAMP(3))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP(6))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n    (\\\"SELECT TIMESTAMP '2024-01-01 00:00:00'\\\", \\\"trino\\\", \\\"databricks\\\"),\\n    (\\\"SELECT CAST(x AS TIMESTAMP_NTZ(10))\\\", \\\"snowflake\\\", \\\"databricks\\\"),\\n]\\nfor sql, read, write in cases:\\n    print(sqlglot.transpile(sql, read=read, write=write)[0])\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_MICNVElLem1T58IIpRmNkC8E",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          306
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "c5ad5f180a5943c6ed6cdf5e60df4d08722693c06341a0a1a6d0f2f2b9653530"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 617,
+            "prompt_tokens": 11673,
+            "total_tokens": 12290,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 2176,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.01006245,
+        "timestamp": 1794801653.933217
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(x AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP(6))\nSELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP_NTZ)\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nSELECT CAST(x AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP(6))\nSELECT CAST('2024-01-01 00:00:00' AS TIMESTAMP)\nSELECT CAST(x AS TIMESTAMP_NTZ)\n",
+        "returncode": 0,
+        "timestamp": 1794801656.0311117,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_MICNVElLem1T58IIpRmNkC8E",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The behavior now matches the requested normalization. I should run a focused test file related to Databricks or Spark dialects to ensure no surrounding generator behavior regressed, then I\u2019ll create the required patch file and submit it.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python -m pytest tests/dialects/test_databricks.py -q\", \"timeout\": 180000}",
+            "name": "bash"
+          },
+          "id": "call_UcwTzDFehYpYmICbiGiqPLaE",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                246
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "b0ca2ab1f43fe9060e02b84d9d0d67df86b10b4d2354f27f2586508e31fbb035"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -m pytest tests/dialects/test_databricks.py -q",
+            "tool_call_id": "call_UcwTzDFehYpYmICbiGiqPLaE"
+          }
+        ],
+        "response": {
+          "id": "resp_0a3880c5b70f5def006afa7ffca1e887d2a42b25006d8a972b",
+          "created": 1794801660,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The behavior now matches the requested normalization. I should run a focused test file related to Databricks or Spark dialects to ensure no surrounding generator behavior regressed, then I\u2019ll create the required patch file and submit it.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python -m pytest tests/dialects/test_databricks.py -q\", \"timeout\": 180000}",
+                      "name": "bash"
+                    },
+                    "id": "call_UcwTzDFehYpYmICbiGiqPLaE",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          246
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "b0ca2ab1f43fe9060e02b84d9d0d67df86b10b4d2354f27f2586508e31fbb035"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 100,
+            "prompt_tokens": 12384,
+            "total_tokens": 12484,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 1536,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.008701200000000001,
+        "timestamp": 1794801662.416481
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n.... [ 18%]\n..................                        [100%]\n22 passed, 99 subtests passed in 0.88s\n</output>",
+      "extra": {
+        "raw_output": ".... [ 18%]\n..................                        [100%]\n22 passed, 99 subtests passed in 0.88s\n",
+        "returncode": 0,
+        "timestamp": 1794801664.268131,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_UcwTzDFehYpYmICbiGiqPLaE",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: With tests passing, I\u2019ll generate a patch limited to the modified source file, inspect it, and then submit exactly as required.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/generators/databricks.py > patch.txt && sed -n '1,220p' patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_53Ehb1HDs2w6N66Bl8zaeqks",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                136
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "3737b0fb7fb1f34613ba59f74e080f4f4de5056baae98d1e40d6ca9ef721f66d"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- sqlglot/generators/databricks.py > patch.txt && sed -n '1,220p' patch.txt",
+            "tool_call_id": "call_53Ehb1HDs2w6N66Bl8zaeqks"
+          }
+        ],
+        "response": {
+          "id": "resp_0547b3c41a3a06ed006afa8000632c87d2a4a435e066c9e4fe",
+          "created": 1794801664,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: With tests passing, I\u2019ll generate a patch limited to the modified source file, inspect it, and then submit exactly as required.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/generators/databricks.py > patch.txt && sed -n '1,220p' patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_53Ehb1HDs2w6N66Bl8zaeqks",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          136
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "3737b0fb7fb1f34613ba59f74e080f4f4de5056baae98d1e40d6ca9ef721f66d"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 87,
+            "prompt_tokens": 12536,
+            "total_tokens": 12623,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 11520,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0020174999999999998,
+        "timestamp": 1794801665.533323
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..7ae20a4 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -10,6 +10,19 @@ from sqlglot.dialects.dialect import (\n from sqlglot.generators.spark import SparkGenerator\n \n \n+\n+\n+def _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\n+    precision_param = expression.find(exp.DataTypeParam)\n+    if not precision_param or not precision_param.this.is_int:\n+        return expression\n+\n+    precision = precision_param.this.to_py()\n+    if 6 <= precision <= 9:\n+        return expression\n+\n+    return exp.DataType(this=expression.this)\n+\n class DatabricksGenerator(SparkGenerator):\n     TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n     COPY_PARAMS_ARE_WRAPPED = False\n@@ -21,6 +34,12 @@ class DatabricksGenerator(SparkGenerator):\n     PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n     SUPPORTS_TEMPORAL_PRECISION = True\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\n+            expression = _drop_invalid_timestamp_precision(expression)\n+\n+        return super().datatype_sql(expression)\n+\n     TRANSFORMS = {\n         k: v\n         for k, v in {\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..7ae20a4 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -10,6 +10,19 @@ from sqlglot.dialects.dialect import (\n from sqlglot.generators.spark import SparkGenerator\n \n \n+\n+\n+def _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\n+    precision_param = expression.find(exp.DataTypeParam)\n+    if not precision_param or not precision_param.this.is_int:\n+        return expression\n+\n+    precision = precision_param.this.to_py()\n+    if 6 <= precision <= 9:\n+        return expression\n+\n+    return exp.DataType(this=expression.this)\n+\n class DatabricksGenerator(SparkGenerator):\n     TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n     COPY_PARAMS_ARE_WRAPPED = False\n@@ -21,6 +34,12 @@ class DatabricksGenerator(SparkGenerator):\n     PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n     SUPPORTS_TEMPORAL_PRECISION = True\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\n+            expression = _drop_invalid_timestamp_precision(expression)\n+\n+        return super().datatype_sql(expression)\n+\n     TRANSFORMS = {\n         k: v\n         for k, v in {\n",
+        "returncode": 0,
+        "timestamp": 1794801665.7630987,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_53Ehb1HDs2w6N66Bl8zaeqks",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The patch looks correct but has extra blank lines; that\u2019s fine functionally, though I\u2019ll keep it as-is since it only affects whitespace. Now I must submit using the exact command.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_VozpeLlRNcJNkMzzGcnqUdpv",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                188
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "5f226bbd1d4d8bc10f6c18800fc0d28eafac4e4323f353f5872ba936d117af5f"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt",
+            "tool_call_id": "call_VozpeLlRNcJNkMzzGcnqUdpv"
+          }
+        ],
+        "response": {
+          "id": "resp_0f3be3896f8b61a7006afa8001d9c887d2a22b98943b23feb3",
+          "created": 1794801665,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The patch looks correct but has extra blank lines; that\u2019s fine functionally, though I\u2019ll keep it as-is since it only affects whitespace. Now I must submit using the exact command.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_VozpeLlRNcJNkMzzGcnqUdpv",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          188
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "5f226bbd1d4d8bc10f6c18800fc0d28eafac4e4323f353f5872ba936d117af5f"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 83,
+            "prompt_tokens": 12999,
+            "total_tokens": 13082,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 7552,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00502515,
+        "timestamp": 1794801666.834569
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..7ae20a4 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -10,6 +10,19 @@ from sqlglot.dialects.dialect import (\n from sqlglot.generators.spark import SparkGenerator\n \n \n+\n+\n+def _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\n+    precision_param = expression.find(exp.DataTypeParam)\n+    if not precision_param or not precision_param.this.is_int:\n+        return expression\n+\n+    precision = precision_param.this.to_py()\n+    if 6 <= precision <= 9:\n+        return expression\n+\n+    return exp.DataType(this=expression.this)\n+\n class DatabricksGenerator(SparkGenerator):\n     TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n     COPY_PARAMS_ARE_WRAPPED = False\n@@ -21,6 +34,12 @@ class DatabricksGenerator(SparkGenerator):\n     PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n     SUPPORTS_TEMPORAL_PRECISION = True\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\n+            expression = _drop_invalid_timestamp_precision(expression)\n+\n+        return super().datatype_sql(expression)\n+\n     TRANSFORMS = {\n         k: v\n         for k, v in {\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py\nindex 589899e..7ae20a4 100644\n--- a/sqlglot/generators/databricks.py\n+++ b/sqlglot/generators/databricks.py\n@@ -10,6 +10,19 @@ from sqlglot.dialects.dialect import (\n from sqlglot.generators.spark import SparkGenerator\n \n \n+\n+\n+def _drop_invalid_timestamp_precision(expression: exp.DataType) -> exp.DataType:\n+    precision_param = expression.find(exp.DataTypeParam)\n+    if not precision_param or not precision_param.this.is_int:\n+        return expression\n+\n+    precision = precision_param.this.to_py()\n+    if 6 <= precision <= 9:\n+        return expression\n+\n+    return exp.DataType(this=expression.this)\n+\n class DatabricksGenerator(SparkGenerator):\n     TABLESAMPLE_SEED_KEYWORD = \"REPEATABLE\"\n     COPY_PARAMS_ARE_WRAPPED = False\n@@ -21,6 +34,12 @@ class DatabricksGenerator(SparkGenerator):\n     PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n     SUPPORTS_TEMPORAL_PRECISION = True\n \n+    def datatype_sql(self, expression: exp.DataType) -> str:\n+        if expression.is_type(*exp.DataType.TEMPORAL_TYPES) and expression.this != exp.DType.DATE:\n+            expression = _drop_invalid_timestamp_precision(expression)\n+\n+        return super().datatype_sql(expression)\n+\n     TRANSFORMS = {\n         k: v\n         for k, v in {\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1"
+}

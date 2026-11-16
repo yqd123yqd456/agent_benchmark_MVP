@@ -1,0 +1,63 @@
+diff --git a/sqlglot/generators/exasol.py b/sqlglot/generators/exasol.py
+index cd44625..f856b53 100644
+--- a/sqlglot/generators/exasol.py
++++ b/sqlglot/generators/exasol.py
+@@ -37,11 +37,12 @@ def _date_diff_sql(self: ExasolGenerator, expression: exp.DateDiff | exp.TsOrDsD
+ # https://docs.exasol.com/db/latest/sql/select.htm#:~:text=If%20you%20have,local.x%3E10
+ def _add_local_prefix_for_aliases(expression: exp.Expr) -> exp.Expr:
+     if isinstance(expression, exp.Select):
+-        aliases: dict[str, bool] = {
+-            alias.name: bool(alias.args.get("quoted"))
+-            for sel in expression.selects
+-            if isinstance(sel, exp.Alias) and (alias := sel.args.get("alias"))
+-        }
++        aliases: dict[str, exp.Identifier] = {}
++        for sel in expression.selects:
++            if isinstance(sel, exp.Alias) and (alias := sel.args.get("alias")):
++                aliases[alias.name] = alias
++                if not alias.args.get("quoted"):
++                    aliases[alias.name.upper()] = alias
+ 
+         table = expression.find(exp.Table)
+         table_ident = table.this if table else None
+@@ -53,13 +54,13 @@ def _add_local_prefix_for_aliases(expression: exp.Expr) -> exp.Expr:
+         ):
+             table_ident.replace(exp.to_identifier(table_ident.name.upper(), quoted=True))
+ 
+-        def prefix_local(node: exp.Expr, visible_aliases: dict[str, bool]) -> exp.Expr:
++        def prefix_local(node: exp.Expr, visible_aliases: dict[str, exp.Identifier]) -> exp.Expr:
+             if isinstance(node, exp.Column) and not node.table:
+-                if node.name in visible_aliases:
+-                    return exp.Column(
+-                        this=exp.to_identifier(node.name, quoted=visible_aliases[node.name]),
+-                        table=exp.to_identifier("LOCAL", quoted=False),
+-                    )
++                alias = visible_aliases.get(node.name)
++                if alias is None and not node.args.get("quoted"):
++                    alias = visible_aliases.get(node.name.upper())
++                if alias is not None:
++                    return exp.Column(this=alias.copy(), table=exp.to_identifier("LOCAL", quoted=False))
+             return node
+ 
+         for key in ("where", "group", "having"):
+@@ -70,11 +71,10 @@ def _add_local_prefix_for_aliases(expression: exp.Expr) -> exp.Expr:
+         new_selects: list[exp.Expr] = []
+         for sel in expression.selects:
+             if isinstance(sel, exp.Alias):
+-                inner = sel.this.transform(lambda node: prefix_local(node, seen_aliases))
++                inner = sel.this.transform(lambda node: prefix_local(node, aliases))
+                 sel.set("this", inner)
+ 
+                 alias_node = sel.args.get("alias")
+-
+                 seen_aliases[sel.alias] = bool(alias_node and getattr(alias_node, "quoted", False))
+                 new_selects.append(sel)
+             else:
+@@ -83,7 +83,6 @@ def _add_local_prefix_for_aliases(expression: exp.Expr) -> exp.Expr:
+ 
+     return expression
+ 
+-
+ def _trunc_sql(
+     self: ExasolGenerator, kind: str, expression: exp.DateTrunc | exp.TimestampTrunc
+ ) -> str:

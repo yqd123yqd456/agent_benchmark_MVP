@@ -1,0 +1,122 @@
+diff --git a/sqlglot/expressions/query.py b/sqlglot/expressions/query.py
+index 58ad47a..eee5da2 100644
+--- a/sqlglot/expressions/query.py
++++ b/sqlglot/expressions/query.py
+@@ -915,6 +915,14 @@ class QueryOption(Expression):
+     arg_types = {"this": True, "expression": False}
+ 
+ 
++class ForBrowse(Expression):
++    pass
++
++
++class ForJson(Expression):
++    arg_types = {"mode": True, "root": False, "include_null_values": False, "without_array_wrapper": False}
++
++
+ class WithTableHint(Expression):
+     arg_types = {"expressions": True}
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 7397984..7d24339 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3100,6 +3100,8 @@ class Generator:
+             *self.after_limit_modifiers(expression),
+             self.options_modifier(expression),
+             self.for_modifiers(expression),
++            self.sql(expression, "for_json"),
++            self.sql(expression, "for_browse"),
+             sep="",
+         )
+ 
+@@ -3109,12 +3111,20 @@ class Generator:
+ 
+     def for_modifiers(self, expression: exp.Expr) -> str:
+         for_modifiers = self.expressions(expression, key="for_")
+-        return f"{self.sep()}FOR XML{self.seg(for_modifiers)}" if for_modifiers else ""
++        if not for_modifiers:
++            return ""
++
++        if len(for_modifiers) == 1 and isinstance(for_modifiers[0], exp.ForBrowse):
++            return f"{self.sep()}FOR BROWSE"
++
++
++        return f"{self.sep()}FOR XML{self.seg(for_modifiers)}"
+ 
+     def queryoption_sql(self, expression: exp.QueryOption) -> str:
+         self.unsupported("Unsupported query option.")
+         return ""
+ 
++
+     def offset_limit_modifiers(
+         self, expression: exp.Expr, fetch: bool, limit: exp.Fetch | exp.Limit | None
+     ) -> list[str]:
+diff --git a/sqlglot/parsers/tsql.py b/sqlglot/parsers/tsql.py
+index 1fb6146..476ba5a 100644
+--- a/sqlglot/parsers/tsql.py
++++ b/sqlglot/parsers/tsql.py
+@@ -318,7 +318,7 @@ class TSQLParser(parser.Parser):
+     QUERY_MODIFIER_PARSERS = {
+         **parser.Parser.QUERY_MODIFIER_PARSERS,
+         TokenType.OPTION: lambda self: ("options", self._parse_options()),
+-        TokenType.FOR: lambda self: ("for_", self._parse_for()),
++        TokenType.FOR: lambda self: self._parse_for(),
+     }
+ 
+     # T-SQL does not allow BEGIN to be used as an identifier
+@@ -501,19 +501,43 @@ class TSQLParser(parser.Parser):
+ 
+         return exp.XMLKeyValueOption(this=this, expression=expression)
+ 
+-    def _parse_for(self) -> list[exp.Expr] | None:
+-        if not self._match_pair(TokenType.FOR, TokenType.XML):
+-            return None
+-
+-        def _parse_for_xml() -> exp.Expr | None:
+-            return self.expression(
+-                exp.QueryOption(
+-                    this=self._parse_var_from_options(XML_OPTIONS, raise_unmatched=False)
+-                    or self._parse_xml_key_value_option()
++    def _parse_for(self) -> tuple[str, exp.Expr | None] | None:
++        if self._match_pair(TokenType.FOR, TokenType.XML):
++            def _parse_for_xml() -> exp.Expr | None:
++                return self.expression(
++                    exp.QueryOption(
++                        this=self._parse_var_from_options(XML_OPTIONS, raise_unmatched=False)
++                        or self._parse_xml_key_value_option()
++                    )
+                 )
+-            )
+ 
+-        return self._parse_csv(_parse_for_xml)
++            return "for_", self._parse_csv(_parse_for_xml)
++
++        if self._match_pair(TokenType.FOR, TokenType.JSON):
++            mode = self._match_texts({"AUTO", "PATH"})
++            if not mode:
++                self.raise_error("Expected AUTO or PATH after FOR JSON")
++
++            root = include_null_values = without_array_wrapper = None
++            while self._match(TokenType.COMMA):
++                if self._match_texts({"ROOT"}):
++                    if self._match(TokenType.L_PAREN, advance=False):
++                        root = self._parse_wrapped(self._parse_string)
++                    else:
++                        root = exp.Literal.string("ROOT")
++                elif self._match_texts({"INCLUDE_NULL_VALUES"}):
++                    include_null_values = self.expression(exp.Boolean(this=True))
++                elif self._match_texts({"WITHOUT_ARRAY_WRAPPER"}):
++                    without_array_wrapper = self.expression(exp.Boolean(this=True))
++                else:
++                    self.raise_error("Expected ROOT, INCLUDE_NULL_VALUES, or WITHOUT_ARRAY_WRAPPER")
++
++            return "for_json", self.expression(exp.ForJson(mode=exp.Var(this=mode), root=root, include_null_values=include_null_values, without_array_wrapper=without_array_wrapper))
++
++        if self._match_texts({"BROWSE"}):
++            return "for_browse", self.expression(exp.ForBrowse())
++
++        return None
+ 
+     def _parse_projections(
+         self,

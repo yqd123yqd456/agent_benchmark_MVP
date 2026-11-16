@@ -1,0 +1,1104 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.0198411,
+      "api_calls": 5
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.1118,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP/runs/mini54_20261116_034221_b/mini54/attempt1/sqlglot__pr8369/sqlglot__pr8369.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "openai/gpt-5.4-mini",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": null,
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr8369",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "",
+    "submission": "",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 11.466341632000876,
+      "tool_seconds": 5.022700180000356,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\n`DETERMINISTIC` in `CREATE FUNCTION` is written as invalid `IMMUTABLE` for the Hive, Spark and Databricks dialects\n\n```python\nimport sqlglot\n\nsql = \"CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\"\nfor d in (\"databricks\", \"spark\"):\n    print(d, \"->\", sqlglot.parse_one(sql, read=d).sql(dialect=d))\n# databricks -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE RETURN col\n# spark -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE RETURN col\n```\n\nThese engines only accept `DETERMINISTIC` / `NOT DETERMINISTIC` in that position, so the generated SQL fails with a syntax error at `IMMUTABLE`.\n\nExpected behaviour: for the Hive family of dialects (Hive, Spark, Databricks) the determinism characteristic of a SQL function is written with the engine's own keywords, so that both the `DETERMINISTIC` and the `NOT DETERMINISTIC` form of the statement above round-trip unchanged. Other dialects keep their current output.\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": "THOUGHT: I\u2019ll inspect the dialect code that renders `CREATE FUNCTION` characteristics, then reproduce the issue with a small Python snippet so I can patch the right place and verify the fix with focused tests.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"IMMUTABLE\\\" -n sqlglot | head -50\"}",
+            "name": "bash"
+          },
+          "id": "call_2SHZ20dAGROEWWL2ySt0DzMz",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"DETERMINISTIC\\\" -n sqlglot | head -100\"}",
+            "name": "bash"
+          },
+          "id": "call_SVTFBvdCO8KaIZi0KWmDpBcT",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nsql = \\\"CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\\\"\\nfor d in (\\\"databricks\\\", \\\"spark\\\", \\\"hive\\\"):\\n    try:\\n        print(d, '->', sqlglot.parse_one(sql, read=d).sql(dialect=d))\\n    except Exception as e:\\n        print(d, 'ERR', type(e).__name__, e)\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_s9EY9r1DhkfnT65sHp2dAP5T",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                209
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "1c6c9ead17450173868fa66b852d0fb498de29b3e886131d8cf3cef07048580e"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -R \"IMMUTABLE\" -n sqlglot | head -50",
+            "tool_call_id": "call_2SHZ20dAGROEWWL2ySt0DzMz"
+          },
+          {
+            "command": "cd /testbed && grep -R \"DETERMINISTIC\" -n sqlglot | head -100",
+            "tool_call_id": "call_SVTFBvdCO8KaIZi0KWmDpBcT"
+          },
+          {
+            "command": "cd /testbed && python - <<'PY'\nimport sqlglot\nsql = \"CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\"\nfor d in (\"databricks\", \"spark\", \"hive\"):\n    try:\n        print(d, '->', sqlglot.parse_one(sql, read=d).sql(dialect=d))\n    except Exception as e:\n        print(d, 'ERR', type(e).__name__, e)\nPY",
+            "tool_call_id": "call_s9EY9r1DhkfnT65sHp2dAP5T"
+          }
+        ],
+        "response": {
+          "id": "resp_042f8485764bde3b006afa7ea5d64c87d2a1fc9f433cdadf4f",
+          "created": 1794801317,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: I\u2019ll inspect the dialect code that renders `CREATE FUNCTION` characteristics, then reproduce the issue with a small Python snippet so I can patch the right place and verify the fix with focused tests.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"IMMUTABLE\\\" -n sqlglot | head -50\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_2SHZ20dAGROEWWL2ySt0DzMz",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"DETERMINISTIC\\\" -n sqlglot | head -100\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_SVTFBvdCO8KaIZi0KWmDpBcT",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nsql = \\\"CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\\\"\\nfor d in (\\\"databricks\\\", \\\"spark\\\", \\\"hive\\\"):\\n    try:\\n        print(d, '->', sqlglot.parse_one(sql, read=d).sql(dialect=d))\\n    except Exception as e:\\n        print(d, 'ERR', type(e).__name__, e)\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_s9EY9r1DhkfnT65sHp2dAP5T",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          209
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "1c6c9ead17450173868fa66b852d0fb498de29b3e886131d8cf3cef07048580e"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 258,
+            "prompt_tokens": 1605,
+            "total_tokens": 1863,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0023647499999999997,
+        "timestamp": 1794801320.3184226
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/parser.py:1329:            exp.StabilityProperty(this=exp.Literal.string(\"IMMUTABLE\"))\nsqlglot/parser.py:1350:        \"IMMUTABLE\": lambda self: self.expression(\nsqlglot/parser.py:1351:            exp.StabilityProperty(this=exp.Literal.string(\"IMMUTABLE\"))\nsqlglot/generators/bigquery.py:402:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\nsqlglot/generators/trino.py:43:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/parser.py:1329:            exp.StabilityProperty(this=exp.Literal.string(\"IMMUTABLE\"))\nsqlglot/parser.py:1350:        \"IMMUTABLE\": lambda self: self.expression(\nsqlglot/parser.py:1351:            exp.StabilityProperty(this=exp.Literal.string(\"IMMUTABLE\"))\nsqlglot/generators/bigquery.py:402:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\nsqlglot/generators/trino.py:43:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n",
+        "returncode": 0,
+        "timestamp": 1794801321.943043,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_2SHZ20dAGROEWWL2ySt0DzMz",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/parser.py:1328:        \"DETERMINISTIC\": lambda self: self.expression(\nsqlglot/parsers/bigquery.py:548:        if self._match_text_seq(\"NOT\", \"DETERMINISTIC\"):\nsqlglot/parsers/trino.py:68:        if self._match_text_seq(\"NOT\", \"DETERMINISTIC\"):\nsqlglot/generators/bigquery.py:402:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\nsqlglot/generators/trino.py:43:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\nsqlglot/optimizer/simplify.py:618:    NONDETERMINISTIC: t.ClassVar = (exp.Rand, exp.Randn)\nsqlglot/optimizer/simplify.py:960:                m for m in matching if not _is_constant(m) and not m.find(*self.NONDETERMINISTIC)\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/parser.py:1328:        \"DETERMINISTIC\": lambda self: self.expression(\nsqlglot/parsers/bigquery.py:548:        if self._match_text_seq(\"NOT\", \"DETERMINISTIC\"):\nsqlglot/parsers/trino.py:68:        if self._match_text_seq(\"NOT\", \"DETERMINISTIC\"):\nsqlglot/generators/bigquery.py:402:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\nsqlglot/generators/trino.py:43:            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\nsqlglot/optimizer/simplify.py:618:    NONDETERMINISTIC: t.ClassVar = (exp.Rand, exp.Randn)\nsqlglot/optimizer/simplify.py:960:                m for m in matching if not _is_constant(m) and not m.find(*self.NONDETERMINISTIC)\n",
+        "returncode": 0,
+        "timestamp": 1794801321.9466143,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_SVTFBvdCO8KaIZi0KWmDpBcT",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\ndatabricks -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE RETURN col\nspark -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE RETURN col\nhive -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE AS RETURN col\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\ndatabricks -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE RETURN col\nspark -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE RETURN col\nhive -> CREATE FUNCTION f(col STRING) RETURNS STRING IMMUTABLE AS RETURN col\n",
+        "returncode": 0,
+        "timestamp": 1794801321.9511294,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_s9EY9r1DhkfnT65sHp2dAP5T",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The parser is normalizing `DETERMINISTIC` into a `StabilityProperty(\"IMMUTABLE\")`, and the generator for Hive-family dialects likely needs a custom mapping from that internal property back to engine-specific syntax. I\u2019ll inspect the generator and dialect classes to see where function properties are emitted.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generator.py\"}",
+            "name": "bash"
+          },
+          "id": "call_Y3iZiyTYWYcJeqZHGXSoQ18d",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/hive.py\"}",
+            "name": "bash"
+          },
+          "id": "call_t1PHghUfqN7BoesQG9bZIclJ",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"class Hive\\\" -n sqlglot | head -20 && grep -R \\\"class Spark\\\" -n sqlglot | head -20 && grep -R \\\"class Databricks\\\" -n sqlglot | head -20\"}",
+            "name": "bash"
+          },
+          "id": "call_jRrAVhUdjaubwh1AAV9xEcdK",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                317
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "aa940aad0758ad37ec7cad46ee0b08e2fad3188a73b202973b2044550328ecf2"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,220p' sqlglot/generator.py",
+            "tool_call_id": "call_Y3iZiyTYWYcJeqZHGXSoQ18d"
+          },
+          {
+            "command": "cd /testbed && sed -n '1,220p' sqlglot/generators/hive.py",
+            "tool_call_id": "call_t1PHghUfqN7BoesQG9bZIclJ"
+          },
+          {
+            "command": "cd /testbed && grep -R \"class Hive\" -n sqlglot | head -20 && grep -R \"class Spark\" -n sqlglot | head -20 && grep -R \"class Databricks\" -n sqlglot | head -20",
+            "tool_call_id": "call_jRrAVhUdjaubwh1AAV9xEcdK"
+          }
+        ],
+        "response": {
+          "id": "resp_08accaf79e357e95006afa7eaa09a087d2aec17764ee7492c4",
+          "created": 1794801321,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The parser is normalizing `DETERMINISTIC` into a `StabilityProperty(\"IMMUTABLE\")`, and the generator for Hive-family dialects likely needs a custom mapping from that internal property back to engine-specific syntax. I\u2019ll inspect the generator and dialect classes to see where function properties are emitted.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generator.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_Y3iZiyTYWYcJeqZHGXSoQ18d",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' sqlglot/generators/hive.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_t1PHghUfqN7BoesQG9bZIclJ",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"class Hive\\\" -n sqlglot | head -20 && grep -R \\\"class Spark\\\" -n sqlglot | head -20 && grep -R \\\"class Databricks\\\" -n sqlglot | head -20\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_jRrAVhUdjaubwh1AAV9xEcdK",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          317
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "aa940aad0758ad37ec7cad46ee0b08e2fad3188a73b202973b2044550328ecf2"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 232,
+            "prompt_tokens": 2376,
+            "total_tokens": 2608,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.002826,
+        "timestamp": 1794801323.987461
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\nfrom __future__ import annotations\n\nimport logging\nimport re\nimport typing as t\nfrom collections import defaultdict\nfrom decimal import Decimal\nfrom functools import reduce, wraps\n\nfrom sqlglot import exp\nfrom sqlglot.errors import ErrorLevel, UnsupportedError, concat_messages\nfrom sqlglot.expressions import apply_index_offset\nfrom sqlglot.expressions.core import maybe_parse\nfrom sqlglot.helper import csv, name_sequence, seq_get\nfrom sqlglot.jsonpath import ALL_JSON_PATH_PARTS, JSON_PATH_PART_TRANSFORMS\nfrom sqlglot.time import format_time\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import DialectType\n\n    G = t.TypeVar(\"G\", bound=\"Generator\")\n    GeneratorMethod = t.Callable[[G, E], str]\n\nlogger = logging.getLogger(\"sqlglot\")\n\nESCAPED_UNICODE_RE = re.compile(r\"\\\\(\\d+)\")\nUNSUPPORTED_TEMPLATE = \"Argument '{}' is not supported for expression '{}' when targeting {}.\"\n\n\ndef unsupported_args(\n    *args: str | tuple[str, str],\n) -> t.Callable[[GeneratorMethod], GeneratorMethod]:\n    \"\"\"\n    Decorator that can be used to mark certain args of an `Expr` subclass as unsupported.\n    It expects a sequence of argument names or pairs of the form (argument_name, diagnostic_msg).\n    \"\"\"\n    diagnostic_by_arg: dict[str, str | None] = {}\n    for arg in args:\n        if isinstance(arg, str):\n            diagnostic_by_arg[arg] = None\n        else:\n            diagnostic_by_arg[arg[0]] = arg[1]\n\n    def decorator(func: GeneratorMethod) -> GeneratorMethod:\n        @wraps(func)\n        def _func(generator: G, expression: E) -> str:\n            expression_name = expression.__class__.__name__\n            dialect_name = generator.dialect.__class__.__name__\n\n            for arg_name, diagnostic in diagnostic_by_arg.items():\n                if expression.args.get(arg_name):\n                    diagnostic = diagnostic or UNSUPPORTED_TEMPLATE.format(\n                        arg_name, expression_name, dialect_name\n                    )\n                    generator.unsupported(diagnostic)\n\n            return func(generator, expression)\n\n        return _func\n\n    return decorator\n\n\nAFTER_HAVING_MODIFIER_TRANSFORMS: dict[str, t.Any] = {\n    \"windows\": lambda self, e: (\n        self.seg(\"WINDOW \") + self.expressions(e, key=\"windows\", flat=True)\n        if e.args.get(\"windows\")\n        else \"\"\n    ),\n    \"qualify\": lambda self, e: self.sql(e, \"qualify\"),\n}\n\n\n_DISPATCH_CACHE: dict[type[Generator], dict[type[exp.Expr], t.Callable[..., str]]] = {}\n\n\ndef _build_dispatch(\n    cls: type[Generator],\n) -> dict[type[exp.Expr], t.Callable[..., str]]:\n    dispatch: dict[type[exp.Expr], t.Callable[..., str]] = dict(cls.TRANSFORMS)\n\n    for attr_name in dir(cls):\n        if not attr_name.endswith(\"_sql\") or attr_name.startswith(\"_\"):\n            continue\n\n        expr_key = attr_name[:-4]\n        expr_cls = exp.EXPR_CLASSES.get(expr_key)\n\n        if expr_cls and expr_cls not in dispatch:\n            dispatch[expr_cls] = getattr(cls, attr_name)\n\n    return dispatch\n\n\nclass Generator:\n    \"\"\"\n    Generator converts a given syntax tree to the corresponding SQL string.\n\n    Args:\n        pretty: Whether to format the produced SQL string.\n            Default: False.\n        identify: Determines when an identifier should be quoted. Possible values are:\n            False (default): Never quote, except in cases where it's mandatory by the dialect.\n            True: Always quote except for specials cases.\n            'safe': Only quote identifiers that are case insensitive.\n        normalize: Whether to normalize identifiers to lowercase.\n            Default: False.\n        pad: The pad size in a formatted string. For example, this affects the indentation of\n            a projection in a query, relative to its nesting level.\n            Default: 2.\n        indent: The indentation size in a formatted string. For example, this affects the\n            indentation of subqueries and filters under a `WHERE` clause.\n            Default: 2.\n        normalize_functions: How to normalize function names. Possible values are:\n            \"upper\" or True (default): Convert names to uppercase.\n            \"lower\": Convert names to lowercase.\n            False: Disables function name normalization.\n        unsupported_level: Determines the generator's behavior when it encounters unsupported expressions.\n            Default ErrorLevel.WARN.\n        max_unsupported: Maximum number of unsupported messages to include in a raised UnsupportedError.\n            This is only relevant if unsupported_level is ErrorLevel.RAISE.\n            Default: 3\n        leading_comma: Whether the comma is leading or trailing in select expressions.\n            This is only relevant when generating in pretty mode.\n            Default: False\n        max_text_width: The max number of characters in a segment before creating new lines in pretty mode.\n            The default is on the smaller end because the length only repr\n</output_head>\n<elided_chars>\n567 characters elided\n</elided_chars>\n<output_tail>\nnalyzeWith: lambda self, e: self.expressions(e, prefix=\"WITH \", sep=\" \"),\n        exp.ArrayContainedBy: lambda self, e: self.binary(e, \"<@\"),\n        exp.ArrayContainsAll: lambda self, e: self.binary(e, \"@>\"),\n        exp.ArrayOverlaps: lambda self, e: self.binary(e, \"&&\"),\n        exp.AssumeColumnConstraint: lambda self, e: f\"ASSUME ({self.sql(e, 'this')})\",\n        exp.AutoRefreshProperty: lambda self, e: f\"AUTO REFRESH {self.sql(e, 'this')}\",\n        exp.BackupProperty: lambda self, e: f\"BACKUP {self.sql(e, 'this')}\",\n        exp.BinaryColumnConstraint: lambda *_: \"BINARY\",\n        exp.CaseSpecificColumnConstraint: lambda _, e: (\n            f\"{'NOT ' if e.args.get('not_') else ''}CASESPECIFIC\"\n        ),\n        exp.CalledOnNullInputProperty: lambda *_: \"CALLED ON NULL INPUT\",\n        exp.Ceil: lambda self, e: self.ceil_floor(e),\n        exp.CharacterSetColumnConstraint: lambda self, e: f\"CHARACTER SET {self.sql(e, 'this')}\",\n        exp.CharacterSetProperty: lambda self, e: (\n            f\"{'DEFAULT ' if e.args.get('default') else ''}CHARACTER SET={self.sql(e, 'this')}\"\n        ),\n        exp.ClusteredColumnConstraint: lambda self, e: (\n            f\"CLUSTERED ({self.expressions(e, 'this', indent=False)})\"\n        ),\n        exp.CollateColumnConstraint: lambda self, e: f\"COLLATE {self.sql(e, 'this')}\",\n        exp.CommentColumnConstraint: lambda self, e: f\"COMMENT {self.sql(e, 'this')}\",\n        exp.ConnectByRoot: lambda self, e: f\"CONNECT_BY_ROOT {self.sql(e, 'this')}\",\n        exp.ConvertToCharset: lambda self, e: self.func(\n            \"CONVERT\", e.this, e.args[\"dest\"], e.args.get(\"source\")\n        ),\n        exp.CopyGrantsProperty: lambda *_: \"COPY GRANTS\",\n        exp.CredentialsProperty: lambda self, e: (\n            f\"CREDENTIALS=({self.expressions(e, 'expressions', sep=' ')})\"\n        ),\n        exp.CurrentCatalog: lambda *_: \"CURRENT_CATALOG\",\n        exp.SessionUser: lambda *_: \"SESSION_USER\",\n        exp.DateFormatColumnConstraint: lambda self, e: f\"FORMAT {self.sql(e, 'this')}\",\n        exp.DefaultColumnConstraint: lambda self, e: f\"DEFAULT {self.sql(e, 'this')}\",\n        exp.ApiProperty: lambda *_: \"API\",\n        exp.ApplicationProperty: lambda *_: \"APPLICATION\",\n        exp.CatalogProperty: lambda *_: \"CATALOG\",\n        exp.ComputeProperty: lambda *_: \"COMPUTE\",\n        exp.DatabaseProperty: lambda *_: \"DATABASE\",\n        exp.DynamicProperty: lambda *_: \"DYNAMIC\",\n        exp.EmptyProperty: lambda *_: \"EMPTY\",\n        exp.EncodeColumnConstraint: lambda self, e: f\"ENCODE {self.sql(e, 'this')}\",\n        exp.EndStatement: lambda *_: \"END\",\n        exp.EnviromentProperty: lambda self, e: f\"ENVIRONMENT ({self.expressions(e, flat=True)})\",\n        exp.HandlerProperty: lambda self, e: f\"HANDLER {self.sql(e, 'this')}\",\n        exp.ParameterStyleProperty: lambda self, e: f\"PARAMETER STYLE {self.sql(e, 'this')}\",\n        exp.EphemeralColumnConstraint: lambda self, e: (\n            f\"EPHEMERAL{(' ' + self.sql(e, 'this')) if e.this else ''}\"\n        ),\n        exp.ExcludeColumnConstraint: lambda self, e: f\"EXCLUDE {self.sql(e, 'this').lstrip()}\",\n        exp.ExecuteAsProperty: lambda self, e: self.naked_property(e),\n        exp.Except: lambda self, e: self.set_operations(e),\n        exp.ExternalProperty: lambda *_: \"EXTERNAL\",\n        exp.Floor: lambda self, e: self.ceil_floor(e),\n        exp.Get: lambda self, e: self.get_put_sql(e),\n        exp.GlobalProperty: lambda *_: \"GLOBAL\",\n        exp.HeapProperty: lambda *_: \"HEAP\",\n        exp.HybridProperty: lambda *_: \"HYBRID\",\n        exp.IcebergProperty: lambda *_: \"ICEBERG\",\n        exp.InheritsProperty: lambda self, e: f\"INHERITS ({self.expressions(e, flat=True)})\",\n        exp.InlineLengthColumnConstraint: lambda self, e: f\"INLINE LENGTH {self.sql(e, 'this')}\",\n        exp.InputModelProperty: lambda self, e: f\"INPUT{self.sql(e, 'this')}\",\n        exp.Intersect: lambda self, e: self.set_operations(e),\n        exp.IntervalSpan: lambda self, e: f\"{self.sql(e, 'this')} TO {self.sql(e, 'expression')}\",\n        exp.Int64: lambda self, e: self.sql(exp.cast(e.this, exp.DType.BIGINT)),\n        exp.JSONBContainsAnyTopKeys: lambda self, e: self.binary(e, \"?|\"),\n        exp.JSONBContainsAllTopKeys: lambda self, e: self.binary(e, \"?&\"),\n        exp.JSONBContainsTopKey: lambda self, e: self.binary(e, \"?\"),\n        exp.JSONBDeleteAtPath: lambda self, e: self.binary(e, \"#-\"),\n        exp.JSONBPathExists: lambda self, e: self.binary(e, \"@?\"),\n        exp.JSONObject: lambda self, e: self._jsonobject_sql(e),\n        exp.JSONObjectAgg: lambda self, e: self._jsonobject_sql(e),\n        exp.LanguageProperty: lambda self, e: self.naked_property(e),\n        exp.LocationProperty: lambda self, e: self.naked_property(e),\n        exp.LogProperty: lambda _, e: f\"{'NO ' if e.args.get('no') else ''}LOG\",\n        exp.MaskingProperty: lambda *_: \"MASKING\",\n        exp.MaterializedProperty: lambda *_: \"MATERIALIZED\",\n        exp.NetFunc: lambda self, e: f\"NET.{self.sql(e, 'this')}\",\n\n</output_tail>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\nimport logging\nimport re\nimport typing as t\nfrom collections import defaultdict\nfrom decimal import Decimal\nfrom functools import reduce, wraps\n\nfrom sqlglot import exp\nfrom sqlglot.errors import ErrorLevel, UnsupportedError, concat_messages\nfrom sqlglot.expressions import apply_index_offset\nfrom sqlglot.expressions.core import maybe_parse\nfrom sqlglot.helper import csv, name_sequence, seq_get\nfrom sqlglot.jsonpath import ALL_JSON_PATH_PARTS, JSON_PATH_PART_TRANSFORMS\nfrom sqlglot.time import format_time\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import DialectType\n\n    G = t.TypeVar(\"G\", bound=\"Generator\")\n    GeneratorMethod = t.Callable[[G, E], str]\n\nlogger = logging.getLogger(\"sqlglot\")\n\nESCAPED_UNICODE_RE = re.compile(r\"\\\\(\\d+)\")\nUNSUPPORTED_TEMPLATE = \"Argument '{}' is not supported for expression '{}' when targeting {}.\"\n\n\ndef unsupported_args(\n    *args: str | tuple[str, str],\n) -> t.Callable[[GeneratorMethod], GeneratorMethod]:\n    \"\"\"\n    Decorator that can be used to mark certain args of an `Expr` subclass as unsupported.\n    It expects a sequence of argument names or pairs of the form (argument_name, diagnostic_msg).\n    \"\"\"\n    diagnostic_by_arg: dict[str, str | None] = {}\n    for arg in args:\n        if isinstance(arg, str):\n            diagnostic_by_arg[arg] = None\n        else:\n            diagnostic_by_arg[arg[0]] = arg[1]\n\n    def decorator(func: GeneratorMethod) -> GeneratorMethod:\n        @wraps(func)\n        def _func(generator: G, expression: E) -> str:\n            expression_name = expression.__class__.__name__\n            dialect_name = generator.dialect.__class__.__name__\n\n            for arg_name, diagnostic in diagnostic_by_arg.items():\n                if expression.args.get(arg_name):\n                    diagnostic = diagnostic or UNSUPPORTED_TEMPLATE.format(\n                        arg_name, expression_name, dialect_name\n                    )\n                    generator.unsupported(diagnostic)\n\n            return func(generator, expression)\n\n        return _func\n\n    return decorator\n\n\nAFTER_HAVING_MODIFIER_TRANSFORMS: dict[str, t.Any] = {\n    \"windows\": lambda self, e: (\n        self.seg(\"WINDOW \") + self.expressions(e, key=\"windows\", flat=True)\n        if e.args.get(\"windows\")\n        else \"\"\n    ),\n    \"qualify\": lambda self, e: self.sql(e, \"qualify\"),\n}\n\n\n_DISPATCH_CACHE: dict[type[Generator], dict[type[exp.Expr], t.Callable[..., str]]] = {}\n\n\ndef _build_dispatch(\n    cls: type[Generator],\n) -> dict[type[exp.Expr], t.Callable[..., str]]:\n    dispatch: dict[type[exp.Expr], t.Callable[..., str]] = dict(cls.TRANSFORMS)\n\n    for attr_name in dir(cls):\n        if not attr_name.endswith(\"_sql\") or attr_name.startswith(\"_\"):\n            continue\n\n        expr_key = attr_name[:-4]\n        expr_cls = exp.EXPR_CLASSES.get(expr_key)\n\n        if expr_cls and expr_cls not in dispatch:\n            dispatch[expr_cls] = getattr(cls, attr_name)\n\n    return dispatch\n\n\nclass Generator:\n    \"\"\"\n    Generator converts a given syntax tree to the corresponding SQL string.\n\n    Args:\n        pretty: Whether to format the produced SQL string.\n            Default: False.\n        identify: Determines when an identifier should be quoted. Possible values are:\n            False (default): Never quote, except in cases where it's mandatory by the dialect.\n            True: Always quote except for specials cases.\n            'safe': Only quote identifiers that are case insensitive.\n        normalize: Whether to normalize identifiers to lowercase.\n            Default: False.\n        pad: The pad size in a formatted string. For example, this affects the indentation of\n            a projection in a query, relative to its nesting level.\n            Default: 2.\n        indent: The indentation size in a formatted string. For example, this affects the\n            indentation of subqueries and filters under a `WHERE` clause.\n            Default: 2.\n        normalize_functions: How to normalize function names. Possible values are:\n            \"upper\" or True (default): Convert names to uppercase.\n            \"lower\": Convert names to lowercase.\n            False: Disables function name normalization.\n        unsupported_level: Determines the generator's behavior when it encounters unsupported expressions.\n            Default ErrorLevel.WARN.\n        max_unsupported: Maximum number of unsupported messages to include in a raised UnsupportedError.\n            This is only relevant if unsupported_level is ErrorLevel.RAISE.\n            Default: 3\n        leading_comma: Whether the comma is leading or trailing in select expressions.\n            This is only relevant when generating in pretty mode.\n            Default: False\n        max_text_width: The max number of characters in a segment before creating new lines in pretty mode.\n            The default is on the smaller end because the length only represents a segment and not the true\n            line length.\n            Default: 80\n        comments: Whether to preserve comments in the output SQL code.\n            Default: True\n    \"\"\"\n\n    TRANSFORMS: t.ClassVar[dict[type[exp.Expr], t.Callable[..., str]]] = {\n        **JSON_PATH_PART_TRANSFORMS,\n        exp.Adjacent: lambda self, e: self.binary(e, \"-|-\"),\n        exp.AllowedValuesProperty: lambda self, e: (\n            f\"ALLOWED_VALUES {self.expressions(e, flat=True)}\"\n        ),\n        exp.AnalyzeColumns: lambda self, e: self.sql(e, \"this\"),\n        exp.AnalyzeWith: lambda self, e: self.expressions(e, prefix=\"WITH \", sep=\" \"),\n        exp.ArrayContainedBy: lambda self, e: self.binary(e, \"<@\"),\n        exp.ArrayContainsAll: lambda self, e: self.binary(e, \"@>\"),\n        exp.ArrayOverlaps: lambda self, e: self.binary(e, \"&&\"),\n        exp.AssumeColumnConstraint: lambda self, e: f\"ASSUME ({self.sql(e, 'this')})\",\n        exp.AutoRefreshProperty: lambda self, e: f\"AUTO REFRESH {self.sql(e, 'this')}\",\n        exp.BackupProperty: lambda self, e: f\"BACKUP {self.sql(e, 'this')}\",\n        exp.BinaryColumnConstraint: lambda *_: \"BINARY\",\n        exp.CaseSpecificColumnConstraint: lambda _, e: (\n            f\"{'NOT ' if e.args.get('not_') else ''}CASESPECIFIC\"\n        ),\n        exp.CalledOnNullInputProperty: lambda *_: \"CALLED ON NULL INPUT\",\n        exp.Ceil: lambda self, e: self.ceil_floor(e),\n        exp.CharacterSetColumnConstraint: lambda self, e: f\"CHARACTER SET {self.sql(e, 'this')}\",\n        exp.CharacterSetProperty: lambda self, e: (\n            f\"{'DEFAULT ' if e.args.get('default') else ''}CHARACTER SET={self.sql(e, 'this')}\"\n        ),\n        exp.ClusteredColumnConstraint: lambda self, e: (\n            f\"CLUSTERED ({self.expressions(e, 'this', indent=False)})\"\n        ),\n        exp.CollateColumnConstraint: lambda self, e: f\"COLLATE {self.sql(e, 'this')}\",\n        exp.CommentColumnConstraint: lambda self, e: f\"COMMENT {self.sql(e, 'this')}\",\n        exp.ConnectByRoot: lambda self, e: f\"CONNECT_BY_ROOT {self.sql(e, 'this')}\",\n        exp.ConvertToCharset: lambda self, e: self.func(\n            \"CONVERT\", e.this, e.args[\"dest\"], e.args.get(\"source\")\n        ),\n        exp.CopyGrantsProperty: lambda *_: \"COPY GRANTS\",\n        exp.CredentialsProperty: lambda self, e: (\n            f\"CREDENTIALS=({self.expressions(e, 'expressions', sep=' ')})\"\n        ),\n        exp.CurrentCatalog: lambda *_: \"CURRENT_CATALOG\",\n        exp.SessionUser: lambda *_: \"SESSION_USER\",\n        exp.DateFormatColumnConstraint: lambda self, e: f\"FORMAT {self.sql(e, 'this')}\",\n        exp.DefaultColumnConstraint: lambda self, e: f\"DEFAULT {self.sql(e, 'this')}\",\n        exp.ApiProperty: lambda *_: \"API\",\n        exp.ApplicationProperty: lambda *_: \"APPLICATION\",\n        exp.CatalogProperty: lambda *_: \"CATALOG\",\n        exp.ComputeProperty: lambda *_: \"COMPUTE\",\n        exp.DatabaseProperty: lambda *_: \"DATABASE\",\n        exp.DynamicProperty: lambda *_: \"DYNAMIC\",\n        exp.EmptyProperty: lambda *_: \"EMPTY\",\n        exp.EncodeColumnConstraint: lambda self, e: f\"ENCODE {self.sql(e, 'this')}\",\n        exp.EndStatement: lambda *_: \"END\",\n        exp.EnviromentProperty: lambda self, e: f\"ENVIRONMENT ({self.expressions(e, flat=True)})\",\n        exp.HandlerProperty: lambda self, e: f\"HANDLER {self.sql(e, 'this')}\",\n        exp.ParameterStyleProperty: lambda self, e: f\"PARAMETER STYLE {self.sql(e, 'this')}\",\n        exp.EphemeralColumnConstraint: lambda self, e: (\n            f\"EPHEMERAL{(' ' + self.sql(e, 'this')) if e.this else ''}\"\n        ),\n        exp.ExcludeColumnConstraint: lambda self, e: f\"EXCLUDE {self.sql(e, 'this').lstrip()}\",\n        exp.ExecuteAsProperty: lambda self, e: self.naked_property(e),\n        exp.Except: lambda self, e: self.set_operations(e),\n        exp.ExternalProperty: lambda *_: \"EXTERNAL\",\n        exp.Floor: lambda self, e: self.ceil_floor(e),\n        exp.Get: lambda self, e: self.get_put_sql(e),\n        exp.GlobalProperty: lambda *_: \"GLOBAL\",\n        exp.HeapProperty: lambda *_: \"HEAP\",\n        exp.HybridProperty: lambda *_: \"HYBRID\",\n        exp.IcebergProperty: lambda *_: \"ICEBERG\",\n        exp.InheritsProperty: lambda self, e: f\"INHERITS ({self.expressions(e, flat=True)})\",\n        exp.InlineLengthColumnConstraint: lambda self, e: f\"INLINE LENGTH {self.sql(e, 'this')}\",\n        exp.InputModelProperty: lambda self, e: f\"INPUT{self.sql(e, 'this')}\",\n        exp.Intersect: lambda self, e: self.set_operations(e),\n        exp.IntervalSpan: lambda self, e: f\"{self.sql(e, 'this')} TO {self.sql(e, 'expression')}\",\n        exp.Int64: lambda self, e: self.sql(exp.cast(e.this, exp.DType.BIGINT)),\n        exp.JSONBContainsAnyTopKeys: lambda self, e: self.binary(e, \"?|\"),\n        exp.JSONBContainsAllTopKeys: lambda self, e: self.binary(e, \"?&\"),\n        exp.JSONBContainsTopKey: lambda self, e: self.binary(e, \"?\"),\n        exp.JSONBDeleteAtPath: lambda self, e: self.binary(e, \"#-\"),\n        exp.JSONBPathExists: lambda self, e: self.binary(e, \"@?\"),\n        exp.JSONObject: lambda self, e: self._jsonobject_sql(e),\n        exp.JSONObjectAgg: lambda self, e: self._jsonobject_sql(e),\n        exp.LanguageProperty: lambda self, e: self.naked_property(e),\n        exp.LocationProperty: lambda self, e: self.naked_property(e),\n        exp.LogProperty: lambda _, e: f\"{'NO ' if e.args.get('no') else ''}LOG\",\n        exp.MaskingProperty: lambda *_: \"MASKING\",\n        exp.MaterializedProperty: lambda *_: \"MATERIALIZED\",\n        exp.NetFunc: lambda self, e: f\"NET.{self.sql(e, 'this')}\",\n",
+        "returncode": 0,
+        "timestamp": 1794801324.7881174,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_Y3iZiyTYWYcJeqZHGXSoQ18d",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nfrom __future__ import annotations\n\nimport re\nimport typing as t\nfrom functools import partial\n\nfrom sqlglot import exp, generator, transforms\nfrom sqlglot.dialects.dialect import (\n    DATE_ADD_OR_SUB,\n    approx_count_distinct_sql,\n    arg_max_or_min_no_count,\n    datestrtodate_sql,\n    if_sql,\n    left_to_substring_sql,\n    max_or_greatest,\n    min_or_least,\n    no_ilike_sql,\n    no_recursive_cte_sql,\n    no_trycast_sql,\n    regexp_extract_sql,\n    regexp_replace_sql,\n    rename_func,\n    right_to_substring_sql,\n    strposition_sql,\n    struct_extract_sql,\n    time_format,\n    timestrtotime_sql,\n    trim_sql,\n    weekstart_unit_to_str,\n    var_map_sql,\n    sequence_sql,\n    property_sql,\n)\nfrom sqlglot.transforms import (\n    remove_unique_constraints,\n    ctas_with_tmp_tables_to_create_tmp_view,\n    preprocess,\n    move_schema_columns_to_partitioned_by,\n)\nfrom sqlglot.generator import unsupported_args\nfrom sqlglot.time import format_time\n\n# These constants are duplicated from the Hive dialect class to avoid circular imports.\n# They must be kept in sync with Hive.TIME_FORMAT, Hive.DATE_FORMAT, Hive.DATEINT_FORMAT.\nHIVE_TIME_FORMAT = \"'yyyy-MM-dd HH:mm:ss'\"\nHIVE_DATE_FORMAT = \"'yyyy-MM-dd'\"\nHIVE_DATEINT_FORMAT = \"'yyyyMMdd'\"\n\n# The default formats above, as rendered by the lenient rewrite (non-padded month/day/time)\nHIVE_NON_PADDED_TIME_FORMATS = (\"'yyyy-M-d H:m:s'\", \"'yyyy-M-d'\")\n\n# Expressions that parse a string with a format (vs. formatting one, like TimeToStr).\nPARSE_TIME_EXPRESSIONS = (exp.StrToTime, exp.StrToDate, exp.StrToUnix, exp.TsOrDsToDate)\n\nCANONICAL_TIME_FORMAT = re.compile(r\"%(?:[mdHIMS]strict|[-:].|.)\")\n\nLAX_TO_NON_PADDED_FORMATS = {\n    \"%m\": \"%-m\",\n    \"%d\": \"%-d\",\n    \"%H\": \"%-H\",\n    \"%I\": \"%-I\",\n    \"%M\": \"%-M\",\n    \"%S\": \"%-S\",\n}\n\n\ndef _lenient_parse_format(fmt: str) -> str:\n    \"\"\"\n    Changes a lax month/day/hour/minute/second in a canonical format to its non-padded form\n    (e.g. %m -> %-m), which java.time parses with or without a leading zero. This is only safe\n    for delimited specifiers, because adjacent fields parse greedily, so e.g. 'yyyyMd' (from\n    '%Y%m%d') can't even parse '20200101'.\n\n    The format is decomposed into specifiers (`formats`) and the interleaved literal text (`parts`).\n    Specifier i sits between parts[i] and parts[i + 1]. A specifier is changed only when its\n    neighbors don't touch a digit run, i.e., neither side is another specifier or a literal digit.\n    At the end, the pieces are zipped back together to produce the rewritten canonical format.\n    \"\"\"\n    parts = CANONICAL_TIME_FORMAT.split(fmt)\n    formats = CANONICAL_TIME_FORMAT.findall(fmt)\n\n    for i, fmt_ in enumerate(formats):\n        if fmt_ in LAX_TO_NON_PADDED_FORMATS:\n            left, right = parts[i], parts[i + 1]\n            left_adjacent = (not left and i > 0) or (left and left[-1].isdigit())\n            right_adjacent = (not right and i < len(formats) - 1) or (right and right[0].isdigit())\n            if not left_adjacent and not right_adjacent:\n                formats[i] = LAX_TO_NON_PADDED_FORMATS[fmt_]\n\n    return \"\".join(part + fmt_ for part, fmt_ in zip(parts, formats + [\"\"]))\n\n\n# (FuncType, Multiplier)\nDATE_DELTA_INTERVAL = {\n    \"YEAR\": (\"ADD_MONTHS\", 12),\n    \"MONTH\": (\"ADD_MONTHS\", 1),\n    \"QUARTER\": (\"ADD_MONTHS\", 3),\n    \"WEEK\": (\"DATE_ADD\", 7),\n    \"DAY\": (\"DATE_ADD\", 1),\n}\n\nTIME_DIFF_FACTOR = {\n    \"MILLISECOND\": \" * 1000\",\n    \"SECOND\": \"\",\n    \"MINUTE\": \" / 60\",\n    \"HOUR\": \" / 3600\",\n}\n\nDIFF_MONTH_SWITCH = (\"YEAR\", \"QUARTER\", \"MONTH\")\n\nHIVE_TS_OR_DS_EXPRESSIONS: tuple[type[exp.Expr], ...] = (\n    exp.DateDiff,\n    exp.Day,\n    exp.Month,\n    exp.Year,\n)\n\n\ndef _add_date_sql(self: HiveGenerator, expression: DATE_ADD_OR_SUB) -> str:\n    if isinstance(expression, exp.TsOrDsAdd) and not expression.unit:\n        return self.func(\"DATE_ADD\", expression.this, expression.expression)\n\n    unit = expression.text(\"unit\").upper()\n    func, multiplier = DATE_DELTA_INTERVAL.get(unit, (\"DATE_ADD\", 1))\n\n    if isinstance(expression, exp.DateSub):\n        multiplier *= -1\n\n    increment = expression.expression\n    if isinstance(increment, exp.Literal):\n        value = increment.to_py() if increment.is_number else int(increment.name)\n        increment = exp.Literal.number(value * multiplier)\n    elif multiplier != 1:\n        increment *= exp.Literal.number(multiplier)\n\n    return self.func(func, expression.this, increment)\n\n\ndef _date_diff_sql(self: HiveGenerator, expression: exp.DateDiff | exp.TsOrDsDiff) -> str:\n    unit = expression.text(\"unit\").upper()\n\n    factor = TIME_DIFF_FACTOR.get(unit)\n    if factor is not None:\n        left = self.sql(expression, \"this\")\n        right = self.sql(expression, \"expression\")\n        sec_diff = f\"UNIX_TIMESTAMP({left}) - UNIX_TIMESTAMP({right})\"\n        return f\"({sec_diff}){factor}\" if factor else sec_diff\n\n    months_between = unit in DIFF_MONTH_SWITCH\n    sql_func = \"MONTHS_BETWEEN\" if months_between else \"DATEDIFF\"\n    _, multiplier = DATE_DELTA_INTERVAL.get(unit, (\"\", 1))\n    multiplier_sql = f\" / {multiplier}\" if multiplier > 1 else \"\"\n    diff_sql = f\"{sql_func}({self.format_args(expression.this, expression.expression)})\"\n\n    if months_between or multiplier_sql:\n        # MONTHS_BETWEEN returns a float, so we need to truncate the fractional part.\n        # For the same reason, we want to truncate if there's a divisor present.\n        diff_sql = f\"CAST({diff_sql}{multiplier_sql} AS INT)\"\n\n    return diff_sql\n\n\n@generator.unsupported_args((\"expression\", \"Hive's SORT_ARRAY does not support a comparator.\"))\ndef _array_sort_sql(self: HiveGenerator, expression: exp.ArraySort) -> str:\n    return self.func(\"SORT_ARRAY\", expression.this)\n\n\ndef _str_to_unix_sql(self: HiveGenerator, expression: exp.StrToUnix) -> str:\n    return self.func(\"UNIX_TIMESTAMP\", expression.this, time_format(\"hive\")(self, expression))\n\n\ndef _unix_to_time_sql(self: HiveGenerator, expression: exp.UnixToTime) -> str:\n    timestamp = self.sql(expression, \"this\")\n    scale = expression.args.get(\"scale\")\n    if scale in (None, exp.UnixToTime.SECONDS):\n        return rename_func(\"FROM_UNIXTIME\")(self, expression)\n\n    return f\"FROM_UNIXTIME({timestamp} / POW(10, {scale}))\"\n\n\ndef _is_cast_time_format(self: HiveGenerator, expression: exp.Expr, time_format: str) -> bool:\n    \"\"\"Checks whether CAST subsumes the expression's parse format.\"\"\"\n    if time_format in (HIVE_TIME_FORMAT, HIVE_DATE_FORMAT):\n        return True\n\n    if time_format in HIVE_NON_PADDED_TIME_FORMATS:\n        # The base render skips the lenient rewrite: a lax specifier pads back (e.g. %m -> MM),\n        # an explicit non-padded specifier (e.g. %-m) doesn't\n        padded_format = generator.Generator.format_time(self, expression)\n        return padded_format in (HIVE_TIME_FORMAT, HIVE_DATE_FORMAT)\n\n    return False\n\n\ndef _str_to_date_sql(self: HiveGenerator, expression: exp.StrToDate) -> str:\n    this = self.sql(expression, \"this\")\n    time_format = self.format_time(expression)\n    if time_format and not _is_cast_time_format(self, expression, time_format):\n        this = f\"FROM_UNIXTIME(UNIX_TIMESTAMP({this}, {time_format}))\"\n    return f\"CAST({this} AS DATE)\"\n\n\ndef _str_to_time_sql(self: HiveGenerator, expression: exp.StrToTime) -> str:\n    this = self.sql(expression, \"this\")\n    time_format = self.format_time(expression)\n    if time_format and not _is_cast_time_format(self, expression, time_format):\n        this = f\"FROM_UNIXTIME(UNIX_TIMESTAMP({this}, {time_format}))\"\n    return f\"CAST({this} AS TIMESTAMP)\"\n\n\ndef _to_date_sql(self: HiveGenerator, expression: exp.TsOrDsToDate) -> str:\n    time_format = self.format_time(expression)\n    if time_format and not _is_cast_time_format(self, expression, time_format):\n        return self.func(\"TO_DATE\", expression.this, time_format)\n\n    if isinstance(expression.parent, self.TS_OR_DS_EXPRESSIONS):\n        return self.sql(expression, \"this\")\n\n    return self.func(\"TO_DATE\", expression.this)\n\n</output>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\nimport re\nimport typing as t\nfrom functools import partial\n\nfrom sqlglot import exp, generator, transforms\nfrom sqlglot.dialects.dialect import (\n    DATE_ADD_OR_SUB,\n    approx_count_distinct_sql,\n    arg_max_or_min_no_count,\n    datestrtodate_sql,\n    if_sql,\n    left_to_substring_sql,\n    max_or_greatest,\n    min_or_least,\n    no_ilike_sql,\n    no_recursive_cte_sql,\n    no_trycast_sql,\n    regexp_extract_sql,\n    regexp_replace_sql,\n    rename_func,\n    right_to_substring_sql,\n    strposition_sql,\n    struct_extract_sql,\n    time_format,\n    timestrtotime_sql,\n    trim_sql,\n    weekstart_unit_to_str,\n    var_map_sql,\n    sequence_sql,\n    property_sql,\n)\nfrom sqlglot.transforms import (\n    remove_unique_constraints,\n    ctas_with_tmp_tables_to_create_tmp_view,\n    preprocess,\n    move_schema_columns_to_partitioned_by,\n)\nfrom sqlglot.generator import unsupported_args\nfrom sqlglot.time import format_time\n\n# These constants are duplicated from the Hive dialect class to avoid circular imports.\n# They must be kept in sync with Hive.TIME_FORMAT, Hive.DATE_FORMAT, Hive.DATEINT_FORMAT.\nHIVE_TIME_FORMAT = \"'yyyy-MM-dd HH:mm:ss'\"\nHIVE_DATE_FORMAT = \"'yyyy-MM-dd'\"\nHIVE_DATEINT_FORMAT = \"'yyyyMMdd'\"\n\n# The default formats above, as rendered by the lenient rewrite (non-padded month/day/time)\nHIVE_NON_PADDED_TIME_FORMATS = (\"'yyyy-M-d H:m:s'\", \"'yyyy-M-d'\")\n\n# Expressions that parse a string with a format (vs. formatting one, like TimeToStr).\nPARSE_TIME_EXPRESSIONS = (exp.StrToTime, exp.StrToDate, exp.StrToUnix, exp.TsOrDsToDate)\n\nCANONICAL_TIME_FORMAT = re.compile(r\"%(?:[mdHIMS]strict|[-:].|.)\")\n\nLAX_TO_NON_PADDED_FORMATS = {\n    \"%m\": \"%-m\",\n    \"%d\": \"%-d\",\n    \"%H\": \"%-H\",\n    \"%I\": \"%-I\",\n    \"%M\": \"%-M\",\n    \"%S\": \"%-S\",\n}\n\n\ndef _lenient_parse_format(fmt: str) -> str:\n    \"\"\"\n    Changes a lax month/day/hour/minute/second in a canonical format to its non-padded form\n    (e.g. %m -> %-m), which java.time parses with or without a leading zero. This is only safe\n    for delimited specifiers, because adjacent fields parse greedily, so e.g. 'yyyyMd' (from\n    '%Y%m%d') can't even parse '20200101'.\n\n    The format is decomposed into specifiers (`formats`) and the interleaved literal text (`parts`).\n    Specifier i sits between parts[i] and parts[i + 1]. A specifier is changed only when its\n    neighbors don't touch a digit run, i.e., neither side is another specifier or a literal digit.\n    At the end, the pieces are zipped back together to produce the rewritten canonical format.\n    \"\"\"\n    parts = CANONICAL_TIME_FORMAT.split(fmt)\n    formats = CANONICAL_TIME_FORMAT.findall(fmt)\n\n    for i, fmt_ in enumerate(formats):\n        if fmt_ in LAX_TO_NON_PADDED_FORMATS:\n            left, right = parts[i], parts[i + 1]\n            left_adjacent = (not left and i > 0) or (left and left[-1].isdigit())\n            right_adjacent = (not right and i < len(formats) - 1) or (right and right[0].isdigit())\n            if not left_adjacent and not right_adjacent:\n                formats[i] = LAX_TO_NON_PADDED_FORMATS[fmt_]\n\n    return \"\".join(part + fmt_ for part, fmt_ in zip(parts, formats + [\"\"]))\n\n\n# (FuncType, Multiplier)\nDATE_DELTA_INTERVAL = {\n    \"YEAR\": (\"ADD_MONTHS\", 12),\n    \"MONTH\": (\"ADD_MONTHS\", 1),\n    \"QUARTER\": (\"ADD_MONTHS\", 3),\n    \"WEEK\": (\"DATE_ADD\", 7),\n    \"DAY\": (\"DATE_ADD\", 1),\n}\n\nTIME_DIFF_FACTOR = {\n    \"MILLISECOND\": \" * 1000\",\n    \"SECOND\": \"\",\n    \"MINUTE\": \" / 60\",\n    \"HOUR\": \" / 3600\",\n}\n\nDIFF_MONTH_SWITCH = (\"YEAR\", \"QUARTER\", \"MONTH\")\n\nHIVE_TS_OR_DS_EXPRESSIONS: tuple[type[exp.Expr], ...] = (\n    exp.DateDiff,\n    exp.Day,\n    exp.Month,\n    exp.Year,\n)\n\n\ndef _add_date_sql(self: HiveGenerator, expression: DATE_ADD_OR_SUB) -> str:\n    if isinstance(expression, exp.TsOrDsAdd) and not expression.unit:\n        return self.func(\"DATE_ADD\", expression.this, expression.expression)\n\n    unit = expression.text(\"unit\").upper()\n    func, multiplier = DATE_DELTA_INTERVAL.get(unit, (\"DATE_ADD\", 1))\n\n    if isinstance(expression, exp.DateSub):\n        multiplier *= -1\n\n    increment = expression.expression\n    if isinstance(increment, exp.Literal):\n        value = increment.to_py() if increment.is_number else int(increment.name)\n        increment = exp.Literal.number(value * multiplier)\n    elif multiplier != 1:\n        increment *= exp.Literal.number(multiplier)\n\n    return self.func(func, expression.this, increment)\n\n\ndef _date_diff_sql(self: HiveGenerator, expression: exp.DateDiff | exp.TsOrDsDiff) -> str:\n    unit = expression.text(\"unit\").upper()\n\n    factor = TIME_DIFF_FACTOR.get(unit)\n    if factor is not None:\n        left = self.sql(expression, \"this\")\n        right = self.sql(expression, \"expression\")\n        sec_diff = f\"UNIX_TIMESTAMP({left}) - UNIX_TIMESTAMP({right})\"\n        return f\"({sec_diff}){factor}\" if factor else sec_diff\n\n    months_between = unit in DIFF_MONTH_SWITCH\n    sql_func = \"MONTHS_BETWEEN\" if months_between else \"DATEDIFF\"\n    _, multiplier = DATE_DELTA_INTERVAL.get(unit, (\"\", 1))\n    multiplier_sql = f\" / {multiplier}\" if multiplier > 1 else \"\"\n    diff_sql = f\"{sql_func}({self.format_args(expression.this, expression.expression)})\"\n\n    if months_between or multiplier_sql:\n        # MONTHS_BETWEEN returns a float, so we need to truncate the fractional part.\n        # For the same reason, we want to truncate if there's a divisor present.\n        diff_sql = f\"CAST({diff_sql}{multiplier_sql} AS INT)\"\n\n    return diff_sql\n\n\n@generator.unsupported_args((\"expression\", \"Hive's SORT_ARRAY does not support a comparator.\"))\ndef _array_sort_sql(self: HiveGenerator, expression: exp.ArraySort) -> str:\n    return self.func(\"SORT_ARRAY\", expression.this)\n\n\ndef _str_to_unix_sql(self: HiveGenerator, expression: exp.StrToUnix) -> str:\n    return self.func(\"UNIX_TIMESTAMP\", expression.this, time_format(\"hive\")(self, expression))\n\n\ndef _unix_to_time_sql(self: HiveGenerator, expression: exp.UnixToTime) -> str:\n    timestamp = self.sql(expression, \"this\")\n    scale = expression.args.get(\"scale\")\n    if scale in (None, exp.UnixToTime.SECONDS):\n        return rename_func(\"FROM_UNIXTIME\")(self, expression)\n\n    return f\"FROM_UNIXTIME({timestamp} / POW(10, {scale}))\"\n\n\ndef _is_cast_time_format(self: HiveGenerator, expression: exp.Expr, time_format: str) -> bool:\n    \"\"\"Checks whether CAST subsumes the expression's parse format.\"\"\"\n    if time_format in (HIVE_TIME_FORMAT, HIVE_DATE_FORMAT):\n        return True\n\n    if time_format in HIVE_NON_PADDED_TIME_FORMATS:\n        # The base render skips the lenient rewrite: a lax specifier pads back (e.g. %m -> MM),\n        # an explicit non-padded specifier (e.g. %-m) doesn't\n        padded_format = generator.Generator.format_time(self, expression)\n        return padded_format in (HIVE_TIME_FORMAT, HIVE_DATE_FORMAT)\n\n    return False\n\n\ndef _str_to_date_sql(self: HiveGenerator, expression: exp.StrToDate) -> str:\n    this = self.sql(expression, \"this\")\n    time_format = self.format_time(expression)\n    if time_format and not _is_cast_time_format(self, expression, time_format):\n        this = f\"FROM_UNIXTIME(UNIX_TIMESTAMP({this}, {time_format}))\"\n    return f\"CAST({this} AS DATE)\"\n\n\ndef _str_to_time_sql(self: HiveGenerator, expression: exp.StrToTime) -> str:\n    this = self.sql(expression, \"this\")\n    time_format = self.format_time(expression)\n    if time_format and not _is_cast_time_format(self, expression, time_format):\n        this = f\"FROM_UNIXTIME(UNIX_TIMESTAMP({this}, {time_format}))\"\n    return f\"CAST({this} AS TIMESTAMP)\"\n\n\ndef _to_date_sql(self: HiveGenerator, expression: exp.TsOrDsToDate) -> str:\n    time_format = self.format_time(expression)\n    if time_format and not _is_cast_time_format(self, expression, time_format):\n        return self.func(\"TO_DATE\", expression.this, time_format)\n\n    if isinstance(expression.parent, self.TS_OR_DS_EXPRESSIONS):\n        return self.sql(expression, \"this\")\n\n    return self.func(\"TO_DATE\", expression.this)\n\n",
+        "returncode": 0,
+        "timestamp": 1794801324.790808,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_t1PHghUfqN7BoesQG9bZIclJ",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/parsers/hive.py:52:class HiveParser(parser.Parser):\nsqlglot/dialects/hive.py:18:class Hive(Dialect):\nsqlglot/generators/hive.py:222:class HiveGenerator(generator.Generator):\nsqlglot/parsers/spark2.py:34:class Spark2Parser(HiveParser):\nsqlglot/parsers/spark.py:55:class SparkParser(Spark2Parser):\nsqlglot/dialects/spark2.py:10:class Spark2(Hive):\nsqlglot/dialects/spark.py:12:class Spark(Spark2):\nsqlglot/generators/spark2.py:110:class Spark2Generator(HiveGenerator):\nsqlglot/generators/spark.py:67:class SparkGenerator(Spark2Generator):\nsqlglot/parsers/databricks.py:10:class DatabricksParser(SparkParser):\nsqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/generators/databricks.py:13:class DatabricksGenerator(SparkGenerator):\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/parsers/hive.py:52:class HiveParser(parser.Parser):\nsqlglot/dialects/hive.py:18:class Hive(Dialect):\nsqlglot/generators/hive.py:222:class HiveGenerator(generator.Generator):\nsqlglot/parsers/spark2.py:34:class Spark2Parser(HiveParser):\nsqlglot/parsers/spark.py:55:class SparkParser(Spark2Parser):\nsqlglot/dialects/spark2.py:10:class Spark2(Hive):\nsqlglot/dialects/spark.py:12:class Spark(Spark2):\nsqlglot/generators/spark2.py:110:class Spark2Generator(HiveGenerator):\nsqlglot/generators/spark.py:67:class SparkGenerator(Spark2Generator):\nsqlglot/parsers/databricks.py:10:class DatabricksParser(SparkParser):\nsqlglot/dialects/databricks.py:15:class Databricks(Spark):\nsqlglot/generators/databricks.py:13:class DatabricksGenerator(SparkGenerator):\n",
+        "returncode": 0,
+        "timestamp": 1794801324.7934601,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_jRrAVhUdjaubwh1AAV9xEcdK",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: I\u2019ve found the relevant generator hierarchy. Next I\u2019ll inspect how Hive/Spark/Databricks handle `StabilityProperty` or generic function properties so I can override only the determinism rendering without affecting other dialects.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -R \\\"StabilityProperty\\\" -n sqlglot/generators sqlglot/dialects | head -50\"}",
+            "name": "bash"
+          },
+          "id": "call_8LBKSCnSQkYB9uQInhZsEPx7",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -n \\\"def .*property\\\" -n sqlglot/generators/hive.py sqlglot/generator.py | head -50\"}",
+            "name": "bash"
+          },
+          "id": "call_yjZ43PtlRLyfA3rWE7qE7nH7",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '220,420p' sqlglot/generators/hive.py\"}",
+            "name": "bash"
+          },
+          "id": "call_w0KLtjNQv0oFy5Rm8Q6QTNSi",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                238
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "b554227025317b2bbac2d7401223805bccee780c4fdaa0853c7539dd4ec1ba05"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -R \"StabilityProperty\" -n sqlglot/generators sqlglot/dialects | head -50",
+            "tool_call_id": "call_8LBKSCnSQkYB9uQInhZsEPx7"
+          },
+          {
+            "command": "cd /testbed && grep -n \"def .*property\" -n sqlglot/generators/hive.py sqlglot/generator.py | head -50",
+            "tool_call_id": "call_yjZ43PtlRLyfA3rWE7qE7nH7"
+          },
+          {
+            "command": "cd /testbed && sed -n '220,420p' sqlglot/generators/hive.py",
+            "tool_call_id": "call_w0KLtjNQv0oFy5Rm8Q6QTNSi"
+          }
+        ],
+        "response": {
+          "id": "resp_05e2635250bc73e1006afa7eace6ac87d2a57a723309bff991",
+          "created": 1794801324,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: I\u2019ve found the relevant generator hierarchy. Next I\u2019ll inspect how Hive/Spark/Databricks handle `StabilityProperty` or generic function properties so I can override only the determinism rendering without affecting other dialects.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -R \\\"StabilityProperty\\\" -n sqlglot/generators sqlglot/dialects | head -50\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_8LBKSCnSQkYB9uQInhZsEPx7",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -n \\\"def .*property\\\" -n sqlglot/generators/hive.py sqlglot/generator.py | head -50\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_yjZ43PtlRLyfA3rWE7qE7nH7",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '220,420p' sqlglot/generators/hive.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_w0KLtjNQv0oFy5Rm8Q6QTNSi",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          238
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "b554227025317b2bbac2d7401223805bccee780c4fdaa0853c7539dd4ec1ba05"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 203,
+            "prompt_tokens": 7496,
+            "total_tokens": 7699,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 1536,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0054987000000000005,
+        "timestamp": 1794801326.6479716
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/generators/bigquery.py:401:        exp.StabilityProperty: lambda self, e: (\nsqlglot/generators/trino.py:42:        exp.StabilityProperty: lambda self, e: (\nsqlglot/generators/teradata.py:70:        exp.StabilityProperty: exp.Properties.Location.POST_CREATE,\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/generators/bigquery.py:401:        exp.StabilityProperty: lambda self, e: (\nsqlglot/generators/trino.py:42:        exp.StabilityProperty: lambda self, e: (\nsqlglot/generators/teradata.py:70:        exp.StabilityProperty: exp.Properties.Location.POST_CREATE,\n",
+        "returncode": 0,
+        "timestamp": 1794801327.335471,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_8LBKSCnSQkYB9uQInhZsEPx7",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/generators/hive.py:478:    def rowformatserdeproperty_sql(self, expression: exp.RowFormatSerdeProperty) -> str:\nsqlglot/generators/hive.py:601:    def usingproperty_sql(self, expression: exp.UsingProperty) -> str:\nsqlglot/generators/hive.py:605:    def fileformatproperty_sql(self, expression: exp.FileFormatProperty) -> str:\nsqlglot/generator.py:2119:    def property_name(self, expression: exp.Property, string_key: bool = False) -> str:\nsqlglot/generator.py:2124:    def property_sql(self, expression: exp.Property) -> str:\nsqlglot/generator.py:2135:    def uuidproperty_sql(self, expression: exp.UuidProperty) -> str:\nsqlglot/generator.py:2138:    def likeproperty_sql(self, expression: exp.LikeProperty) -> str:\nsqlglot/generator.py:2155:    def fallbackproperty_sql(self, expression: exp.FallbackProperty) -> str:\nsqlglot/generator.py:2160:    def journalproperty_sql(self, expression: exp.JournalProperty) -> str:\nsqlglot/generator.py:2169:    def freespaceproperty_sql(self, expression: exp.FreespaceProperty) -> str:\nsqlglot/generator.py:2174:    def checksumproperty_sql(self, expression: exp.ChecksumProperty) -> str:\nsqlglot/generator.py:2183:    def mergeblockratioproperty_sql(self, expression: exp.MergeBlockRatioProperty) -> str:\nsqlglot/generator.py:2192:    def moduleproperty_sql(self, expression: exp.ModuleProperty) -> str:\nsqlglot/generator.py:2197:    def datablocksizeproperty_sql(self, expression: exp.DataBlocksizeProperty) -> str:\nsqlglot/generator.py:2213:    def blockcompressionproperty_sql(self, expression: exp.BlockCompressionProperty) -> str:\nsqlglot/generator.py:2232:    def isolatedloadingproperty_sql(self, expression: exp.IsolatedLoadingProperty) -> str:\nsqlglot/generator.py:2253:    def partitionedofproperty_sql(self, expression: exp.PartitionedOfProperty) -> str:\nsqlglot/generator.py:2264:    def lockingproperty_sql(self, expression: exp.LockingProperty) -> str:\nsqlglot/generator.py:2273:    def withdataproperty_sql(self, expression: exp.WithDataProperty) -> str:\nsqlglot/generator.py:2281:    def withsystemversioningproperty_sql(self, expression: exp.WithSystemVersioningProperty) -> str:\nsqlglot/generator.py:2391:    def rowformatdelimitedproperty_sql(self, expression: exp.RowFormatDelimitedProperty) -> str:\nsqlglot/generator.py:2802:    def rollupproperty_sql(self, expression: exp.RollupProperty) -> str:\nsqlglot/generator.py:3132:    def clusterproperty_sql(self, expression: exp.ClusterProperty) -> str:\nsqlglot/generator.py:4519:    def propertyeq_sql(self, expression: exp.PropertyEQ) -> str:\nsqlglot/generator.py:4822:    def naked_property(self, expression: exp.Property) -> str:\nsqlglot/generator.py:4940:    def dictproperty_sql(self, expression: exp.DictProperty) -> str:\nsqlglot/generator.py:4953:    def dictsubproperty_sql(self, expression: exp.DictSubProperty) -> str:\nsqlglot/generator.py:4956:    def duplicatekeyproperty_sql(self, expression: exp.DuplicateKeyProperty) -> str:\nsqlglot/generator.py:4960:    def uniquekeyproperty_sql(\nsqlglot/generator.py:4966:    def distributedbyproperty_sql(self, expression: exp.DistributedByProperty) -> str:\nsqlglot/generator.py:4978:    def clusteredbyproperty_sql(self, expression: exp.ClusteredByProperty) -> str:\nsqlglot/generator.py:5545:    def datadeletionproperty_sql(self, expression: exp.DataDeletionProperty) -> str:\nsqlglot/generator.py:5974:    def encodeproperty_sql(self, expression: exp.EncodeProperty) -> str:\nsqlglot/generator.py:5984:    def includeproperty_sql(self, expression: exp.IncludeProperty) -> str:\nsqlglot/generator.py:6009:    def partitionbyrangeproperty_sql(self, expression: exp.PartitionByRangeProperty) -> str:\nsqlglot/generator.py:6014:    def partitionbyrangepropertydynamic_sql(\nsqlglot/generator.py:6250:    def buildproperty_sql(self, expression: exp.BuildProperty) -> str:\nsqlglot/generator.py:6253:    def refreshtriggerproperty_sql(self, expression: exp.RefreshTriggerProperty) -> str:\nsqlglot/generator.py:6391:    def usingproperty_sql(self, expression: exp.UsingProperty) -> str:\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/generators/hive.py:478:    def rowformatserdeproperty_sql(self, expression: exp.RowFormatSerdeProperty) -> str:\nsqlglot/generators/hive.py:601:    def usingproperty_sql(self, expression: exp.UsingProperty) -> str:\nsqlglot/generators/hive.py:605:    def fileformatproperty_sql(self, expression: exp.FileFormatProperty) -> str:\nsqlglot/generator.py:2119:    def property_name(self, expression: exp.Property, string_key: bool = False) -> str:\nsqlglot/generator.py:2124:    def property_sql(self, expression: exp.Property) -> str:\nsqlglot/generator.py:2135:    def uuidproperty_sql(self, expression: exp.UuidProperty) -> str:\nsqlglot/generator.py:2138:    def likeproperty_sql(self, expression: exp.LikeProperty) -> str:\nsqlglot/generator.py:2155:    def fallbackproperty_sql(self, expression: exp.FallbackProperty) -> str:\nsqlglot/generator.py:2160:    def journalproperty_sql(self, expression: exp.JournalProperty) -> str:\nsqlglot/generator.py:2169:    def freespaceproperty_sql(self, expression: exp.FreespaceProperty) -> str:\nsqlglot/generator.py:2174:    def checksumproperty_sql(self, expression: exp.ChecksumProperty) -> str:\nsqlglot/generator.py:2183:    def mergeblockratioproperty_sql(self, expression: exp.MergeBlockRatioProperty) -> str:\nsqlglot/generator.py:2192:    def moduleproperty_sql(self, expression: exp.ModuleProperty) -> str:\nsqlglot/generator.py:2197:    def datablocksizeproperty_sql(self, expression: exp.DataBlocksizeProperty) -> str:\nsqlglot/generator.py:2213:    def blockcompressionproperty_sql(self, expression: exp.BlockCompressionProperty) -> str:\nsqlglot/generator.py:2232:    def isolatedloadingproperty_sql(self, expression: exp.IsolatedLoadingProperty) -> str:\nsqlglot/generator.py:2253:    def partitionedofproperty_sql(self, expression: exp.PartitionedOfProperty) -> str:\nsqlglot/generator.py:2264:    def lockingproperty_sql(self, expression: exp.LockingProperty) -> str:\nsqlglot/generator.py:2273:    def withdataproperty_sql(self, expression: exp.WithDataProperty) -> str:\nsqlglot/generator.py:2281:    def withsystemversioningproperty_sql(self, expression: exp.WithSystemVersioningProperty) -> str:\nsqlglot/generator.py:2391:    def rowformatdelimitedproperty_sql(self, expression: exp.RowFormatDelimitedProperty) -> str:\nsqlglot/generator.py:2802:    def rollupproperty_sql(self, expression: exp.RollupProperty) -> str:\nsqlglot/generator.py:3132:    def clusterproperty_sql(self, expression: exp.ClusterProperty) -> str:\nsqlglot/generator.py:4519:    def propertyeq_sql(self, expression: exp.PropertyEQ) -> str:\nsqlglot/generator.py:4822:    def naked_property(self, expression: exp.Property) -> str:\nsqlglot/generator.py:4940:    def dictproperty_sql(self, expression: exp.DictProperty) -> str:\nsqlglot/generator.py:4953:    def dictsubproperty_sql(self, expression: exp.DictSubProperty) -> str:\nsqlglot/generator.py:4956:    def duplicatekeyproperty_sql(self, expression: exp.DuplicateKeyProperty) -> str:\nsqlglot/generator.py:4960:    def uniquekeyproperty_sql(\nsqlglot/generator.py:4966:    def distributedbyproperty_sql(self, expression: exp.DistributedByProperty) -> str:\nsqlglot/generator.py:4978:    def clusteredbyproperty_sql(self, expression: exp.ClusteredByProperty) -> str:\nsqlglot/generator.py:5545:    def datadeletionproperty_sql(self, expression: exp.DataDeletionProperty) -> str:\nsqlglot/generator.py:5974:    def encodeproperty_sql(self, expression: exp.EncodeProperty) -> str:\nsqlglot/generator.py:5984:    def includeproperty_sql(self, expression: exp.IncludeProperty) -> str:\nsqlglot/generator.py:6009:    def partitionbyrangeproperty_sql(self, expression: exp.PartitionByRangeProperty) -> str:\nsqlglot/generator.py:6014:    def partitionbyrangepropertydynamic_sql(\nsqlglot/generator.py:6250:    def buildproperty_sql(self, expression: exp.BuildProperty) -> str:\nsqlglot/generator.py:6253:    def refreshtriggerproperty_sql(self, expression: exp.RefreshTriggerProperty) -> str:\nsqlglot/generator.py:6391:    def usingproperty_sql(self, expression: exp.UsingProperty) -> str:\n",
+        "returncode": 0,
+        "timestamp": 1794801327.3381755,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_yjZ43PtlRLyfA3rWE7qE7nH7",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n\n\nclass HiveGenerator(generator.Generator):\n    SELECT_KINDS: tuple[str, ...] = ()\n    TRY_SUPPORTED = False\n    SUPPORTS_UESCAPE = False\n    SUPPORTS_GROUPING_SETS_AS_SUFFIX = True\n    SUPPORTS_DECODE_CASE = False\n    LIMIT_FETCH = \"LIMIT\"\n    TABLESAMPLE_WITH_METHOD = False\n    JOIN_HINTS = False\n    TABLE_HINTS = False\n    QUERY_HINTS = False\n    INDEX_ON = \"ON TABLE\"\n    EXTRACT_ALLOWS_QUOTES = False\n    NVL2_SUPPORTED = False\n    LAST_DAY_SUPPORTS_DATE_PART = False\n    JSON_PATH_SINGLE_QUOTE_ESCAPE = True\n    SAFE_JSON_PATH_KEY_RE = re.compile(r\"^[_\\-a-zA-Z][\\-\\w]*$\")\n    SUPPORTS_TO_NUMBER = False\n    WITH_PROPERTIES_PREFIX = \"TBLPROPERTIES\"\n    PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n    PAD_FILL_PATTERN_IS_REQUIRED = True\n    SUPPORTS_MEDIAN = False\n    ARRAY_SIZE_NAME = \"SIZE\"\n    ALTER_SET_TYPE = \"\"\n\n    EXPRESSIONS_WITHOUT_NESTED_CTES = {\n        exp.Insert,\n        exp.Select,\n        exp.Subquery,\n        exp.SetOperation,\n    }\n\n    SUPPORTED_JSON_PATH_PARTS = {\n        exp.JSONPathKey,\n        exp.JSONPathRoot,\n        exp.JSONPathSubscript,\n        exp.JSONPathWildcard,\n    }\n\n    TYPE_MAPPING = {\n        **generator.Generator.TYPE_MAPPING,\n        exp.DType.BIT: \"BOOLEAN\",\n        exp.DType.BLOB: \"BINARY\",\n        exp.DType.DATETIME: \"TIMESTAMP\",\n        exp.DType.ROWVERSION: \"BINARY\",\n        exp.DType.TEXT: \"STRING\",\n        exp.DType.TIME: \"TIMESTAMP\",\n        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP\",\n        exp.DType.TIMESTAMPTZ: \"TIMESTAMP\",\n        exp.DType.UTINYINT: \"SMALLINT\",\n        exp.DType.VARBINARY: \"BINARY\",\n    }\n\n    TRANSFORMS = {\n        **generator.Generator.TRANSFORMS,\n        exp.Property: property_sql,\n        exp.AnyValue: rename_func(\"FIRST\"),\n        exp.ApproxDistinct: approx_count_distinct_sql,\n        exp.ArgMax: arg_max_or_min_no_count(\"MAX_BY\"),\n        exp.ArgMin: arg_max_or_min_no_count(\"MIN_BY\"),\n        exp.Array: transforms.preprocess([transforms.inherit_struct_field_names]),\n        exp.ArrayConcat: rename_func(\"CONCAT\"),\n        exp.ArrayToString: lambda self, e: self.func(\"CONCAT_WS\", e.expression, e.this),\n        exp.ArraySort: _array_sort_sql,\n        exp.With: no_recursive_cte_sql,\n        exp.DateAdd: _add_date_sql,\n        exp.DateDiff: _date_diff_sql,\n        exp.DateStrToDate: datestrtodate_sql,\n        exp.DateSub: _add_date_sql,\n        exp.DateToDi: lambda self, e: (\n            f\"CAST(DATE_FORMAT({self.sql(e, 'this')}, {HIVE_DATEINT_FORMAT}) AS INT)\"\n        ),\n        exp.DiToDate: lambda self, e: (\n            f\"TO_DATE(CAST({self.sql(e, 'this')} AS STRING), {HIVE_DATEINT_FORMAT})\"\n        ),\n        exp.StorageHandlerProperty: lambda self, e: f\"STORED BY {self.sql(e, 'this')}\",\n        exp.FromBase64: rename_func(\"UNBASE64\"),\n        exp.GenerateSeries: sequence_sql,\n        exp.GenerateDateArray: sequence_sql,\n        exp.If: if_sql(),\n        exp.ILike: no_ilike_sql,\n        exp.IntDiv: lambda self, e: self.binary(e, \"DIV\"),\n        exp.IsNan: rename_func(\"ISNAN\"),\n        exp.JSONExtract: lambda self, e: self.func(\"GET_JSON_OBJECT\", e.this, e.expression),\n        exp.JSONExtractScalar: lambda self, e: self.func(\"GET_JSON_OBJECT\", e.this, e.expression),\n        exp.JSONFormat: rename_func(\"TO_JSON\"),\n        exp.Left: left_to_substring_sql,\n        exp.Map: var_map_sql,\n        exp.Max: max_or_greatest,\n        exp.MD5Digest: lambda self, e: self.func(\"UNHEX\", self.func(\"MD5\", e.this)),\n        exp.Min: min_or_least,\n        exp.MonthsBetween: lambda self, e: self.func(\"MONTHS_BETWEEN\", e.this, e.expression),\n        exp.NotNullColumnConstraint: lambda _, e: \"\" if e.args.get(\"allow_null\") else \"NOT NULL\",\n        exp.VarMap: var_map_sql,\n        exp.Create: preprocess(\n            [\n                remove_unique_constraints,\n                ctas_with_tmp_tables_to_create_tmp_view,\n                move_schema_columns_to_partitioned_by,\n            ]\n        ),\n        exp.Quantile: rename_func(\"PERCENTILE\"),\n        exp.ApproxQuantile: rename_func(\"PERCENTILE_APPROX\"),\n        exp.RegexpExtract: regexp_extract_sql,\n        exp.RegexpExtractAll: regexp_extract_sql,\n        exp.RegexpReplace: regexp_replace_sql,\n        exp.RegexpLike: lambda self, e: self.binary(e, \"RLIKE\"),\n        exp.RegexpSplit: rename_func(\"SPLIT\"),\n        exp.Right: right_to_substring_sql,\n        exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),\n        exp.ArrayUniqueAgg: rename_func(\"COLLECT_SET\"),\n        exp.Split: lambda self, e: self.func(\n            \"SPLIT\", e.this, self.func(\"CONCAT\", \"'\\\\\\\\Q'\", e.expression, \"'\\\\\\\\E'\")\n        ),\n        exp.Select: transforms.preprocess(\n            [\n                transforms.eliminate_qualify,\n                transforms.eliminate_distinct_on,\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\n                transforms.any_to_exists,\n            ]\n        ),\n        exp.StrPosition: lambda self, e: strposition_sql(\n            self, e, func_name=\"LOCATE\", supports_position=True\n        ),\n        exp.StrToDate: _str_to_date_sql,\n        exp.StrToTime: _str_to_time_sql,\n        exp.StrToUnix: _str_to_unix_sql,\n        exp.StructExtract: struct_extract_sql,\n        exp.StarMap: rename_func(\"MAP\"),\n        exp.Table: transforms.preprocess([transforms.unnest_generate_series]),\n        exp.TimeStrToDate: rename_func(\"TO_DATE\"),\n        exp.TimeStrToTime: timestrtotime_sql,\n        exp.TimeStrToUnix: rename_func(\"UNIX_TIMESTAMP\"),\n        exp.TimestampTrunc: lambda self, e: self.func(\n            \"TRUNC\", e.this, weekstart_unit_to_str(self, e)\n        ),\n        exp.TimeToUnix: rename_func(\"UNIX_TIMESTAMP\"),\n        exp.ToBase64: rename_func(\"BASE64\"),\n        exp.TsOrDiToDi: lambda self, e: (\n            f\"CAST(SUBSTR(REPLACE(CAST({self.sql(e, 'this')} AS STRING), '-', ''), 1, 8) AS INT)\"\n        ),\n        exp.TsOrDsAdd: _add_date_sql,\n        exp.TsOrDsDiff: _date_diff_sql,\n        exp.TsOrDsToDate: _to_date_sql,\n        exp.TryCast: no_trycast_sql,\n        exp.Trim: trim_sql,\n        exp.Unicode: rename_func(\"ASCII\"),\n        exp.UnixToStr: lambda self, e: self.func(\n            \"FROM_UNIXTIME\", e.this, time_format(\"hive\")(self, e)\n        ),\n        exp.UnixToTime: _unix_to_time_sql,\n        exp.UnixToTimeStr: rename_func(\"FROM_UNIXTIME\"),\n        exp.Unnest: rename_func(\"EXPLODE\"),\n        exp.PartitionedByProperty: lambda self, e: f\"PARTITIONED BY {self.sql(e, 'this')}\",\n        exp.NumberToStr: rename_func(\"FORMAT_NUMBER\"),\n        exp.National: lambda self, e: self.national_sql(e, prefix=\"\"),\n        exp.ClusteredColumnConstraint: lambda self, e: (\n            f\"({self.expressions(e, 'this', indent=False)})\"\n        ),\n        exp.NonClusteredColumnConstraint: lambda self, e: (\n            f\"({self.expressions(e, 'this', indent=False)})\"\n        ),\n        exp.NotForReplicationColumnConstraint: lambda *_: \"\",\n        exp.OnProperty: lambda *_: \"\",\n        exp.PartitionedByBucket: lambda self, e: self.func(\"BUCKET\", e.expression, e.this),\n        exp.PartitionByTruncate: lambda self, e: self.func(\"TRUNCATE\", e.expression, e.this),\n        exp.PrimaryKeyColumnConstraint: lambda *_: \"PRIMARY KEY\",\n        exp.WeekOfYear: rename_func(\"WEEKOFYEAR\"),\n        exp.DayOfMonth: rename_func(\"DAYOFMONTH\"),\n        exp.DayOfWeek: rename_func(\"DAYOFWEEK\"),\n        exp.Levenshtein: unsupported_args(\"ins_cost\", \"del_cost\", \"sub_cost\", \"max_dist\")(\n            rename_func(\"LEVENSHTEIN\")\n        ),\n    }\n\n    PROPERTIES_LOCATION = {\n        **generator.Generator.PROPERTIES_LOCATION,\n        exp.FileFormatProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.PartitionedByProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.VolatileProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.WithDataProperty: exp.Properties.Location.UNSUPPORTED,\n    }\n\n    TS_OR_DS_EXPRESSIONS: t.ClassVar = HIVE_TS_OR_DS_EXPRESSIONS\n\n    IGNORE_NULLS_FUNCS: t.ClassVar = (exp.First, exp.Last, exp.FirstValue, exp.LastValue)\n\n    def format_time(\n        self,\n        expression: exp.Expr,\n        inverse_time_mapping: dict[str, str] | None = None,\n        inverse_time_trie: dict | None = None,\n    ) -> str | None:\n        # Inferred property because this method is reused by other dialects under Hive\n        is_dialect_strict = self.dialect.TIME_MAPPING.get(\"MM\") == \"%mstrict\"\n\n        if (\n            is_dialect_strict\n</output>",
+      "extra": {
+        "raw_output": "\n\nclass HiveGenerator(generator.Generator):\n    SELECT_KINDS: tuple[str, ...] = ()\n    TRY_SUPPORTED = False\n    SUPPORTS_UESCAPE = False\n    SUPPORTS_GROUPING_SETS_AS_SUFFIX = True\n    SUPPORTS_DECODE_CASE = False\n    LIMIT_FETCH = \"LIMIT\"\n    TABLESAMPLE_WITH_METHOD = False\n    JOIN_HINTS = False\n    TABLE_HINTS = False\n    QUERY_HINTS = False\n    INDEX_ON = \"ON TABLE\"\n    EXTRACT_ALLOWS_QUOTES = False\n    NVL2_SUPPORTED = False\n    LAST_DAY_SUPPORTS_DATE_PART = False\n    JSON_PATH_SINGLE_QUOTE_ESCAPE = True\n    SAFE_JSON_PATH_KEY_RE = re.compile(r\"^[_\\-a-zA-Z][\\-\\w]*$\")\n    SUPPORTS_TO_NUMBER = False\n    WITH_PROPERTIES_PREFIX = \"TBLPROPERTIES\"\n    PARSE_JSON_NAME: str | None = \"PARSE_JSON\"\n    PAD_FILL_PATTERN_IS_REQUIRED = True\n    SUPPORTS_MEDIAN = False\n    ARRAY_SIZE_NAME = \"SIZE\"\n    ALTER_SET_TYPE = \"\"\n\n    EXPRESSIONS_WITHOUT_NESTED_CTES = {\n        exp.Insert,\n        exp.Select,\n        exp.Subquery,\n        exp.SetOperation,\n    }\n\n    SUPPORTED_JSON_PATH_PARTS = {\n        exp.JSONPathKey,\n        exp.JSONPathRoot,\n        exp.JSONPathSubscript,\n        exp.JSONPathWildcard,\n    }\n\n    TYPE_MAPPING = {\n        **generator.Generator.TYPE_MAPPING,\n        exp.DType.BIT: \"BOOLEAN\",\n        exp.DType.BLOB: \"BINARY\",\n        exp.DType.DATETIME: \"TIMESTAMP\",\n        exp.DType.ROWVERSION: \"BINARY\",\n        exp.DType.TEXT: \"STRING\",\n        exp.DType.TIME: \"TIMESTAMP\",\n        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP\",\n        exp.DType.TIMESTAMPTZ: \"TIMESTAMP\",\n        exp.DType.UTINYINT: \"SMALLINT\",\n        exp.DType.VARBINARY: \"BINARY\",\n    }\n\n    TRANSFORMS = {\n        **generator.Generator.TRANSFORMS,\n        exp.Property: property_sql,\n        exp.AnyValue: rename_func(\"FIRST\"),\n        exp.ApproxDistinct: approx_count_distinct_sql,\n        exp.ArgMax: arg_max_or_min_no_count(\"MAX_BY\"),\n        exp.ArgMin: arg_max_or_min_no_count(\"MIN_BY\"),\n        exp.Array: transforms.preprocess([transforms.inherit_struct_field_names]),\n        exp.ArrayConcat: rename_func(\"CONCAT\"),\n        exp.ArrayToString: lambda self, e: self.func(\"CONCAT_WS\", e.expression, e.this),\n        exp.ArraySort: _array_sort_sql,\n        exp.With: no_recursive_cte_sql,\n        exp.DateAdd: _add_date_sql,\n        exp.DateDiff: _date_diff_sql,\n        exp.DateStrToDate: datestrtodate_sql,\n        exp.DateSub: _add_date_sql,\n        exp.DateToDi: lambda self, e: (\n            f\"CAST(DATE_FORMAT({self.sql(e, 'this')}, {HIVE_DATEINT_FORMAT}) AS INT)\"\n        ),\n        exp.DiToDate: lambda self, e: (\n            f\"TO_DATE(CAST({self.sql(e, 'this')} AS STRING), {HIVE_DATEINT_FORMAT})\"\n        ),\n        exp.StorageHandlerProperty: lambda self, e: f\"STORED BY {self.sql(e, 'this')}\",\n        exp.FromBase64: rename_func(\"UNBASE64\"),\n        exp.GenerateSeries: sequence_sql,\n        exp.GenerateDateArray: sequence_sql,\n        exp.If: if_sql(),\n        exp.ILike: no_ilike_sql,\n        exp.IntDiv: lambda self, e: self.binary(e, \"DIV\"),\n        exp.IsNan: rename_func(\"ISNAN\"),\n        exp.JSONExtract: lambda self, e: self.func(\"GET_JSON_OBJECT\", e.this, e.expression),\n        exp.JSONExtractScalar: lambda self, e: self.func(\"GET_JSON_OBJECT\", e.this, e.expression),\n        exp.JSONFormat: rename_func(\"TO_JSON\"),\n        exp.Left: left_to_substring_sql,\n        exp.Map: var_map_sql,\n        exp.Max: max_or_greatest,\n        exp.MD5Digest: lambda self, e: self.func(\"UNHEX\", self.func(\"MD5\", e.this)),\n        exp.Min: min_or_least,\n        exp.MonthsBetween: lambda self, e: self.func(\"MONTHS_BETWEEN\", e.this, e.expression),\n        exp.NotNullColumnConstraint: lambda _, e: \"\" if e.args.get(\"allow_null\") else \"NOT NULL\",\n        exp.VarMap: var_map_sql,\n        exp.Create: preprocess(\n            [\n                remove_unique_constraints,\n                ctas_with_tmp_tables_to_create_tmp_view,\n                move_schema_columns_to_partitioned_by,\n            ]\n        ),\n        exp.Quantile: rename_func(\"PERCENTILE\"),\n        exp.ApproxQuantile: rename_func(\"PERCENTILE_APPROX\"),\n        exp.RegexpExtract: regexp_extract_sql,\n        exp.RegexpExtractAll: regexp_extract_sql,\n        exp.RegexpReplace: regexp_replace_sql,\n        exp.RegexpLike: lambda self, e: self.binary(e, \"RLIKE\"),\n        exp.RegexpSplit: rename_func(\"SPLIT\"),\n        exp.Right: right_to_substring_sql,\n        exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),\n        exp.ArrayUniqueAgg: rename_func(\"COLLECT_SET\"),\n        exp.Split: lambda self, e: self.func(\n            \"SPLIT\", e.this, self.func(\"CONCAT\", \"'\\\\\\\\Q'\", e.expression, \"'\\\\\\\\E'\")\n        ),\n        exp.Select: transforms.preprocess(\n            [\n                transforms.eliminate_qualify,\n                transforms.eliminate_distinct_on,\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\n                transforms.any_to_exists,\n            ]\n        ),\n        exp.StrPosition: lambda self, e: strposition_sql(\n            self, e, func_name=\"LOCATE\", supports_position=True\n        ),\n        exp.StrToDate: _str_to_date_sql,\n        exp.StrToTime: _str_to_time_sql,\n        exp.StrToUnix: _str_to_unix_sql,\n        exp.StructExtract: struct_extract_sql,\n        exp.StarMap: rename_func(\"MAP\"),\n        exp.Table: transforms.preprocess([transforms.unnest_generate_series]),\n        exp.TimeStrToDate: rename_func(\"TO_DATE\"),\n        exp.TimeStrToTime: timestrtotime_sql,\n        exp.TimeStrToUnix: rename_func(\"UNIX_TIMESTAMP\"),\n        exp.TimestampTrunc: lambda self, e: self.func(\n            \"TRUNC\", e.this, weekstart_unit_to_str(self, e)\n        ),\n        exp.TimeToUnix: rename_func(\"UNIX_TIMESTAMP\"),\n        exp.ToBase64: rename_func(\"BASE64\"),\n        exp.TsOrDiToDi: lambda self, e: (\n            f\"CAST(SUBSTR(REPLACE(CAST({self.sql(e, 'this')} AS STRING), '-', ''), 1, 8) AS INT)\"\n        ),\n        exp.TsOrDsAdd: _add_date_sql,\n        exp.TsOrDsDiff: _date_diff_sql,\n        exp.TsOrDsToDate: _to_date_sql,\n        exp.TryCast: no_trycast_sql,\n        exp.Trim: trim_sql,\n        exp.Unicode: rename_func(\"ASCII\"),\n        exp.UnixToStr: lambda self, e: self.func(\n            \"FROM_UNIXTIME\", e.this, time_format(\"hive\")(self, e)\n        ),\n        exp.UnixToTime: _unix_to_time_sql,\n        exp.UnixToTimeStr: rename_func(\"FROM_UNIXTIME\"),\n        exp.Unnest: rename_func(\"EXPLODE\"),\n        exp.PartitionedByProperty: lambda self, e: f\"PARTITIONED BY {self.sql(e, 'this')}\",\n        exp.NumberToStr: rename_func(\"FORMAT_NUMBER\"),\n        exp.National: lambda self, e: self.national_sql(e, prefix=\"\"),\n        exp.ClusteredColumnConstraint: lambda self, e: (\n            f\"({self.expressions(e, 'this', indent=False)})\"\n        ),\n        exp.NonClusteredColumnConstraint: lambda self, e: (\n            f\"({self.expressions(e, 'this', indent=False)})\"\n        ),\n        exp.NotForReplicationColumnConstraint: lambda *_: \"\",\n        exp.OnProperty: lambda *_: \"\",\n        exp.PartitionedByBucket: lambda self, e: self.func(\"BUCKET\", e.expression, e.this),\n        exp.PartitionByTruncate: lambda self, e: self.func(\"TRUNCATE\", e.expression, e.this),\n        exp.PrimaryKeyColumnConstraint: lambda *_: \"PRIMARY KEY\",\n        exp.WeekOfYear: rename_func(\"WEEKOFYEAR\"),\n        exp.DayOfMonth: rename_func(\"DAYOFMONTH\"),\n        exp.DayOfWeek: rename_func(\"DAYOFWEEK\"),\n        exp.Levenshtein: unsupported_args(\"ins_cost\", \"del_cost\", \"sub_cost\", \"max_dist\")(\n            rename_func(\"LEVENSHTEIN\")\n        ),\n    }\n\n    PROPERTIES_LOCATION = {\n        **generator.Generator.PROPERTIES_LOCATION,\n        exp.FileFormatProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.PartitionedByProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.VolatileProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.WithDataProperty: exp.Properties.Location.UNSUPPORTED,\n    }\n\n    TS_OR_DS_EXPRESSIONS: t.ClassVar = HIVE_TS_OR_DS_EXPRESSIONS\n\n    IGNORE_NULLS_FUNCS: t.ClassVar = (exp.First, exp.Last, exp.FirstValue, exp.LastValue)\n\n    def format_time(\n        self,\n        expression: exp.Expr,\n        inverse_time_mapping: dict[str, str] | None = None,\n        inverse_time_trie: dict | None = None,\n    ) -> str | None:\n        # Inferred property because this method is reused by other dialects under Hive\n        is_dialect_strict = self.dialect.TIME_MAPPING.get(\"MM\") == \"%mstrict\"\n\n        if (\n            is_dialect_strict\n",
+        "returncode": 0,
+        "timestamp": 1794801327.3408182,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_w0KLtjNQv0oFy5Rm8Q6QTNSi",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The Hive generator uses a shared `property_sql` transform for `exp.Property`; I need to inspect `property_sql` and likely add a special case for `StabilityProperty` there or in the Hive-family generators. I\u2019ll read that helper next.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '2100,2165p' sqlglot/generator.py\"}",
+            "name": "bash"
+          },
+          "id": "call_FpBlOgCAqNEPMM3HXDOm0GYy",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '4810,4845p' sqlglot/generator.py\"}",
+            "name": "bash"
+          },
+          "id": "call_JWcLykcFBx38orUS6Z7XVH4X",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '390,415p' sqlglot/generators/bigquery.py && sed -n '1,70p' sqlglot/generators/trino.py\"}",
+            "name": "bash"
+          },
+          "id": "call_XkKMKBtWHnjLewzi3QD510DE",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                241
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "92d6b5fa61a1196ea577bb435ff45af7bec98530be01840252c73709ebc326fd"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '2100,2165p' sqlglot/generator.py",
+            "tool_call_id": "call_FpBlOgCAqNEPMM3HXDOm0GYy"
+          },
+          {
+            "command": "cd /testbed && sed -n '4810,4845p' sqlglot/generator.py",
+            "tool_call_id": "call_JWcLykcFBx38orUS6Z7XVH4X"
+          },
+          {
+            "command": "cd /testbed && sed -n '390,415p' sqlglot/generators/bigquery.py && sed -n '1,70p' sqlglot/generators/trino.py",
+            "tool_call_id": "call_XkKMKBtWHnjLewzi3QD510DE"
+          }
+        ],
+        "response": {
+          "id": "resp_0d2cb0c5b23dbcc0006afa7eaf6e4c87d2bc87a581c4800fda",
+          "created": 1794801327,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The Hive generator uses a shared `property_sql` transform for `exp.Property`; I need to inspect `property_sql` and likely add a special case for `StabilityProperty` there or in the Hive-family generators. I\u2019ll read that helper next.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '2100,2165p' sqlglot/generator.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_FpBlOgCAqNEPMM3HXDOm0GYy",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '4810,4845p' sqlglot/generator.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_JWcLykcFBx38orUS6Z7XVH4X",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '390,415p' sqlglot/generators/bigquery.py && sed -n '1,70p' sqlglot/generators/trino.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_XkKMKBtWHnjLewzi3QD510DE",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          241
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "92d6b5fa61a1196ea577bb435ff45af7bec98530be01840252c73709ebc326fd"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 208,
+            "prompt_tokens": 11075,
+            "total_tokens": 11283,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 7424,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00423105,
+        "timestamp": 1794801329.261355
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n            if expressions:\n                expressions = self.wrap(expressions) if wrapped else expressions\n                return f\"{prefix}{' ' if prefix.strip() else ''}{expressions}{suffix}\"\n        return \"\"\n\n    def with_properties(self, properties: exp.Properties) -> str:\n        return self.properties(properties, prefix=self.seg(self.WITH_PROPERTIES_PREFIX, sep=\"\"))\n\n    def locate_properties(self, properties: exp.Properties) -> defaultdict:\n        properties_locs = defaultdict(list)\n        for p in properties.expressions:\n            p_loc = self.PROPERTIES_LOCATION[p.__class__]\n            if p_loc != exp.Properties.Location.UNSUPPORTED:\n                properties_locs[p_loc].append(p)\n            else:\n                self.unsupported(f\"Unsupported property {p.key}\")\n\n        return properties_locs\n\n    def property_name(self, expression: exp.Property, string_key: bool = False) -> str:\n        if isinstance(expression.this, exp.Dot):\n            return self.sql(expression, \"this\")\n        return f\"'{expression.name}'\" if string_key else expression.name\n\n    def property_sql(self, expression: exp.Property) -> str:\n        property_cls = expression.__class__\n        if property_cls == exp.Property:\n            return f\"{self.property_name(expression)}={self.sql(expression, 'value')}\"\n\n        property_name = exp.Properties.PROPERTY_TO_NAME.get(property_cls)\n        if not property_name:\n            self.unsupported(f\"Unsupported property {expression.key}\")\n\n        return f\"{property_name}={self.sql(expression, 'this')}\"\n\n    def uuidproperty_sql(self, expression: exp.UuidProperty) -> str:\n        return f\"UUID {self.sql(expression, 'this')}\"\n\n    def likeproperty_sql(self, expression: exp.LikeProperty) -> str:\n        if self.SUPPORTS_CREATE_TABLE_LIKE:\n            options = \" \".join(f\"{e.name} {self.sql(e, 'value')}\" for e in expression.expressions)\n            options = f\" {options}\" if options else \"\"\n\n            like = f\"LIKE {self.sql(expression, 'this')}{options}\"\n            if self.LIKE_PROPERTY_INSIDE_SCHEMA and not isinstance(expression.parent, exp.Schema):\n                like = f\"({like})\"\n\n            return like\n\n        if expression.expressions:\n            self.unsupported(\"Transpilation of LIKE property options is unsupported\")\n\n        select = exp.select(\"*\").from_(expression.this).limit(0)\n        return f\"AS {self.sql(select)}\"\n\n    def fallbackproperty_sql(self, expression: exp.FallbackProperty) -> str:\n        no = \"NO \" if expression.args.get(\"no\") else \"\"\n        protection = \" PROTECTION\" if expression.args.get(\"protection\") else \"\"\n        return f\"{no}FALLBACK{protection}\"\n\n    def journalproperty_sql(self, expression: exp.JournalProperty) -> str:\n        no = \"NO \" if expression.args.get(\"no\") else \"\"\n        local = expression.args.get(\"local\")\n        local = f\"{local} \" if local else \"\"\n        dual = \"DUAL \" if expression.args.get(\"dual\") else \"\"\n        before = \"BEFORE \" if expression.args.get(\"before\") else \"\"\n</output>",
+      "extra": {
+        "raw_output": "            if expressions:\n                expressions = self.wrap(expressions) if wrapped else expressions\n                return f\"{prefix}{' ' if prefix.strip() else ''}{expressions}{suffix}\"\n        return \"\"\n\n    def with_properties(self, properties: exp.Properties) -> str:\n        return self.properties(properties, prefix=self.seg(self.WITH_PROPERTIES_PREFIX, sep=\"\"))\n\n    def locate_properties(self, properties: exp.Properties) -> defaultdict:\n        properties_locs = defaultdict(list)\n        for p in properties.expressions:\n            p_loc = self.PROPERTIES_LOCATION[p.__class__]\n            if p_loc != exp.Properties.Location.UNSUPPORTED:\n                properties_locs[p_loc].append(p)\n            else:\n                self.unsupported(f\"Unsupported property {p.key}\")\n\n        return properties_locs\n\n    def property_name(self, expression: exp.Property, string_key: bool = False) -> str:\n        if isinstance(expression.this, exp.Dot):\n            return self.sql(expression, \"this\")\n        return f\"'{expression.name}'\" if string_key else expression.name\n\n    def property_sql(self, expression: exp.Property) -> str:\n        property_cls = expression.__class__\n        if property_cls == exp.Property:\n            return f\"{self.property_name(expression)}={self.sql(expression, 'value')}\"\n\n        property_name = exp.Properties.PROPERTY_TO_NAME.get(property_cls)\n        if not property_name:\n            self.unsupported(f\"Unsupported property {expression.key}\")\n\n        return f\"{property_name}={self.sql(expression, 'this')}\"\n\n    def uuidproperty_sql(self, expression: exp.UuidProperty) -> str:\n        return f\"UUID {self.sql(expression, 'this')}\"\n\n    def likeproperty_sql(self, expression: exp.LikeProperty) -> str:\n        if self.SUPPORTS_CREATE_TABLE_LIKE:\n            options = \" \".join(f\"{e.name} {self.sql(e, 'value')}\" for e in expression.expressions)\n            options = f\" {options}\" if options else \"\"\n\n            like = f\"LIKE {self.sql(expression, 'this')}{options}\"\n            if self.LIKE_PROPERTY_INSIDE_SCHEMA and not isinstance(expression.parent, exp.Schema):\n                like = f\"({like})\"\n\n            return like\n\n        if expression.expressions:\n            self.unsupported(\"Transpilation of LIKE property options is unsupported\")\n\n        select = exp.select(\"*\").from_(expression.this).limit(0)\n        return f\"AS {self.sql(select)}\"\n\n    def fallbackproperty_sql(self, expression: exp.FallbackProperty) -> str:\n        no = \"NO \" if expression.args.get(\"no\") else \"\"\n        protection = \" PROTECTION\" if expression.args.get(\"protection\") else \"\"\n        return f\"{no}FALLBACK{protection}\"\n\n    def journalproperty_sql(self, expression: exp.JournalProperty) -> str:\n        no = \"NO \" if expression.args.get(\"no\") else \"\"\n        local = expression.args.get(\"local\")\n        local = f\"{local} \" if local else \"\"\n        dual = \"DUAL \" if expression.args.get(\"dual\") else \"\"\n        before = \"BEFORE \" if expression.args.get(\"before\") else \"\"\n",
+        "returncode": 0,
+        "timestamp": 1794801329.9948056,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_FpBlOgCAqNEPMM3HXDOm0GYy",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n            self.indent(result_sql, skip_first=skip_first, skip_last=skip_last)\n            if indent\n            else result_sql\n        )\n\n    def op_expressions(self, op: str, expression: exp.Expr, flat: bool = False) -> str:\n        flat = flat or isinstance(expression.parent, exp.Properties)\n        expressions_sql = self.expressions(expression, flat=flat)\n        if flat:\n            return f\"{op} {expressions_sql}\"\n        return f\"{self.seg(op)}{self.sep() if expressions_sql else ''}{expressions_sql}\"\n\n    def naked_property(self, expression: exp.Property) -> str:\n        property_name = exp.Properties.PROPERTY_TO_NAME.get(expression.__class__)\n        if not property_name:\n            self.unsupported(f\"Unsupported property {expression.__class__.__name__}\")\n        return f\"{property_name} {self.sql(expression, 'this')}\"\n\n    def tag_sql(self, expression: exp.Tag) -> str:\n        return f\"{expression.args.get('prefix')}{self.sql(expression.this)}{expression.args.get('postfix')}\"\n\n    def token_sql(self, token_type: TokenType) -> str:\n        return self.TOKEN_MAPPING.get(token_type, token_type.name)\n\n    def userdefinedfunction_sql(self, expression: exp.UserDefinedFunction) -> str:\n        this = self.sql(expression, \"this\")\n        expressions = self.no_identify(self.expressions, expression)\n        expressions = (\n            self.wrap(expressions) if expression.args.get(\"wrapped\") else f\" {expressions}\"\n        )\n        return f\"{this}{expressions}\" if expressions.strip() != \"\" else this\n\n    def macrooverloads_sql(self, expression: exp.MacroOverloads) -> str:\n        return self.expressions(expression, flat=True)\n\n    def macrooverload_sql(self, expression: exp.MacroOverload) -> str:\n</output>",
+      "extra": {
+        "raw_output": "            self.indent(result_sql, skip_first=skip_first, skip_last=skip_last)\n            if indent\n            else result_sql\n        )\n\n    def op_expressions(self, op: str, expression: exp.Expr, flat: bool = False) -> str:\n        flat = flat or isinstance(expression.parent, exp.Properties)\n        expressions_sql = self.expressions(expression, flat=flat)\n        if flat:\n            return f\"{op} {expressions_sql}\"\n        return f\"{self.seg(op)}{self.sep() if expressions_sql else ''}{expressions_sql}\"\n\n    def naked_property(self, expression: exp.Property) -> str:\n        property_name = exp.Properties.PROPERTY_TO_NAME.get(expression.__class__)\n        if not property_name:\n            self.unsupported(f\"Unsupported property {expression.__class__.__name__}\")\n        return f\"{property_name} {self.sql(expression, 'this')}\"\n\n    def tag_sql(self, expression: exp.Tag) -> str:\n        return f\"{expression.args.get('prefix')}{self.sql(expression.this)}{expression.args.get('postfix')}\"\n\n    def token_sql(self, token_type: TokenType) -> str:\n        return self.TOKEN_MAPPING.get(token_type, token_type.name)\n\n    def userdefinedfunction_sql(self, expression: exp.UserDefinedFunction) -> str:\n        this = self.sql(expression, \"this\")\n        expressions = self.no_identify(self.expressions, expression)\n        expressions = (\n            self.wrap(expressions) if expression.args.get(\"wrapped\") else f\" {expressions}\"\n        )\n        return f\"{this}{expressions}\" if expressions.strip() != \"\" else this\n\n    def macrooverloads_sql(self, expression: exp.MacroOverloads) -> str:\n        return self.expressions(expression, flat=True)\n\n    def macrooverload_sql(self, expression: exp.MacroOverload) -> str:\n",
+        "returncode": 0,
+        "timestamp": 1794801329.9990847,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_JWcLykcFBx38orUS6Z7XVH4X",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n                transforms.explode_projection_to_unnest(),\n                transforms.unqualify_unnest,\n                transforms.eliminate_distinct_on,\n                _alias_ordered_group,\n                transforms.eliminate_semi_and_anti_joins,\n            ]\n        ),\n        exp.SHA: rename_func(\"SHA1\"),\n        exp.SHA2: sha256_sql,\n        exp.SHA1Digest: rename_func(\"SHA1\"),\n        exp.SHA2Digest: sha2_digest_sql,\n        exp.StabilityProperty: lambda self, e: (\n            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n        ),\n        exp.String: rename_func(\"STRING\"),\n        exp.StrPosition: lambda self, e: strposition_sql(\n            self, e, func_name=\"INSTR\", supports_position=True, supports_occurrence=True\n        ),\n        exp.StrToDate: _str_to_datetime_sql,\n        exp.StrToTime: _str_to_datetime_sql,\n        exp.SessionUser: lambda *_: \"SESSION_USER()\",\n        exp.Table: transforms.preprocess([transforms.unnest_generate_series]),\n        exp.TimeAdd: date_add_interval_sql(\"TIME\", \"ADD\"),\n        exp.TimeFromParts: rename_func(\"TIME\"),\n        exp.TimestampFromParts: rename_func(\"DATETIME\"),\n        exp.TimeSub: date_add_interval_sql(\"TIME\", \"SUB\"),\nfrom __future__ import annotations\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    merge_without_target_sql,\n    trim_sql,\n    timestrtotime_sql,\n    groupconcat_sql,\n    rename_func,\n)\nfrom sqlglot.generators.presto import PrestoGenerator, amend_exploded_column_table\n\n\nclass TrinoGenerator(PrestoGenerator):\n    EXCEPT_INTERSECT_SUPPORT_ALL_CLAUSE = True\n    DECLARE_DEFAULT_ASSIGNMENT = \"DEFAULT\"\n    PROPERTIES_LOCATION = {\n        **PrestoGenerator.PROPERTIES_LOCATION,\n        exp.LocationProperty: exp.Properties.Location.POST_WITH,\n    }\n\n    TRANSFORMS = {\n        **PrestoGenerator.TRANSFORMS,\n        exp.ArraySum: lambda self, e: (\n            f\"REDUCE({self.sql(e, 'this')}, 0, (acc, x) -> acc + x, acc -> acc)\"\n        ),\n        exp.ArrayUniqueAgg: lambda self, e: f\"ARRAY_AGG(DISTINCT {self.sql(e, 'this')})\",\n        exp.CurrentVersion: rename_func(\"VERSION\"),\n        exp.FromISO8601TimestampNanos: rename_func(\"FROM_ISO8601_TIMESTAMP_NANOS\"),\n        exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, on_overflow=True),\n        exp.LocationProperty: lambda self, e: self.property_sql(e),\n        exp.Merge: merge_without_target_sql,\n        exp.Select: transforms.preprocess(\n            [\n                transforms.eliminate_qualify,\n                transforms.eliminate_distinct_on,\n                transforms.explode_projection_to_unnest(1, unnest_map=True),\n                transforms.eliminate_semi_and_anti_joins,\n                amend_exploded_column_table,\n            ]\n        ),\n        exp.StabilityProperty: lambda self, e: (\n            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n        ),\n        exp.TimeStrToTime: lambda self, e: timestrtotime_sql(self, e, include_precision=True),\n        exp.Trim: trim_sql,\n    }\n\n    SUPPORTED_JSON_PATH_PARTS = {\n        exp.JSONPathKey,\n        exp.JSONPathRoot,\n        exp.JSONPathSubscript,\n    }\n\n    def functionspecification_sql(self, expression: exp.FunctionSpecification) -> str:\n        characteristics = expression.args.get(\"characteristics\")\n        characteristics_sql = (\n            self.properties(characteristics, prefix=\" \", sep=\" \", wrapped=False)\n            if characteristics\n            else \"\"\n        )\n        properties = expression.args.get(\"properties\")\n        with_sql = f\" {self.with_properties(properties)}\" if properties else \"\"\n        body = self.sql(expression, \"expression\")\n        return f\"FUNCTION {self.sql(expression, 'this')}{characteristics_sql}{with_sql} {body}\"\n\n    def ifblock_sql(self, expression: exp.IfBlock) -> str:\n        # ELSEIF chains are nested into `false` at parse time (see\n        # TrinoParser._parse_routine_if), so this flattens them back out rather\n        # than recursing on ifblock_sql itself, which would re-wrap each link in\n</output>",
+      "extra": {
+        "raw_output": "                transforms.explode_projection_to_unnest(),\n                transforms.unqualify_unnest,\n                transforms.eliminate_distinct_on,\n                _alias_ordered_group,\n                transforms.eliminate_semi_and_anti_joins,\n            ]\n        ),\n        exp.SHA: rename_func(\"SHA1\"),\n        exp.SHA2: sha256_sql,\n        exp.SHA1Digest: rename_func(\"SHA1\"),\n        exp.SHA2Digest: sha2_digest_sql,\n        exp.StabilityProperty: lambda self, e: (\n            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n        ),\n        exp.String: rename_func(\"STRING\"),\n        exp.StrPosition: lambda self, e: strposition_sql(\n            self, e, func_name=\"INSTR\", supports_position=True, supports_occurrence=True\n        ),\n        exp.StrToDate: _str_to_datetime_sql,\n        exp.StrToTime: _str_to_datetime_sql,\n        exp.SessionUser: lambda *_: \"SESSION_USER()\",\n        exp.Table: transforms.preprocess([transforms.unnest_generate_series]),\n        exp.TimeAdd: date_add_interval_sql(\"TIME\", \"ADD\"),\n        exp.TimeFromParts: rename_func(\"TIME\"),\n        exp.TimestampFromParts: rename_func(\"DATETIME\"),\n        exp.TimeSub: date_add_interval_sql(\"TIME\", \"SUB\"),\nfrom __future__ import annotations\n\nfrom sqlglot import exp, transforms\nfrom sqlglot.dialects.dialect import (\n    merge_without_target_sql,\n    trim_sql,\n    timestrtotime_sql,\n    groupconcat_sql,\n    rename_func,\n)\nfrom sqlglot.generators.presto import PrestoGenerator, amend_exploded_column_table\n\n\nclass TrinoGenerator(PrestoGenerator):\n    EXCEPT_INTERSECT_SUPPORT_ALL_CLAUSE = True\n    DECLARE_DEFAULT_ASSIGNMENT = \"DEFAULT\"\n    PROPERTIES_LOCATION = {\n        **PrestoGenerator.PROPERTIES_LOCATION,\n        exp.LocationProperty: exp.Properties.Location.POST_WITH,\n    }\n\n    TRANSFORMS = {\n        **PrestoGenerator.TRANSFORMS,\n        exp.ArraySum: lambda self, e: (\n            f\"REDUCE({self.sql(e, 'this')}, 0, (acc, x) -> acc + x, acc -> acc)\"\n        ),\n        exp.ArrayUniqueAgg: lambda self, e: f\"ARRAY_AGG(DISTINCT {self.sql(e, 'this')})\",\n        exp.CurrentVersion: rename_func(\"VERSION\"),\n        exp.FromISO8601TimestampNanos: rename_func(\"FROM_ISO8601_TIMESTAMP_NANOS\"),\n        exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, on_overflow=True),\n        exp.LocationProperty: lambda self, e: self.property_sql(e),\n        exp.Merge: merge_without_target_sql,\n        exp.Select: transforms.preprocess(\n            [\n                transforms.eliminate_qualify,\n                transforms.eliminate_distinct_on,\n                transforms.explode_projection_to_unnest(1, unnest_map=True),\n                transforms.eliminate_semi_and_anti_joins,\n                amend_exploded_column_table,\n            ]\n        ),\n        exp.StabilityProperty: lambda self, e: (\n            \"DETERMINISTIC\" if e.name == \"IMMUTABLE\" else \"NOT DETERMINISTIC\"\n        ),\n        exp.TimeStrToTime: lambda self, e: timestrtotime_sql(self, e, include_precision=True),\n        exp.Trim: trim_sql,\n    }\n\n    SUPPORTED_JSON_PATH_PARTS = {\n        exp.JSONPathKey,\n        exp.JSONPathRoot,\n        exp.JSONPathSubscript,\n    }\n\n    def functionspecification_sql(self, expression: exp.FunctionSpecification) -> str:\n        characteristics = expression.args.get(\"characteristics\")\n        characteristics_sql = (\n            self.properties(characteristics, prefix=\" \", sep=\" \", wrapped=False)\n            if characteristics\n            else \"\"\n        )\n        properties = expression.args.get(\"properties\")\n        with_sql = f\" {self.with_properties(properties)}\" if properties else \"\"\n        body = self.sql(expression, \"expression\")\n        return f\"FUNCTION {self.sql(expression, 'this')}{characteristics_sql}{with_sql} {body}\"\n\n    def ifblock_sql(self, expression: exp.IfBlock) -> str:\n        # ELSEIF chains are nested into `false` at parse time (see\n        # TrinoParser._parse_routine_if), so this flattens them back out rather\n        # than recursing on ifblock_sql itself, which would re-wrap each link in\n",
+        "returncode": 0,
+        "timestamp": 1794801330.0025473,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_XkKMKBtWHnjLewzi3QD510DE",
+      "role": "tool"
+    },
+    {
+      "content": "THOUGHT: The cleanest fix is to add `exp.StabilityProperty` handling for the Hive generator too, and because Spark/Databricks inherit from Hive, they\u2019ll pick it up automatically. I\u2019ll patch HiveGenerator\u2019s TRANSFORMS and then verify round-tripping on the three dialects.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/generators/hive.py')\\ntext = path.read_text()\\nold = \\\"        exp.Select: transforms.preprocess(\\\\n            [\\\\n                transforms.eliminate_qualify,\\\\n                transforms.eliminate_distinct_on,\\\\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\\\\n                transforms.any_to_exists,\\\\n            ]\\\\n        ),\\\\n        exp.StrPosition: lambda self, e: strposition_sql(\\\\n\\\"\\nnew = \\\"        exp.Select: transforms.preprocess(\\\\n            [\\\\n                transforms.eliminate_qualify,\\\\n                transforms.eliminate_distinct_on,\\\\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\\\\n                transforms.any_to_exists,\\\\n            ]\\\\n        ),\\\\n        exp.StabilityProperty: lambda self, e: (\\\\n            'DETERMINISTIC' if e.name == 'IMMUTABLE' else 'NOT DETERMINISTIC'\\\\n        ),\\\\n        exp.StrPosition: lambda self, e: strposition_sql(\\\\n\\\"\\nif old not in text:\\n    raise SystemExit('pattern not found')\\npath.write_text(text.replace(old, new))\\nPY\\npython - <<'PY'\\nimport sqlglot\\nsql = \\\"CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\\\"\\nfor d in (\\\"hive\\\", \\\"spark\\\", \\\"databricks\\\"):\\n    print(d, '->', sqlglot.parse_one(sql, read=d).sql(dialect=d))\\nsql2 = \\\"CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\\\"\\nfor d in (\\\"hive\\\", \\\"spark\\\", \\\"databricks\\\"):\\n    print(d, '->', sqlglot.parse_one(sql2, read=d).sql(dialect=d))\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_4lK9MROjxRMNnqDuuXMujYAd",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "message",
+              "parts": [
+                270
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "84b940eb52d7109c955ea46fb7bb12a1576bea49abc0c2e2d900991415b260cc"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nfrom pathlib import Path\npath = Path('sqlglot/generators/hive.py')\ntext = path.read_text()\nold = \"        exp.Select: transforms.preprocess(\\n            [\\n                transforms.eliminate_qualify,\\n                transforms.eliminate_distinct_on,\\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\\n                transforms.any_to_exists,\\n            ]\\n        ),\\n        exp.StrPosition: lambda self, e: strposition_sql(\\n\"\nnew = \"        exp.Select: transforms.preprocess(\\n            [\\n                transforms.eliminate_qualify,\\n                transforms.eliminate_distinct_on,\\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\\n                transforms.any_to_exists,\\n            ]\\n        ),\\n        exp.StabilityProperty: lambda self, e: (\\n            'DETERMINISTIC' if e.name == 'IMMUTABLE' else 'NOT DETERMINISTIC'\\n        ),\\n        exp.StrPosition: lambda self, e: strposition_sql(\\n\"\nif old not in text:\n    raise SystemExit('pattern not found')\npath.write_text(text.replace(old, new))\nPY\npython - <<'PY'\nimport sqlglot\nsql = \"CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\"\nfor d in (\"hive\", \"spark\", \"databricks\"):\n    print(d, '->', sqlglot.parse_one(sql, read=d).sql(dialect=d))\nsql2 = \"CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\"\nfor d in (\"hive\", \"spark\", \"databricks\"):\n    print(d, '->', sqlglot.parse_one(sql2, read=d).sql(dialect=d))\nPY",
+            "tool_call_id": "call_4lK9MROjxRMNnqDuuXMujYAd"
+          }
+        ],
+        "response": {
+          "id": "resp_0f8bda26c79e664f006afa7eb219e087d28f2b7df3c97bb663",
+          "created": 1794801330,
+          "model": "gpt-5.4-mini",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "THOUGHT: The cleanest fix is to add `exp.StabilityProperty` handling for the Hive generator too, and because Spark/Databricks inherit from Hive, they\u2019ll pick it up automatically. I\u2019ll patch HiveGenerator\u2019s TRANSFORMS and then verify round-tripping on the three dialects.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/generators/hive.py')\\ntext = path.read_text()\\nold = \\\"        exp.Select: transforms.preprocess(\\\\n            [\\\\n                transforms.eliminate_qualify,\\\\n                transforms.eliminate_distinct_on,\\\\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\\\\n                transforms.any_to_exists,\\\\n            ]\\\\n        ),\\\\n        exp.StrPosition: lambda self, e: strposition_sql(\\\\n\\\"\\nnew = \\\"        exp.Select: transforms.preprocess(\\\\n            [\\\\n                transforms.eliminate_qualify,\\\\n                transforms.eliminate_distinct_on,\\\\n                partial(transforms.unnest_to_explode, unnest_using_arrays_zip=False),\\\\n                transforms.any_to_exists,\\\\n            ]\\\\n        ),\\\\n        exp.StabilityProperty: lambda self, e: (\\\\n            'DETERMINISTIC' if e.name == 'IMMUTABLE' else 'NOT DETERMINISTIC'\\\\n        ),\\\\n        exp.StrPosition: lambda self, e: strposition_sql(\\\\n\\\"\\nif old not in text:\\n    raise SystemExit('pattern not found')\\npath.write_text(text.replace(old, new))\\nPY\\npython - <<'PY'\\nimport sqlglot\\nsql = \\\"CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\\\"\\nfor d in (\\\"hive\\\", \\\"spark\\\", \\\"databricks\\\"):\\n    print(d, '->', sqlglot.parse_one(sql, read=d).sql(dialect=d))\\nsql2 = \\\"CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\\\"\\nfor d in (\\\"hive\\\", \\\"spark\\\", \\\"databricks\\\"):\\n    print(d, '->', sqlglot.parse_one(sql2, read=d).sql(dialect=d))\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_4lK9MROjxRMNnqDuuXMujYAd",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "message",
+                        "parts": [
+                          270
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "84b940eb52d7109c955ea46fb7bb12a1576bea49abc0c2e2d900991415b260cc"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 522,
+            "prompt_tokens": 13336,
+            "total_tokens": 13858,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 0,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 0,
+              "cached_tokens": 11008,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 0,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0049206,
+        "timestamp": 1794801333.094863
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n'CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col' contains unsupported syntax. Falling back to parsing as a 'Command'.\n'CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col' contains unsupported syntax. Falling back to parsing as a 'Command'.\n'CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col' contains unsupported syntax. Falling back to parsing as a 'Command'.\nhive -> CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC AS RETURN col\nspark -> CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\ndatabricks -> CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\nhive -> CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\nspark -> CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\ndatabricks -> CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n'CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col' contains unsupported syntax. Falling back to parsing as a 'Command'.\n'CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col' contains unsupported syntax. Falling back to parsing as a 'Command'.\n'CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col' contains unsupported syntax. Falling back to parsing as a 'Command'.\nhive -> CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC AS RETURN col\nspark -> CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\ndatabricks -> CREATE FUNCTION f(col STRING) RETURNS STRING DETERMINISTIC RETURN col\nhive -> CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\nspark -> CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\ndatabricks -> CREATE FUNCTION f(col STRING) RETURNS STRING NOT DETERMINISTIC RETURN col\n",
+        "returncode": 0,
+        "timestamp": 1794801334.3004262,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_4lK9MROjxRMNnqDuuXMujYAd",
+      "role": "tool"
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1"
+}

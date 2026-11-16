@@ -1,0 +1,33 @@
+diff --git a/sqlglot/parsers/teradata.py b/sqlglot/parsers/teradata.py
+index 13659b6..a445bac 100644
+--- a/sqlglot/parsers/teradata.py
++++ b/sqlglot/parsers/teradata.py
+@@ -194,6 +194,28 @@ class TeradataParser(parser.Parser):
+             any_token=any_token,
+         )
+ 
++    def _parse_window(self, this: exp.Expr | None, alias: bool = False) -> exp.Expr | None:
++        result = super()._parse_window(this, alias)
++
++        if (
++            isinstance(result, exp.Window)
++            and isinstance(this, (exp.Sum, exp.Avg, exp.Count, exp.Min, exp.Max))
++            and result.args.get("order")
++            and not result.args.get("spec")
++        ):
++            result.set(
++                "spec",
++                exp.WindowSpec(
++                    kind="ROWS",
++                    start="UNBOUNDED",
++                    start_side="PRECEDING",
++                    end="UNBOUNDED",
++                    end_side="FOLLOWING",
++                ),
++            )
++
++        return result
++
+     def _parse_column_ops(self, this: exp.Expr | None) -> exp.Expr | None:
+         this = super()._parse_column_ops(this)
+ 

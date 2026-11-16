@@ -1,0 +1,47 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 023304e..c9ddb71 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1961,6 +1961,8 @@ class Generator:
+         this = expression.this
+         if this and this.is_string:
+             return maybe_parse(this.name).sql(self.dialect)
++        if self.dialect == "snowflake":
++            return self.func("IDENTIFIER", this)
+         self.unsupported("IDENTIFIER() with non-literal arguments is not supported")
+         return self.func("IDENTIFIER", this)
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2a87abc..3c2ca68 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6558,11 +6558,14 @@ class Parser:
+         )
+ 
+     def _parse_atom(self) -> exp.Expr | None:
+-        if (
+-            self._curr.token_type in self.IDENTIFIER_TOKENS
+-            and (column := self._parse_column()) is not None
+-        ):
+-            return column
++        if self._curr.token_type in self.IDENTIFIER_TOKENS:
++            index = self._index
++            column = self._parse_column()
++            if column is not None:
++                if isinstance(column, exp.DynamicIdentifier) and self._curr and self._curr.token_type == TokenType.L_PAREN:
++                    self._retreat(index)
++                else:
++                    return column
+ 
+         token = self._curr
+         token_type = token.token_type
+@@ -8478,6 +8481,9 @@ class Parser:
+             return this
+ 
+         if self._match(TokenType.L_PAREN):
++            if isinstance(this, exp.DynamicIdentifier):
++                self._retreat(self._index - 1)
++                return this
+             aliases = self.expression(
+                 exp.Aliases(
+                     this=this, expressions=self._parse_csv(lambda: self._parse_id_var(any_token))

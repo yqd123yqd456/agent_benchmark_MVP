@@ -1,0 +1,95 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index a0d0841..228b917 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -2003,12 +2003,12 @@ def encode_decode_sql(
+ 
+ 
+ def min_or_least(self: Generator, expression: exp.Min) -> str:
+-    name = "LEAST" if expression.expressions else "MIN"
++    name = "LEAST" if expression.expressions and not expression.args.get("count") else "MIN"
+     return rename_func(name)(self, expression)
+ 
+ 
+ def max_or_greatest(self: Generator, expression: exp.Max) -> str:
+-    name = "GREATEST" if expression.expressions else "MAX"
++    name = "GREATEST" if expression.expressions and not expression.args.get("count") else "MAX"
+     return rename_func(name)(self, expression)
+ 
+ 
+diff --git a/sqlglot/expressions/aggregate.py b/sqlglot/expressions/aggregate.py
+index 7dad9a4..1d0d936 100644
+--- a/sqlglot/expressions/aggregate.py
++++ b/sqlglot/expressions/aggregate.py
+@@ -180,7 +180,7 @@ class LogicalOr(Expression, AggFunc):
+ 
+ 
+ class Max(Expression, AggFunc):
+-    arg_types = {"this": True, "expressions": False}
++    arg_types = {"this": True, "count": False, "expressions": False}
+     is_var_len_args = True
+ 
+ 
+@@ -189,7 +189,7 @@ class Median(Expression, AggFunc):
+ 
+ 
+ class Min(Expression, AggFunc):
+-    arg_types = {"this": True, "expressions": False}
++    arg_types = {"this": True, "count": False, "expressions": False}
+     is_var_len_args = True
+ 
+ 
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index f7ea401..6d0155e 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -110,6 +110,25 @@ _parse_regexp_full_match = binary_range_parser(exp.RegexpFullMatch)
+ 
+ 
+ class DuckDBParser(parser.Parser):
++    def _parse_min_max(self, func: type[exp.Min] | type[exp.Max]) -> exp.Expr:
++        is_distinct = self._match(TokenType.DISTINCT)
++        if not is_distinct:
++            self._match(TokenType.ALL)
++
++        this = self._parse_lambda()
++        count = None
++        expressions = []
++
++        if self._match(TokenType.COMMA):
++            count = self._parse_lambda()
++            if self._match(TokenType.COMMA):
++                expressions = self._parse_function_args()
++
++        if is_distinct and this:
++            this = self.expression(exp.Distinct(expressions=[this]))
++
++        return func(this=this, count=count, expressions=expressions)
++
+     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
+ 
+     MAP_KEYS_ARE_ARBITRARY_EXPRESSIONS = True
+@@ -265,6 +284,8 @@ class DuckDBParser(parser.Parser):
+         "QUANTILE": lambda self: self._parse_distinct_arg_function(exp.Quantile),
+         "QUANTILE_CONT": lambda self: self._parse_distinct_arg_function(exp.PercentileCont),
+         "QUANTILE_DISC": lambda self: self._parse_distinct_arg_function(exp.PercentileDisc),
++        "MIN": lambda self: self._parse_min_max(exp.Min),
++        "MAX": lambda self: self._parse_min_max(exp.Max),
+     }
+ 
+     NO_PAREN_FUNCTION_PARSERS = {
+diff --git a/sqlglot/typing/duckdb.py b/sqlglot/typing/duckdb.py
+index 46fb61b..d98ee81 100644
+--- a/sqlglot/typing/duckdb.py
++++ b/sqlglot/typing/duckdb.py
+@@ -138,6 +138,10 @@ EXPRESSION_METADATA = {
+             exp.Mode,
+         }
+     },
++    **{
++        expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this", array=bool(e.args.get("count")))}
++        for expr_type in {exp.Min, exp.Max}
++    },
+     exp.Add: {"annotator": _annotate_add_sub},
+     exp.Sub: {"annotator": _annotate_add_sub},
+     exp.AtTimeZone: {"annotator": _annotate_at_time_zone},
