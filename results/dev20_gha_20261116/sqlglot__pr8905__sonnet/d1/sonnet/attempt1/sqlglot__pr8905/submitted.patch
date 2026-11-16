@@ -1,0 +1,35 @@
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 589899e..47028be 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -70,6 +70,30 @@ class DatabricksGenerator(SparkGenerator):
+         exp.DType.NULL: "VOID",
+     }
+ 
++    def datatype_sql(self, expression: exp.DataType) -> str:
++        this = expression.this
++        params = expression.expressions
++        if (
++            params
++            and isinstance(this, exp.DType)
++            and self.TYPE_MAPPING.get(this, this.value)
++            in ("TIMESTAMP", "TIMESTAMP_NTZ", "TIMESTAMP_LTZ")
++        ):
++            # Databricks only accepts a parameterless TIMESTAMP or a precision from 6 to 9
++            param = params[0]
++            value = param.this if isinstance(param, exp.DataTypeParam) else param
++            if (
++                len(params) == 1
++                and isinstance(value, exp.Literal)
++                and not value.is_string
++                and value.is_number
++                and not 6 <= value.to_py() <= 9
++            ):
++                expression = expression.copy()
++                expression.set("expressions", None)
++
++        return super().datatype_sql(expression)
++
+     def create_sql(self, expression: exp.Create) -> str:
+         body = expression.expression
+         if (

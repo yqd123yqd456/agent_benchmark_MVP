@@ -1,0 +1,29 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 90037e4..192f0cd 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -3850,6 +3850,24 @@ class DuckDB(Dialect):
+             return super().hexstring_sql(expression, binary_function_repr="UNHEX")
+ 
+         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
++            week_unit = expression.args.get("unit")
++            if isinstance(week_unit, exp.WeekStart):
++                start_dow = _week_unit_to_dow(week_unit)
++                if start_dow is not None:
++                    date = expression.this
++                    trunc = _build_week_trunc_expression(date, start_dow)
++                    if start_dow == 1:
++                        return self.sql(trunc)
++
++                    shift_days = 1 if start_dow == 7 else 1 - start_dow
++                    shifted_back = exp.DateAdd(
++                        this=trunc,
++                        expression=exp.Interval(
++                            this=exp.Literal.string(str(-shift_days)), unit=exp.var("DAY")
++                        ),
++                    )
++                    return self.sql(exp.cast(shifted_back, exp.DType.DATE))
++
+             unit = unit_to_str(expression)
+             date = expression.this
+             result = self.func("DATE_TRUNC", unit, date)

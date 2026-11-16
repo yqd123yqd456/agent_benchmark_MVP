@@ -1,0 +1,31 @@
+diff --git a/sqlglot/generators/hive.py b/sqlglot/generators/hive.py
+index fad89c3..2c5d188 100644
+--- a/sqlglot/generators/hive.py
++++ b/sqlglot/generators/hive.py
+@@ -275,6 +275,9 @@ class HiveGenerator(generator.Generator):
+     TRANSFORMS = {
+         **generator.Generator.TRANSFORMS,
+         exp.Property: property_sql,
++        exp.StabilityProperty: lambda self, e: (
++            "DETERMINISTIC" if e.name == "IMMUTABLE" else "NOT DETERMINISTIC"
++        ),
+         exp.AnyValue: rename_func("FIRST"),
+         exp.ApproxDistinct: approx_count_distinct_sql,
+         exp.ArgMax: arg_max_or_min_no_count("MAX_BY"),
+diff --git a/sqlglot/parsers/hive.py b/sqlglot/parsers/hive.py
+index 2ac5f81..2f77e90 100644
+--- a/sqlglot/parsers/hive.py
++++ b/sqlglot/parsers/hive.py
+@@ -242,6 +242,12 @@ class HiveParser(parser.Parser):
+             exp.AlterColumn(this=this, rename_to=column_new, dtype=dtype, comment=comment)
+         )
+ 
++    def _parse_property(self) -> exp.Expr | list[exp.Expr] | None:
++        if self._match_text_seq("NOT", "DETERMINISTIC"):
++            return self.expression(exp.StabilityProperty(this=exp.Literal.string("VOLATILE")))
++
++        return super()._parse_property()
++
+     def _parse_using_property(self) -> exp.Property:
+         if self._match_texts(("JAR", "FILE", "ARCHIVE")):
+             kind = self._prev.text.upper()

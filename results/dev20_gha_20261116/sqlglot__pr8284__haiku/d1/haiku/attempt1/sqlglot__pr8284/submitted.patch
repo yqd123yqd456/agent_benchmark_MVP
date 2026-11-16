@@ -1,0 +1,44 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 46524c0..66815a9 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -514,6 +514,10 @@ class Parser:
+         TokenType.SIMPLEAGGREGATEFUNCTION,
+     }
+ 
++    # Quoted type names that must be kept as user-defined types rather than resolved
++    # to a builtin type, e.g. Postgres' one-byte "char" type, which differs from CHAR
++    QUOTED_USER_DEFINED_TYPES: t.ClassVar[t.Set[str]] = set()
++
+     TYPE_TOKENS: t.ClassVar = {
+         TokenType.BIT,
+         TokenType.BOOLEAN,
+@@ -6511,7 +6515,13 @@ class Parser:
+                 except TokenError:
+                     tokens = None
+ 
+-                if tokens and (type_token := tokens[0].token_type) in self.TYPE_TOKENS:
++                if (
++                    self.dialect.SUPPORTS_USER_DEFINED_TYPES
++                    and identifier.quoted
++                    and identifier.name in self.QUOTED_USER_DEFINED_TYPES
++                ):
++                    this = self._parse_user_defined_type(identifier)
++                elif tokens and (type_token := tokens[0].token_type) in self.TYPE_TOKENS:
+                     if len(tokens) > 1:
+                         return exp.DataType.from_str(identifier.name, dialect=self.dialect)
+                 elif self.dialect.SUPPORTS_USER_DEFINED_TYPES:
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index f25fe6a..b50c8a0 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -86,6 +86,9 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
+ class PostgresParser(parser.Parser):
+     SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT = True
+ 
++    # "char" (quoted) is a one-byte type, distinct from CHAR (bpchar)
++    QUOTED_USER_DEFINED_TYPES = {"char"}
++
+     PROPERTY_PARSERS = {
+         **{k: v for k, v in parser.Parser.PROPERTY_PARSERS.items() if k != "INPUT"},
+         "SET": lambda self: self.expression(exp.SetConfigProperty(this=self._parse_set())),

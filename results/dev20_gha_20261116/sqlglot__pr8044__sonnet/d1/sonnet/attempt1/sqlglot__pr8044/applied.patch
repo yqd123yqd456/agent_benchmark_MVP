@@ -1,0 +1,93 @@
+diff --git a/sqlglot/generators/trino.py b/sqlglot/generators/trino.py
+index a887e7d..df2f486 100644
+--- a/sqlglot/generators/trino.py
++++ b/sqlglot/generators/trino.py
+@@ -52,6 +52,24 @@ class TrinoGenerator(PrestoGenerator):
+         exp.JSONPathSubscript,
+     }
+ 
++    def _ifblock_branches(self, expression: exp.IfBlock, keyword: str = "IF") -> str:
++        def branch(block: exp.Expr | None) -> str:
++            statements = block.expressions if isinstance(block, exp.Block) else []
++            return "".join(f" {self.sql(statement)};" for statement in statements)
++
++        sql = f"{keyword} {self.sql(expression, 'this')} THEN{branch(expression.args.get('true'))}"
++
++        false = expression.args.get("false")
++        if isinstance(false, exp.IfBlock):
++            sql = f"{sql} {self._ifblock_branches(false, 'ELSEIF')}"
++        elif false:
++            sql = f"{sql} ELSE{branch(false)}"
++
++        return sql
++
++    def ifblock_sql(self, expression: exp.IfBlock) -> str:
++        return f"{self._ifblock_branches(expression)} END IF"
++
+     def functionspecification_sql(self, expression: exp.FunctionSpecification) -> str:
+         characteristics = expression.args.get("characteristics")
+         characteristics_sql = (
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index 7e60bd7..2a16519 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -148,6 +148,9 @@ class TrinoParser(PrestoParser):
+         if self._match_text_seq("RETURN"):
+             return self.expression(exp.Return(this=self._parse_disjunction()))
+ 
++        if self._match_text_seq("IF"):
++            return self._parse_routine_if()
++
+         if self._match(TokenType.DECLARE):
+             return self._parse_declare()
+ 
+@@ -156,3 +159,49 @@ class TrinoParser(PrestoParser):
+ 
+         self.raise_error("Expected routine statement")
+         return None
++
++    def _parse_routine_if(self, _nested: bool = False) -> exp.IfBlock:
++        # https://trino.io/docs/current/udf/sql/if.html
++        # IF <cond> THEN <stmts> [ELSEIF <cond> THEN <stmts>]... [ELSE <stmts>] END IF
++        # The IF token has already been consumed; an ELSEIF is parsed as a nested IfBlock
++        # in the "false" slot, so only the outermost call consumes the closing END IF.
++        this = self._parse_disjunction()
++        self._match_text_seq("THEN")
++        true = self._parse_routine_branch()
++
++        false: exp.Expr | None = None
++        if self._match_text_seq("ELSEIF"):
++            false = self._parse_routine_if(_nested=True)
++        elif self._match(TokenType.ELSE):
++            false = self._parse_routine_branch()
++
++        if not _nested:
++            if not (self._match(TokenType.END) and self._match_text_seq("IF")):
++                self.raise_error("Expected END IF")
++
++        return self.expression(exp.IfBlock(this=this, true=true, false=false))
++
++    def _parse_routine_branch(self) -> exp.Block:
++        statements: list[exp.Expr] = []
++
++        while True:
++            if not self._curr:
++                if self._chunk_index >= len(self._chunks):
++                    self.raise_error("Unexpected end of routine body")
++                    break
++
++                self._advance_chunk()
++            elif self._match(TokenType.SEMICOLON):
++                continue
++            elif self._curr.token_type in (TokenType.ELSE, TokenType.END) or self._match_text_seq(
++                "ELSEIF", advance=False
++            ):
++                break
++            else:
++                statement = self._parse_routine_statement()
++                if not statement:
++                    break
++
++                statements.append(statement)
++
++        return self.expression(exp.Block(expressions=statements))

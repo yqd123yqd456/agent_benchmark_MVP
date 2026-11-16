@@ -1,0 +1,64 @@
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index b6de124..f5e1c6b 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -413,6 +413,25 @@ class Postgres(Dialect):
+     class Parser(parser.Parser):
+         SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT = True
+ 
++        def _parse_function_parameter(self) -> t.Optional[exp.Expression]:
++            if self._curr and self._curr.text.upper() in ("IN", "OUT", "INOUT", "VARIADIC"):
++                index = self._index
++                arg_mode = self._curr.text.upper()
++                self._advance()
++                parameter = self._parse_column_def(
++                    this=self._parse_id_var(), computed_column=False
++                )
++
++                # A mode is only unambiguous when followed by both a name and a type.
++                # Otherwise, the mode-like word is itself the parameter name.
++                if isinstance(parameter, exp.ColumnDef) and parameter.args.get("kind"):
++                    parameter.set("arg_mode", arg_mode)
++                    return parameter
++
++                self._retreat(index)
++
++            return self._parse_column_def(this=self._parse_id_var(), computed_column=False)
++
+         PROPERTY_PARSERS = {
+             **parser.Parser.PROPERTY_PARSERS,
+             "SET": lambda self: self.expression(exp.SetConfigProperty, this=self._parse_set()),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 0e0f965..e33804c 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -1835,6 +1835,7 @@ class ColumnDef(Expression):
+         "this": True,
+         "kind": False,
+         "constraints": False,
++        "arg_mode": False,
+         "exists": False,
+         "position": False,
+         "default": False,
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 10ab958..7385f65 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1061,6 +1061,8 @@ class Generator(metaclass=_Generator):
+         kind = self.sql(expression, "kind")
+         constraints = self.expressions(expression, key="constraints", sep=" ", flat=True)
+         exists = "IF NOT EXISTS " if expression.args.get("exists") else ""
++        arg_mode = expression.args.get("arg_mode")
++        arg_mode = f"{arg_mode} " if arg_mode else ""
+         kind = f"{sep}{kind}" if kind else ""
+         constraints = f" {constraints}" if constraints else ""
+         position = self.sql(expression, "position")
+@@ -1069,7 +1071,7 @@ class Generator(metaclass=_Generator):
+         if expression.find(exp.ComputedColumnConstraint) and not self.COMPUTED_COLUMN_WITH_TYPE:
+             kind = ""
+ 
+-        return f"{exists}{column}{kind}{constraints}{position}"
++        return f"{exists}{arg_mode}{column}{kind}{constraints}{position}"
+ 
+     def columnconstraint_sql(self, expression: exp.ColumnConstraint) -> str:
+         this = self.sql(expression, "this")

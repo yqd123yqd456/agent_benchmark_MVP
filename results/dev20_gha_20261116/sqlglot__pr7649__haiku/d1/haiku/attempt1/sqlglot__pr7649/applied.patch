@@ -1,0 +1,101 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 7397984..a6e9272 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3108,8 +3108,17 @@ class Generator:
+         return f" {options}" if options else ""
+ 
+     def for_modifiers(self, expression: exp.Expr) -> str:
+-        for_modifiers = self.expressions(expression, key="for_")
+-        return f"{self.sep()}FOR XML{self.seg(for_modifiers)}" if for_modifiers else ""
++        sqls = []
++        for key, mode in (("for_", "XML"), ("for_json", "JSON")):
++            options = self.expressions(expression, key=key)
++            if options:
++                sqls.append(f"{self.sep()}FOR {mode}{self.seg(options)}")
++
++        browse = self.sql(expression, "for_browse")
++        if browse:
++            sqls.append(f"{self.sep()}FOR {browse}")
++
++        return "".join(sqls)
+ 
+     def queryoption_sql(self, expression: exp.QueryOption) -> str:
+         self.unsupported("Unsupported query option.")
+diff --git a/sqlglot/parsers/tsql.py b/sqlglot/parsers/tsql.py
+index 1fb6146..0b7c460 100644
+--- a/sqlglot/parsers/tsql.py
++++ b/sqlglot/parsers/tsql.py
+@@ -107,6 +107,15 @@ XML_OPTIONS: parser.OPTIONS_TYPE = {
+ }
+ 
+ 
++JSON_OPTIONS: parser.OPTIONS_TYPE = {
++    "AUTO": tuple(),
++    "PATH": tuple(),
++    "ROOT": tuple(),
++    "INCLUDE_NULL_VALUES": tuple(),
++    "WITHOUT_ARRAY_WRAPPER": tuple(),
++}
++
++
+ OPTIONS_THAT_REQUIRE_EQUAL = ("MAX_GRANT_PERCENT", "MIN_GRANT_PERCENT", "LABEL")
+ 
+ 
+@@ -318,7 +327,7 @@ class TSQLParser(parser.Parser):
+     QUERY_MODIFIER_PARSERS = {
+         **parser.Parser.QUERY_MODIFIER_PARSERS,
+         TokenType.OPTION: lambda self: ("options", self._parse_options()),
+-        TokenType.FOR: lambda self: ("for_", self._parse_for()),
++        TokenType.FOR: lambda self: self._parse_for(),
+     }
+ 
+     # T-SQL does not allow BEGIN to be used as an identifier
+@@ -501,19 +510,38 @@ class TSQLParser(parser.Parser):
+ 
+         return exp.XMLKeyValueOption(this=this, expression=expression)
+ 
+-    def _parse_for(self) -> list[exp.Expr] | None:
+-        if not self._match_pair(TokenType.FOR, TokenType.XML):
+-            return None
++    def _parse_for(self) -> tuple[str, t.Any]:
++        if self._match_pair(TokenType.FOR, TokenType.XML):
+ 
+-        def _parse_for_xml() -> exp.Expr | None:
+-            return self.expression(
+-                exp.QueryOption(
+-                    this=self._parse_var_from_options(XML_OPTIONS, raise_unmatched=False)
+-                    or self._parse_xml_key_value_option()
++            def _parse_for_xml() -> exp.Expr | None:
++                return self.expression(
++                    exp.QueryOption(
++                        this=self._parse_var_from_options(XML_OPTIONS, raise_unmatched=False)
++                        or self._parse_xml_key_value_option()
++                    )
+                 )
++
++            return "for_", self._parse_csv(_parse_for_xml)
++
++        if self._match_pair(TokenType.FOR, TokenType.JSON):
++            return "for_json", self._parse_csv(self._parse_for_json_option)
++
++        if self._match_text_seq("FOR", "BROWSE"):
++            return "for_browse", self.expression(exp.QueryOption(this=exp.var("BROWSE")))
++
++        return "for_", None
++
++    def _parse_for_json_option(self) -> exp.QueryOption | None:
++        option = self._parse_var_from_options(JSON_OPTIONS, raise_unmatched=False)
++        if not option:
++            return None
++
++        if option.name in ("PATH", "ROOT") and self._match(TokenType.L_PAREN, advance=False):
++            option = exp.XMLKeyValueOption(
++                this=option, expression=self._parse_wrapped(self._parse_string)
+             )
+ 
+-        return self._parse_csv(_parse_for_xml)
++        return self.expression(exp.QueryOption(this=option))
+ 
+     def _parse_projections(
+         self,

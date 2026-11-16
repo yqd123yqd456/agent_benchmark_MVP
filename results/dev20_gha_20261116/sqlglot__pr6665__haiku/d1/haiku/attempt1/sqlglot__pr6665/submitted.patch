@@ -1,0 +1,41 @@
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index 4668208..f416b31 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -41,7 +41,10 @@ class Resolver:
+         """
+         column_name = column if isinstance(column, str) else column.name
+ 
+-        table_name = self._get_table_name_from_sources(column_name)
++        table_name = self._get_unnest_alias_source_name(column_name)
++
++        if not table_name:
++            table_name = self._get_table_name_from_sources(column_name)
+ 
+         if not table_name and isinstance(column, exp.Column):
+             # Fall-back case: If we couldn't find the `table_name` from ALL of the sources,
+@@ -82,6 +85,24 @@ class Resolver:
+ 
+         return exp.to_identifier(table_name)
+ 
++    def _get_unnest_alias_source_name(self, column_name: str) -> t.Optional[str]:
++        """
++        [BigQuery] An UNNEST alias, e.g. `FROM UNNEST(...) AS x`, is itself a value that can be
++        referenced directly as `x`. Such a reference takes precedence over same-named columns of other sources.
++        """
++        if not self.dialect.UNNEST_COLUMN_ONLY:
++            return None
++
++        for name, source in self.scope.sources.items():
++            if (
++                isinstance(source, Scope)
++                and isinstance(source.expression, exp.Unnest)
++                and column_name in source.expression.named_selects
++            ):
++                return name
++
++        return None
++
+     @property
+     def all_columns(self) -> t.Set[str]:
+         """All available columns of all sources in this scope"""

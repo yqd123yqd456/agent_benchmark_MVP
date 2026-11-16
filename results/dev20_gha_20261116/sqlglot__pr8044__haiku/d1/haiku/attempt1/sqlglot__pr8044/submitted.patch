@@ -1,0 +1,104 @@
+diff --git a/sqlglot/generators/trino.py b/sqlglot/generators/trino.py
+index a887e7d..20b080a 100644
+--- a/sqlglot/generators/trino.py
++++ b/sqlglot/generators/trino.py
+@@ -64,6 +64,23 @@ class TrinoGenerator(PrestoGenerator):
+         body = self.sql(expression, "expression")
+         return f"FUNCTION {self.sql(expression, 'this')}{characteristics_sql}{with_sql} {body}"
+ 
++    def ifblock_sql(self, expression: exp.IfBlock) -> str:
++        branches = []
++        keyword = "IF"
++        node: exp.Expr | None = expression
++
++        while isinstance(node, exp.IfBlock):
++            condition = self.sql(node, "this")
++            true = self.sql(node, "true")
++            branches.append(f"{keyword} {condition} THEN {true}")
++            keyword = "ELSEIF"
++            node = node.args.get("false")
++
++        if node:
++            branches.append(f"ELSE {self.sql(node)}")
++
++        return "; ".join(branches) + "; END IF"
++
+     def jsonextract_sql(self, expression: exp.JSONExtract) -> str:
+         if not expression.args.get("json_query"):
+             return super().jsonextract_sql(expression)
+diff --git a/sqlglot/parsers/trino.py b/sqlglot/parsers/trino.py
+index 7e60bd7..4aa6f05 100644
+--- a/sqlglot/parsers/trino.py
++++ b/sqlglot/parsers/trino.py
+@@ -154,5 +154,71 @@ class TrinoParser(PrestoParser):
+         if self._match(TokenType.SET):
+             return self._parse_set()
+ 
++        if self._match_text_seq("IF"):
++            return self._parse_routine_if()
++
+         self.raise_error("Expected routine statement")
+         return None
++
++    def _is_routine_branch_end(self) -> bool:
++        # Tokens that terminate a branch of an IF statement; "ELSEIF"/"IF" are not keywords here
++        return (
++            self._match(TokenType.END, advance=False)
++            or self._match(TokenType.ELSE, advance=False)
++            or self._match_text_seq("ELSEIF", advance=False)
++        )
++
++    def _parse_routine_branch(self) -> exp.Block:
++        statements: list[exp.Expr] = []
++
++        while True:
++            # Semicolons delimit chunks, so a statement ends when the current chunk is exhausted
++            if not self._curr:
++                if self._chunk_index >= len(self._chunks):
++                    self.raise_error("Unexpected end of routine body")
++                    break
++
++                self._advance_chunk()
++                continue
++
++            if self._is_routine_branch_end():
++                break
++
++            statement = self._parse_routine_statement()
++            if not statement:
++                break
++
++            statements.append(statement)
++
++        return self.expression(exp.Block(expressions=statements))
++
++    def _parse_routine_if(self) -> exp.IfBlock:
++        # IF <condition> THEN <stmts> [ELSEIF <condition> THEN <stmts>]... [ELSE <stmts>] END IF
++        # Each ELSEIF is represented as a nested IfBlock in the previous one's `false` arg,
++        # while ELSE bodies are always wrapped in a Block, so the two stay distinguishable.
++        root: exp.IfBlock | None = None
++        parent: exp.IfBlock | None = None
++
++        while True:
++            condition = self._parse_disjunction()
++            self._match(TokenType.THEN)
++            node = self.expression(exp.IfBlock(this=condition, true=self._parse_routine_branch()))
++
++            if parent:
++                parent.set("false", node)
++            else:
++                root = node
++            parent = node
++
++            if self._match_text_seq("ELSEIF"):
++                continue
++
++            if self._match(TokenType.ELSE):
++                node.set("false", self._parse_routine_branch())
++
++            break
++
++        if not (self._match(TokenType.END) and self._match_text_seq("IF")):
++            self.raise_error("Expected END IF")
++
++        return root  # type: ignore[return-value]

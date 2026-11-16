@@ -1,0 +1,37 @@
+diff --git a/sqlglot/generators/exasol.py b/sqlglot/generators/exasol.py
+index cd44625..af122e1 100644
+--- a/sqlglot/generators/exasol.py
++++ b/sqlglot/generators/exasol.py
+@@ -55,11 +55,29 @@ def _add_local_prefix_for_aliases(expression: exp.Expr) -> exp.Expr:
+ 
+         def prefix_local(node: exp.Expr, visible_aliases: dict[str, bool]) -> exp.Expr:
+             if isinstance(node, exp.Column) and not node.table:
++                # Unquoted identifiers are case-insensitive in Exasol, so an unquoted
++                # reference matches an unquoted alias regardless of casing. The alias
++                # is emitted as written in the select list.
++                ref_quoted = bool(node.this.args.get("quoted"))
+                 if node.name in visible_aliases:
+-                    return exp.Column(
+-                        this=exp.to_identifier(node.name, quoted=visible_aliases[node.name]),
+-                        table=exp.to_identifier("LOCAL", quoted=False),
++                    alias_name = node.name
++                elif not ref_quoted:
++                    alias_name = next(
++                        (
++                            name
++                            for name, quoted in visible_aliases.items()
++                            if not quoted and name.upper() == node.name.upper()
++                        ),
++                        None,
+                     )
++                    if alias_name is None:
++                        return node
++                else:
++                    return node
++                return exp.Column(
++                    this=exp.to_identifier(alias_name, quoted=visible_aliases[alias_name]),
++                    table=exp.to_identifier("LOCAL", quoted=False),
++                )
+             return node
+ 
+         for key in ("where", "group", "having"):

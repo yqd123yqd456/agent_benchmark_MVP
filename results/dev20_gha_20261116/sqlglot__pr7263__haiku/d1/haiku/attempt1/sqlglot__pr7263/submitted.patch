@@ -1,0 +1,42 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 90037e4..97f4e0c 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -3850,8 +3850,36 @@ class DuckDB(Dialect):
+             return super().hexstring_sql(expression, binary_function_repr="UNHEX")
+ 
+         def datetrunc_sql(self, expression: exp.DateTrunc) -> str:
+-            unit = unit_to_str(expression)
++            unit = expression.args.get("unit")
+             date = expression.this
++
++            # BigQuery's DATE_TRUNC(date, WEEK(<day>)) truncates to the most recent <day>,
++            # while DuckDB's DATE_TRUNC('WEEK', ...) always truncates to Monday
++            if isinstance(unit, exp.WeekStart):
++                start_dow = _week_unit_to_dow(unit)
++                if start_dow is not None:
++                    if start_dow == 1:
++                        return self.func("DATE_TRUNC", exp.Literal.string("WEEK"), date)
++
++                    # Sunday (7) is shifted forward by one day, other days are shifted back
++                    # by (start_dow - 1) days, then the shift is undone after truncating
++                    shift_days = 1 if start_dow == 7 else 1 - start_dow
++                    shifted = exp.DateAdd(
++                        this=date,
++                        expression=exp.Interval(
++                            this=exp.Literal.string(str(shift_days)), unit=exp.var("DAY")
++                        ),
++                    )
++                    truncated = exp.DateTrunc(unit=exp.Literal.string("WEEK"), this=shifted)
++                    restored = exp.Add(
++                        this=truncated,
++                        expression=exp.Interval(
++                            this=exp.Literal.string(str(-shift_days)), unit=exp.var("DAY")
++                        ),
++                    )
++                    return self.sql(exp.cast(restored, exp.DType.DATE))
++
++            unit = unit_to_str(expression)
+             result = self.func("DATE_TRUNC", unit, date)
+ 
+             if (
