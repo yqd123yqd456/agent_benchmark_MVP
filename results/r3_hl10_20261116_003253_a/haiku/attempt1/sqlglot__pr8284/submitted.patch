@@ -1,0 +1,59 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 46524c0..e8801dd 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -1935,6 +1935,10 @@ class Parser:
+     # can omit the span unit `DAY TO MINUTE` or `DAY TO SECOND`
+     SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT: t.ClassVar = False
+ 
++    # Quoted type names (e.g. "char") that must be kept as user-defined types, rather than
++    # being resolved to the builtin type they would otherwise tokenize into
++    QUOTED_USER_DEFINED_TYPE_NAMES: t.ClassVar[t.AbstractSet[str]] = frozenset()
++
+     # Whether adjacent string literals like 'foo' 'bar' require a whitespace or comment between them
+     # to be considered valid syntactically. Such expressions evaluate to the strings' concatenation.
+     ADJACENT_STRINGS_CANNOT_BE_CONNECTED: t.ClassVar = False
+@@ -6511,7 +6515,15 @@ class Parser:
+                 except TokenError:
+                     tokens = None
+ 
+-                if tokens and (type_token := tokens[0].token_type) in self.TYPE_TOKENS:
++                is_quoted_udt = (
++                    identifier.quoted and identifier.name in self.QUOTED_USER_DEFINED_TYPE_NAMES
++                )
++
++                if (
++                    tokens
++                    and not is_quoted_udt
++                    and (type_token := tokens[0].token_type) in self.TYPE_TOKENS
++                ):
+                     if len(tokens) > 1:
+                         return exp.DataType.from_str(identifier.name, dialect=self.dialect)
+                 elif self.dialect.SUPPORTS_USER_DEFINED_TYPES:
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index f25fe6a..ca7af9e 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -86,6 +86,9 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
+ class PostgresParser(parser.Parser):
+     SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT = True
+ 
++    # The quoted "char" is a one-byte type, distinct from CHAR (bpchar)
++    QUOTED_USER_DEFINED_TYPE_NAMES = frozenset({"char"})
++
+     PROPERTY_PARSERS = {
+         **{k: v for k, v in parser.Parser.PROPERTY_PARSERS.items() if k != "INPUT"},
+         "SET": lambda self: self.expression(exp.SetConfigProperty(this=self._parse_set())),
+diff --git a/sqlglot/parsers/redshift.py b/sqlglot/parsers/redshift.py
+index 699ba67..ce1b979 100644
+--- a/sqlglot/parsers/redshift.py
++++ b/sqlglot/parsers/redshift.py
+@@ -31,6 +31,8 @@ def _build_date_delta(expr_type: Type[E]) -> t.Callable[[list], E]:
+ 
+ 
+ class RedshiftParser(PostgresParser):
++    QUOTED_USER_DEFINED_TYPE_NAMES = frozenset()
++
+     FUNCTIONS = {
+         **{k: v for k, v in PostgresParser.FUNCTIONS.items() if k != "GET_BIT"},
+         "ADD_MONTHS": lambda args: exp.TsOrDsAdd(

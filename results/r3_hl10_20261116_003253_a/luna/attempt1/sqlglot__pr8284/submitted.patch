@@ -1,0 +1,77 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 46524c0..da80456 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -514,6 +514,8 @@ class Parser:
+         TokenType.SIMPLEAGGREGATEFUNCTION,
+     }
+ 
++    QUOTED_TYPE_NAMES: t.ClassVar[set[str]] = set()
++
+     TYPE_TOKENS: t.ClassVar = {
+         TokenType.BIT,
+         TokenType.BOOLEAN,
+@@ -6506,19 +6508,25 @@ class Parser:
+                 any_token=False, tokens=(TokenType.VAR,)
+             )
+             if isinstance(identifier, exp.Identifier):
+-                try:
+-                    tokens = self.dialect.tokenize(identifier.name)
+-                except TokenError:
+-                    tokens = None
+-
+-                if tokens and (type_token := tokens[0].token_type) in self.TYPE_TOKENS:
+-                    if len(tokens) > 1:
+-                        return exp.DataType.from_str(identifier.name, dialect=self.dialect)
+-                elif self.dialect.SUPPORTS_USER_DEFINED_TYPES:
+-                    this = self._parse_user_defined_type(identifier)
++                if (
++                    identifier.args.get("quoted")
++                    and identifier.name in self.QUOTED_TYPE_NAMES
++                ):
++                    this = exp.DataType(this=exp.DType.USERDEFINED, kind=identifier)
+                 else:
+-                    self._retreat(self._index - 1)
+-                    return None
++                    try:
++                        tokens = self.dialect.tokenize(identifier.name)
++                    except TokenError:
++                        tokens = None
++
++                    if tokens and (type_token := tokens[0].token_type) in self.TYPE_TOKENS:
++                        if len(tokens) > 1:
++                            return exp.DataType.from_str(identifier.name, dialect=self.dialect)
++                    elif self.dialect.SUPPORTS_USER_DEFINED_TYPES:
++                        this = self._parse_user_defined_type(identifier)
++                    else:
++                        self._retreat(self._index - 1)
++                        return None
+             else:
+                 return None
+ 
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index f25fe6a..31411e5 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -84,6 +84,8 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
+ 
+ 
+ class PostgresParser(parser.Parser):
++    QUOTED_TYPE_NAMES = {"char"}
++
+     SUPPORTS_OMITTED_INTERVAL_SPAN_UNIT = True
+ 
+     PROPERTY_PARSERS = {
+diff --git a/sqlglot/parsers/redshift.py b/sqlglot/parsers/redshift.py
+index 699ba67..c274103 100644
+--- a/sqlglot/parsers/redshift.py
++++ b/sqlglot/parsers/redshift.py
+@@ -31,6 +31,8 @@ def _build_date_delta(expr_type: Type[E]) -> t.Callable[[list], E]:
+ 
+ 
+ class RedshiftParser(PostgresParser):
++    QUOTED_TYPE_NAMES = set()
++
+     FUNCTIONS = {
+         **{k: v for k, v in PostgresParser.FUNCTIONS.items() if k != "GET_BIT"},
+         "ADD_MONTHS": lambda args: exp.TsOrDsAdd(

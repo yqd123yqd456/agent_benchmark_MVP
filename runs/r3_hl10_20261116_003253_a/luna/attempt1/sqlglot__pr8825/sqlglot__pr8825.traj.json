@@ -1,0 +1,1861 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.0027822100000000007,
+      "api_calls": 10
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.095,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP/runs/r3_hl10_20261116_003253_a/luna/attempt1/sqlglot__pr8825/sqlglot__pr8825.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "openai/gpt-6-luna",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": null,
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr8825",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..9965ee6 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -48,6 +48,11 @@ class OracleParser(parser.Parser):\n \n     FUNCTIONS = {\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 25.12418435700056,
+      "tool_seconds": 18.62092957799905,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nOracle to DuckDB: `ADD_MONTHS` does not return the last day of the month\n\n```python\nimport sqlglot\nsqlglot.transpile(\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\", read=\"oracle\", write=\"duckdb\")[0]\n# \"SELECT CAST(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH AS DATE)\"\n```\n\nOracle returns `2024-03-31`; the DuckDB output returns `2024-03-29`. Oracle's `ADD_MONTHS` returns the last day of the resulting month when the input is the last day of its month. Snowflake's `ADD_MONTHS` has the same rule and is already transpiled correctly.\n\nExpected behaviour: Oracle's `ADD_MONTHS` is handled the same way as Snowflake's, so that for the statement above the DuckDB output is exactly what sqlglot already generates for the equivalent Snowflake input `SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)`. Writing the parsed Oracle statement back gives `SELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)` for Oracle and `SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)` for Snowflake.\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": "## THOUGHT\nI\u2019ll locate the existing Snowflake `ADD_MONTHS` translation and compare it with Oracle\u2019s implementation. Then I\u2019ll make the smallest source-only change so Oracle uses the same semantics, reproduce the requested SQL output, and run the relevant dialect tests.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && rg -n \\\"ADD_MONTHS|add_months\\\" sqlglot\"}",
+            "name": "bash"
+          },
+          "id": "call_8tMfsuYxQzx4aAY25u3hUieP",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa510c58ec87d29432d49d5f6d0871",
+          "encrypted_content": "gAAAAABq-lEN6Io0zmzw3SN_kYpOv6c4os7HHPNKfvw3FOHZbF-Az1yL7JCqwt1zNXMdeU38z_yOLx9lIqp2zbvotLG4Qtlu6HF1tUxtFl-az6CeVnztmIhpD9dnEt4hvffJpVpfFUzc4jbjJYZTCcRc4i6KTDdUqcHDQehkiYInaM0v17dqpxW-S45_53tA0MpFWm0tZ0BRMU5-JBxMwwx4uvJZ_nPWUX7n38SKFv7vE8ZOCto_9_Y6ZFPwsnnc_ew33pV5AjWWWhWhjwNJgx2S2TK6jsLbjaPSpqAndHlY6gKiLRmPSg-4xb0o0fW4aaQe7K2dOKEqfCc5meFVH5bFJp1WSrZM_kQFeloN-QxE_aJuiqEtLwow1m1xhhDClCc0rz_fbcnZh2BRfC7W_y_sKLG9rXQVPMOXd8lXYvfMXLYH5sVMjps_8c3JUqOTXzdtwKlzO37WonagUSO4fatSftdNPDpa7qv7fGi9QVQIDDOknYd0dbrraEZFUaN0oFtQF4zWGGNIGxzBnRn-1PklLQo1n95qOercnTfqvHUMZbxw4TCF6FDymtg8x1kwlGTJSeOkAQC7OG81VYzU9a4_1UJGPfc0uD8r7NZawUrH0S6rU9_L5W6NUAp_Hmdj5UQ3Lse87BVIBegACUTE4ErQX2hObpD50gCxKLtDjAuPKW_tApNZKDnjHYFwc_eH5NTOV6G3GmULyP9JbNBjcqZ7LUKAiLqbNSwbyBZVMuKVgK1OkjATO9-FfeE4-FBQDBCpPudAhw-ZEG8ukhXGGDMBR-eLLyzXraAnfeCr93gr0GF8NULyyJE7PgTAyWsvNgfiOffQOVB77m4KLBdZ7jT6fQoO54unWNR5Q85jGXgzU5lQuR0arI5-VbhpGNOEnwtOjxE9vTw_O5vmkvUqejcaCMeo_2L4_Uk1_c4NsO7NsCVZVQmKJ--JObb7ayhPDJnHq3mfctOosIIKEJR8xtaqYoGFYjtWSi8l1ZxPb7XiJM8tT4Sb5vAWAG2Pr6R2RdkECjcwXt_qE0Rh5_JV6ohht38tJz4LOo6cWlrsexbYUrgWbYG5quCb_mBdiZ_Y1tXQ9A1lSo-lrdS4Y3SpJgcPsd1fc1M1Coj9B3E0YgMSpTQfFXnqV-O-C1pX0eT3nxNpcuOYHME0Ua-Euju4a3v4kt2HioAQfebNkozxWJnCheVlmZvoknZHD2DpojMQULXdSoLrm8uC-GpYzFIlzQa-ZXQiBXlS3u0rQC9Ul3UCbvhe1eC_7H4V5iyQ_MjbZIQXUFkx6v-aOf3YbvP1HSkJsjvF5VF1HDt6DOmRqLaNr80TR9nfZCZ9ZKB2apEUXt7DRpDfDkjUVhfMDqCjqVY57N1sQ6sSDjuk3rausKHJzH8AYLJ9vpFk8xlZ8wZB0-0ydNQi_MhJCyoj2oP6kEVSlmCWCQpvlY900sswJwTc-Fwc9WN_BoNtafTvPJrYoagVI4i3ivK0_-OfpB2VuiOGTFFVWeve_z4ictoOIg_0V8qTQE9-8KIyJTTrNyw64EEwlYKatomoAt-KngEBIjkXC7YbaIkcCuRthLFM-BHJnZIH9OAXiRglYRDzps5iW9Be2r7rbNIU6cxRs4aAbhvvORYwifBYSe6gexwwWq_VmHT5GRCG1qZXinOrGHC3rNK-uzky87TcKOPr56bj34D5SNnzzYposMxf8o-XrVS0RAMa3w4t-ra-A7YoQUDicBzMMIlHKYSFgeG8KEQaeArl_mJf_pOLjBXinn76E_DiH2HI2WuW_VU3EjD9hBGruh9I1K_pv8ma8afC04c728Ir_vZW1wHw-jet6K47aheyOFHe6il74Qc=",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                269
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "5c981887f41c5546d2b4b6e0f08476ca33ee5abce863eeeb5de23244e56c2a03"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && rg -n \"ADD_MONTHS|add_months\" sqlglot",
+            "tool_call_id": "call_8tMfsuYxQzx4aAY25u3hUieP"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa510bbb4487d289501de4ccb49387",
+          "created": 1794789643,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "## THOUGHT\nI\u2019ll locate the existing Snowflake `ADD_MONTHS` translation and compare it with Oracle\u2019s implementation. Then I\u2019ll make the smallest source-only change so Oracle uses the same semantics, reproduce the requested SQL output, and run the relevant dialect tests.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && rg -n \\\"ADD_MONTHS|add_months\\\" sqlglot\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_8tMfsuYxQzx4aAY25u3hUieP",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa510c58ec87d29432d49d5f6d0871",
+                    "encrypted_content": "gAAAAABq-lEN6Io0zmzw3SN_kYpOv6c4os7HHPNKfvw3FOHZbF-Az1yL7JCqwt1zNXMdeU38z_yOLx9lIqp2zbvotLG4Qtlu6HF1tUxtFl-az6CeVnztmIhpD9dnEt4hvffJpVpfFUzc4jbjJYZTCcRc4i6KTDdUqcHDQehkiYInaM0v17dqpxW-S45_53tA0MpFWm0tZ0BRMU5-JBxMwwx4uvJZ_nPWUX7n38SKFv7vE8ZOCto_9_Y6ZFPwsnnc_ew33pV5AjWWWhWhjwNJgx2S2TK6jsLbjaPSpqAndHlY6gKiLRmPSg-4xb0o0fW4aaQe7K2dOKEqfCc5meFVH5bFJp1WSrZM_kQFeloN-QxE_aJuiqEtLwow1m1xhhDClCc0rz_fbcnZh2BRfC7W_y_sKLG9rXQVPMOXd8lXYvfMXLYH5sVMjps_8c3JUqOTXzdtwKlzO37WonagUSO4fatSftdNPDpa7qv7fGi9QVQIDDOknYd0dbrraEZFUaN0oFtQF4zWGGNIGxzBnRn-1PklLQo1n95qOercnTfqvHUMZbxw4TCF6FDymtg8x1kwlGTJSeOkAQC7OG81VYzU9a4_1UJGPfc0uD8r7NZawUrH0S6rU9_L5W6NUAp_Hmdj5UQ3Lse87BVIBegACUTE4ErQX2hObpD50gCxKLtDjAuPKW_tApNZKDnjHYFwc_eH5NTOV6G3GmULyP9JbNBjcqZ7LUKAiLqbNSwbyBZVMuKVgK1OkjATO9-FfeE4-FBQDBCpPudAhw-ZEG8ukhXGGDMBR-eLLyzXraAnfeCr93gr0GF8NULyyJE7PgTAyWsvNgfiOffQOVB77m4KLBdZ7jT6fQoO54unWNR5Q85jGXgzU5lQuR0arI5-VbhpGNOEnwtOjxE9vTw_O5vmkvUqejcaCMeo_2L4_Uk1_c4NsO7NsCVZVQmKJ--JObb7ayhPDJnHq3mfctOosIIKEJR8xtaqYoGFYjtWSi8l1ZxPb7XiJM8tT4Sb5vAWAG2Pr6R2RdkECjcwXt_qE0Rh5_JV6ohht38tJz4LOo6cWlrsexbYUrgWbYG5quCb_mBdiZ_Y1tXQ9A1lSo-lrdS4Y3SpJgcPsd1fc1M1Coj9B3E0YgMSpTQfFXnqV-O-C1pX0eT3nxNpcuOYHME0Ua-Euju4a3v4kt2HioAQfebNkozxWJnCheVlmZvoknZHD2DpojMQULXdSoLrm8uC-GpYzFIlzQa-ZXQiBXlS3u0rQC9Ul3UCbvhe1eC_7H4V5iyQ_MjbZIQXUFkx6v-aOf3YbvP1HSkJsjvF5VF1HDt6DOmRqLaNr80TR9nfZCZ9ZKB2apEUXt7DRpDfDkjUVhfMDqCjqVY57N1sQ6sSDjuk3rausKHJzH8AYLJ9vpFk8xlZ8wZB0-0ydNQi_MhJCyoj2oP6kEVSlmCWCQpvlY900sswJwTc-Fwc9WN_BoNtafTvPJrYoagVI4i3ivK0_-OfpB2VuiOGTFFVWeve_z4ictoOIg_0V8qTQE9-8KIyJTTrNyw64EEwlYKatomoAt-KngEBIjkXC7YbaIkcCuRthLFM-BHJnZIH9OAXiRglYRDzps5iW9Be2r7rbNIU6cxRs4aAbhvvORYwifBYSe6gexwwWq_VmHT5GRCG1qZXinOrGHC3rNK-uzky87TcKOPr56bj34D5SNnzzYposMxf8o-XrVS0RAMa3w4t-ra-A7YoQUDicBzMMIlHKYSFgeG8KEQaeArl_mJf_pOLjBXinn76E_DiH2HI2WuW_VU3EjD9hBGruh9I1K_pv8ma8afC04c728Ir_vZW1wHw-jet6K47aheyOFHe6il74Qc=",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          269
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "5c981887f41c5546d2b4b6e0f08476ca33ee5abce863eeeb5de23244e56c2a03"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 117,
+            "prompt_tokens": 1650,
+            "total_tokens": 1767,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 16,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1647,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1647,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 1647,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.000264675,
+        "timestamp": 1794789645.4567516
+      }
+    },
+    {
+      "content": "<returncode>127</returncode>\n<output>\nbash: line 1: rg: command not found\n</output>",
+      "extra": {
+        "raw_output": "bash: line 1: rg: command not found\n",
+        "returncode": 127,
+        "timestamp": 1794789646.1056156,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_8tMfsuYxQzx4aAY25u3hUieP",
+      "role": "tool"
+    },
+    {
+      "content": "## THOUGHT\n`rg` isn\u2019t installed in this environment, so I\u2019ll use standard `grep`/`find` to locate the relevant generator and dialect code.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -RIn \\\"ADD_MONTHS\\\\|add_months\\\" sqlglot | head -100\"}",
+            "name": "bash"
+          },
+          "id": "call_m4q5kHKucFdxCyNnKePWBCOH",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa510ebd8487d29279afb48c24d884",
+          "encrypted_content": "gAAAAABq-lEPMVx5VpFb5WG-kTznBrMjA3h6D3Qzi6Z0x69xN0ru1md7DCKuv33489NvcfBXMMkWxDPqryXd4fJAqPFoI6dCkENAjuyTgU9G7iw7LoXrXln51ync_7ZYCMtP9vFZ9_BoU9MsAmPCOlHEAdBvwm6ih4pTQoqGDwMfG7JsjuJLeIden9ADJsZ-Z9JBHEsPaMIIuIlNNQiuhzduQymUEIyNLh_p7Aa2kGx29xKjP9J0GnqFUQzACyspySYUFoQ5lK9-e0_r-mAILWhgNemHrf7RshgKA7aE-AYRMpRiVnkdfmIYqc5PJsEe3qaZ8MvfnDQryzlJU4jcdTkq9Vinjne2l7d-bFXaD0tDSs4KsYKVAH2rarL707aouczYfYa93pKc8pfzVOAldDQo-gIOYttTPNgdbBV4REeZV3DYrdHs3V76JLS0X8jPTz_Gq8xsD-bbDLS9sKeg4E3TKQAjxPi8LuqmYD2ExD4UBl9JHA1yXQsDLfD6IzJd4Qu1jiBtTLtRwIXfc6glnZvaC6mNtCQLbbsH0-xGhONLUNR8Wiu1dZVriq0q0rHsTAiy5_gY-4ExrtcxUD8tfl6bOH1vtT8lIwne_QIcxaT7YmN5QB1XxVLOW5YSM8PLvQQLq4VUwbyjZTas34q7Gu-SyGgfiNO-sBWOMyo-TurafaxVAMSvAOXgbs1H1S9sD_ScC5IJSogW8wHxYef-KX4SNfcp1Uq7Cjbk4PaVnb0n6U0wFl_wyOHobV0eDZco-Een601scrtfqEs8hs80ngqtGBLLJVN8ngZackhO0UQ7HmbFz5CMeEKoGGnWOI3Ta7pY4u3x8NJvoje6em8NMR8d7h8ZJsMhNBuyFiZ_Rs802cCOVzInE62VyeG_a3KhCZ0kb99hA0Eanbolwy2lFupq-l6bjsN5VLrqelki4OWg6zV2JDHtiXTT3LDF_CS9igTeWwMU7z5zdKwB81EmVa6XoHfP8pgXBij2JsyH6Jsh9vLk6WzkLEBqgzn83tdRqPVZbep6a9nkr6dlE5zyqOYXAKUx-gOJYQJkPlEnuGqnCPhPO4sspeu9k3WlypZCCxz5GN1ejXwLcbfyooxgDTVuzgi4yQai_95CX9czFWbdz-K0eVFqT9CCZuRGyg4KCkYH0MSX1jD_Wanp3yG41dPnHCr_cF6U4YYWxIMaxcENVyLUnQ7TXQ7R4qtEJZbGr_c1CcUQkiu61C9Vb_WmUryw9rzsVlOs9pyap2hDTStYWQk6Hxk4ae7JSt3irNG6BZ8snJAtRYdV99nlTpZEie3k6aQNquk1ZjNcekzD4cyZxW88fRSVZiGXuz5E56FcuPIZKJz1yhn8Uy4V8tuI6ND5XGE7O4UdsYLgpR2o47K99Dfkmk5LVe5yHmMN3UqbM0wliPhgYgFs4Ylrqxi8JhF12emYqnSdI1y95Zo6tbnBnSWZnSVvOjJrWmJkXfo7Oh6JF1wtPnfUa9Bz331-souqPG4wernuCFJjuAJNOI7qnC-zBgNCTJzEdjDVmCMJD21J-T1Y0he-1b8OUZHEmp6HGwsJdjdH8yISQMLRupqG9UCjjfR_7DPwPaDy2P4dQEjZzQTzFkm0BVFywkm989V3uYysboklYLlSxiXhLR_sqnPtxALTW_59dNVdQ2iAxQzfAbdcY5NpkQvJR5DykdOzUCeUcABdngOWE5Znawp1dCneSasnMLA=",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                138
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "f5db51ffa3af2e10cc282b0d40e8e852e5e7bbe95d9b278f294649c2cb005be1"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -RIn \"ADD_MONTHS\\|add_months\" sqlglot | head -100",
+            "tool_call_id": "call_m4q5kHKucFdxCyNnKePWBCOH"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa510e235487d298de7d331358e466",
+          "created": 1794789646,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "## THOUGHT\n`rg` isn\u2019t installed in this environment, so I\u2019ll use standard `grep`/`find` to locate the relevant generator and dialect code.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -RIn \\\"ADD_MONTHS\\\\|add_months\\\" sqlglot | head -100\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_m4q5kHKucFdxCyNnKePWBCOH",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa510ebd8487d29279afb48c24d884",
+                    "encrypted_content": "gAAAAABq-lEPMVx5VpFb5WG-kTznBrMjA3h6D3Qzi6Z0x69xN0ru1md7DCKuv33489NvcfBXMMkWxDPqryXd4fJAqPFoI6dCkENAjuyTgU9G7iw7LoXrXln51ync_7ZYCMtP9vFZ9_BoU9MsAmPCOlHEAdBvwm6ih4pTQoqGDwMfG7JsjuJLeIden9ADJsZ-Z9JBHEsPaMIIuIlNNQiuhzduQymUEIyNLh_p7Aa2kGx29xKjP9J0GnqFUQzACyspySYUFoQ5lK9-e0_r-mAILWhgNemHrf7RshgKA7aE-AYRMpRiVnkdfmIYqc5PJsEe3qaZ8MvfnDQryzlJU4jcdTkq9Vinjne2l7d-bFXaD0tDSs4KsYKVAH2rarL707aouczYfYa93pKc8pfzVOAldDQo-gIOYttTPNgdbBV4REeZV3DYrdHs3V76JLS0X8jPTz_Gq8xsD-bbDLS9sKeg4E3TKQAjxPi8LuqmYD2ExD4UBl9JHA1yXQsDLfD6IzJd4Qu1jiBtTLtRwIXfc6glnZvaC6mNtCQLbbsH0-xGhONLUNR8Wiu1dZVriq0q0rHsTAiy5_gY-4ExrtcxUD8tfl6bOH1vtT8lIwne_QIcxaT7YmN5QB1XxVLOW5YSM8PLvQQLq4VUwbyjZTas34q7Gu-SyGgfiNO-sBWOMyo-TurafaxVAMSvAOXgbs1H1S9sD_ScC5IJSogW8wHxYef-KX4SNfcp1Uq7Cjbk4PaVnb0n6U0wFl_wyOHobV0eDZco-Een601scrtfqEs8hs80ngqtGBLLJVN8ngZackhO0UQ7HmbFz5CMeEKoGGnWOI3Ta7pY4u3x8NJvoje6em8NMR8d7h8ZJsMhNBuyFiZ_Rs802cCOVzInE62VyeG_a3KhCZ0kb99hA0Eanbolwy2lFupq-l6bjsN5VLrqelki4OWg6zV2JDHtiXTT3LDF_CS9igTeWwMU7z5zdKwB81EmVa6XoHfP8pgXBij2JsyH6Jsh9vLk6WzkLEBqgzn83tdRqPVZbep6a9nkr6dlE5zyqOYXAKUx-gOJYQJkPlEnuGqnCPhPO4sspeu9k3WlypZCCxz5GN1ejXwLcbfyooxgDTVuzgi4yQai_95CX9czFWbdz-K0eVFqT9CCZuRGyg4KCkYH0MSX1jD_Wanp3yG41dPnHCr_cF6U4YYWxIMaxcENVyLUnQ7TXQ7R4qtEJZbGr_c1CcUQkiu61C9Vb_WmUryw9rzsVlOs9pyap2hDTStYWQk6Hxk4ae7JSt3irNG6BZ8snJAtRYdV99nlTpZEie3k6aQNquk1ZjNcekzD4cyZxW88fRSVZiGXuz5E56FcuPIZKJz1yhn8Uy4V8tuI6ND5XGE7O4UdsYLgpR2o47K99Dfkmk5LVe5yHmMN3UqbM0wliPhgYgFs4Ylrqxi8JhF12emYqnSdI1y95Zo6tbnBnSWZnSVvOjJrWmJkXfo7Oh6JF1wtPnfUa9Bz331-souqPG4wernuCFJjuAJNOI7qnC-zBgNCTJzEdjDVmCMJD21J-T1Y0he-1b8OUZHEmp6HGwsJdjdH8yISQMLRupqG9UCjjfR_7DPwPaDy2P4dQEjZzQTzFkm0BVFywkm989V3uYysboklYLlSxiXhLR_sqnPtxALTW_59dNVdQ2iAxQzfAbdcY5NpkQvJR5DykdOzUCeUcABdngOWE5Znawp1dCneSasnMLA=",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          138
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "f5db51ffa3af2e10cc282b0d40e8e852e5e7bbe95d9b278f294649c2cb005be1"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 95,
+            "prompt_tokens": 1805,
+            "total_tokens": 1900,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 7,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 155,
+              "cached_tokens": 1647,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 155,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 155,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 8.3645e-05,
+        "timestamp": 1794789647.6726356
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/parsers/redshift.py:40:        \"ADD_MONTHS\": lambda args: exp.TsOrDsAdd(\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/generators/hive.py:96:    \"YEAR\": (\"ADD_MONTHS\", 12),\nsqlglot/generators/hive.py:97:    \"MONTH\": (\"ADD_MONTHS\", 1),\nsqlglot/generators/hive.py:98:    \"QUARTER\": (\"ADD_MONTHS\", 3),\nsqlglot/generators/duckdb.py:4574:        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\nsqlglot/generators/duckdb.py:4576:        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/parsers/redshift.py:40:        \"ADD_MONTHS\": lambda args: exp.TsOrDsAdd(\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/generators/hive.py:96:    \"YEAR\": (\"ADD_MONTHS\", 12),\nsqlglot/generators/hive.py:97:    \"MONTH\": (\"ADD_MONTHS\", 1),\nsqlglot/generators/hive.py:98:    \"QUARTER\": (\"ADD_MONTHS\", 3),\nsqlglot/generators/duckdb.py:4574:        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\nsqlglot/generators/duckdb.py:4576:        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n",
+        "returncode": 0,
+        "timestamp": 1794789648.306954,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_m4q5kHKucFdxCyNnKePWBCOH",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '390,435p' sqlglot/parsers/snowflake.py && grep -RIn \\\"AddMonths\\\" sqlglot\"}",
+            "name": "bash"
+          },
+          "id": "call_H89OAIzRbuHHPnj0uoM7nEDz",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && grep -RIn \\\"class Oracle\\\\|Oracle\\\" sqlglot/dialects/oracle.py sqlglot/parsers/oracle.py sqlglot/generators/oracle.py 2>/dev/null | head -80\"}",
+            "name": "bash"
+          },
+          "id": "call_rlENe1IJFnSVDWfTWpM7Z3OK",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '4535,4605p' sqlglot/generators/duckdb.py\"}",
+            "name": "bash"
+          },
+          "id": "call_5KfFcbxdUGWUjsiB3PCI3GwT",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa51110a1087d2b6e087201feb7910",
+          "encrypted_content": "gAAAAABq-lESz2EynNgKic2EHayTFiuLoDnJCcynC8EdcqWwY7sE4rTi7YB6xdMYBtlpRACOJS1bJQzH-8merLxY4sAicqhh3v_bF2lPah1VO7ltoDe1It5HK54TeQ2ZPCBCOV0M70tO82FiLiRSBuwLVvMcTqf3r8opNbxK9UNXtUb8f_4rJ2Hg--zxy3ieK_oHA2gKmE3dUm8dMV2tGv8UU2rJiTP8XEFrBfNWeWc0iHxiBskbvcGIkwxau3qaoyethw7R2B2vM-xlHOwH3NRSluQn88-aQYJ_2cbLCyhyHLvfJPW4SG2MzcPhQPQf2VAtLQrByzZtIidGuBGT1zb0ZE_j0fjBGRcTbDPoGRU3hrLXhPBxd89BHziCeNn0aieVjKMVzcJiD6ok2-Vb5AxEw5nHUBgP8LUYl4dB_N7xo7VDqrIwkowXWryz1buBY1QC7WzPkNeYp1n6bMM4JzhdRy9_OTP9XmDpKveg7M8dDHaXIJsn4S0d__34Z8SGjeWQcCKJ_oy1sxf5LHTmAI1KE3_h1BbKXM3vQ6Dkig8sFTICi_ch0mDArsLkoHE6IpN_4gCpqg46yESAE6LSLSzgAv7BbwjYdvx3LORUZZmpgB7M3crPQdK1yrc_DWjLdQkNfBtMC6Om8NZ-kp-qm43hzVSSq7v0L8pNOv8HB6YloLGnZpTLzw0PNIm6tvjSOOVlwVd-9laNpdiuggAlCXjkUFbwgBXGAwBYKF14EVmXC0XxfWCtkdqqplYRyKC2DdG3ThUv8a6r7Rc74bvOxaAr9Dg2eJs9GAm-dCrvKBklSyOrZnSxYfbCZvB3XLmLAP7Gv09CNaUqEtnQXgYEusIho4cj4Fctab7YEvA_uUmSGYnn2Z2OPOFAwVHtRov5P9yM-oibjBiyrXGW9lYVvIBkZxXq5aUSgqNdxT2tWHoG71dAtMF7Naj847_rg19KUJKL-KcG0LUQT5qlCChQPlKN_Wsyr4xThy7cp07xadXWJVbXnmNzdPPB0Kw66E5KPDicXXVK6LmXlUJdVJy_m5BX74FDOICwlRBdzd9J1n0xduLqf6RLAyJpvenTinqGLi764_2KHf11zVINah0BnxtdGtrAVVcuGoHCpjqHQqVyQ8zNvCuNdYyuQ1Rd5-DjNyVEDC74HTh20MVvVPBEJZO_XoHsrZn87H0mUjUC3N6eUoFj1C6mHMJtDThD1_31RcdN9GbpegnnCPP4tlFximAVKwn-X8zHE3OygjcIPHbsBQRGxjexPsjB7BB7_4AHpseoBJlP8fCEcxoM6VhUwNteNjrVId1m69e_AAgr0lAispSfy94J1KLHSK5GHAa-IYvQ8r4Zo_aO0C0RTia6lVbntJZlE1HDvGtWzC8vhdNEo_H-TUn1rjgzInFhZ5iq591dnDa7Jx9dovUD9Nc_cJqGYuU8AAO5lOjVSbFp4CBI9M_sfzh4pcnsvCbfqE4TfVZ1DVNv8rpJZe3r5wfW3qHzx2fzzgU__weZFpjAuf2PPmNURQPROykIDE6RyfXHz7AOFUVBPBpdou77m8--ULS8THVx6XAZqjVzSJT-3h0ZoUhK11fyPxQIokmC9Wj5SrkcB3lO9xXRnWiqSUctcCKRn9GZROVYIFyqRESdkjmyQg1pttiSDVubvX4lHZx6I4BuTDAjt9k4OcvH927VKPR8I-n6oDsI37oQC-IJKhTUlW4r_CJVWNlzlPOH_2EQw1HUt4mHIGw9-k7LDFp_stJt4CgdP1XyjFwKggBd8fQHelyJfWAniw0el61sANZWfwkahvdrl5dR5DIWvIIg9LxObJjjij3PDNhUDfUHdk-P0kBw4x4WxJ6I6BzwKkWe99M7yk_rNHyymEP4cIuL6e8V3e2qAHtg0Q==",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "b21725dcbab585ae9fd195589603f418340a074f27731e32a9bdb39be0d05af2"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '390,435p' sqlglot/parsers/snowflake.py && grep -RIn \"AddMonths\" sqlglot",
+            "tool_call_id": "call_H89OAIzRbuHHPnj0uoM7nEDz"
+          },
+          {
+            "command": "cd /testbed && grep -RIn \"class Oracle\\|Oracle\" sqlglot/dialects/oracle.py sqlglot/parsers/oracle.py sqlglot/generators/oracle.py 2>/dev/null | head -80",
+            "tool_call_id": "call_rlENe1IJFnSVDWfTWpM7Z3OK"
+          },
+          {
+            "command": "cd /testbed && sed -n '4535,4605p' sqlglot/generators/duckdb.py",
+            "tool_call_id": "call_5KfFcbxdUGWUjsiB3PCI3GwT"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa511059a087d2ac0713b52a5fd652",
+          "created": 1794789648,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '390,435p' sqlglot/parsers/snowflake.py && grep -RIn \\\"AddMonths\\\" sqlglot\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_H89OAIzRbuHHPnj0uoM7nEDz",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && grep -RIn \\\"class Oracle\\\\|Oracle\\\" sqlglot/dialects/oracle.py sqlglot/parsers/oracle.py sqlglot/generators/oracle.py 2>/dev/null | head -80\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_rlENe1IJFnSVDWfTWpM7Z3OK",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '4535,4605p' sqlglot/generators/duckdb.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_5KfFcbxdUGWUjsiB3PCI3GwT",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa51110a1087d2b6e087201feb7910",
+                    "encrypted_content": "gAAAAABq-lESz2EynNgKic2EHayTFiuLoDnJCcynC8EdcqWwY7sE4rTi7YB6xdMYBtlpRACOJS1bJQzH-8merLxY4sAicqhh3v_bF2lPah1VO7ltoDe1It5HK54TeQ2ZPCBCOV0M70tO82FiLiRSBuwLVvMcTqf3r8opNbxK9UNXtUb8f_4rJ2Hg--zxy3ieK_oHA2gKmE3dUm8dMV2tGv8UU2rJiTP8XEFrBfNWeWc0iHxiBskbvcGIkwxau3qaoyethw7R2B2vM-xlHOwH3NRSluQn88-aQYJ_2cbLCyhyHLvfJPW4SG2MzcPhQPQf2VAtLQrByzZtIidGuBGT1zb0ZE_j0fjBGRcTbDPoGRU3hrLXhPBxd89BHziCeNn0aieVjKMVzcJiD6ok2-Vb5AxEw5nHUBgP8LUYl4dB_N7xo7VDqrIwkowXWryz1buBY1QC7WzPkNeYp1n6bMM4JzhdRy9_OTP9XmDpKveg7M8dDHaXIJsn4S0d__34Z8SGjeWQcCKJ_oy1sxf5LHTmAI1KE3_h1BbKXM3vQ6Dkig8sFTICi_ch0mDArsLkoHE6IpN_4gCpqg46yESAE6LSLSzgAv7BbwjYdvx3LORUZZmpgB7M3crPQdK1yrc_DWjLdQkNfBtMC6Om8NZ-kp-qm43hzVSSq7v0L8pNOv8HB6YloLGnZpTLzw0PNIm6tvjSOOVlwVd-9laNpdiuggAlCXjkUFbwgBXGAwBYKF14EVmXC0XxfWCtkdqqplYRyKC2DdG3ThUv8a6r7Rc74bvOxaAr9Dg2eJs9GAm-dCrvKBklSyOrZnSxYfbCZvB3XLmLAP7Gv09CNaUqEtnQXgYEusIho4cj4Fctab7YEvA_uUmSGYnn2Z2OPOFAwVHtRov5P9yM-oibjBiyrXGW9lYVvIBkZxXq5aUSgqNdxT2tWHoG71dAtMF7Naj847_rg19KUJKL-KcG0LUQT5qlCChQPlKN_Wsyr4xThy7cp07xadXWJVbXnmNzdPPB0Kw66E5KPDicXXVK6LmXlUJdVJy_m5BX74FDOICwlRBdzd9J1n0xduLqf6RLAyJpvenTinqGLi764_2KHf11zVINah0BnxtdGtrAVVcuGoHCpjqHQqVyQ8zNvCuNdYyuQ1Rd5-DjNyVEDC74HTh20MVvVPBEJZO_XoHsrZn87H0mUjUC3N6eUoFj1C6mHMJtDThD1_31RcdN9GbpegnnCPP4tlFximAVKwn-X8zHE3OygjcIPHbsBQRGxjexPsjB7BB7_4AHpseoBJlP8fCEcxoM6VhUwNteNjrVId1m69e_AAgr0lAispSfy94J1KLHSK5GHAa-IYvQ8r4Zo_aO0C0RTia6lVbntJZlE1HDvGtWzC8vhdNEo_H-TUn1rjgzInFhZ5iq591dnDa7Jx9dovUD9Nc_cJqGYuU8AAO5lOjVSbFp4CBI9M_sfzh4pcnsvCbfqE4TfVZ1DVNv8rpJZe3r5wfW3qHzx2fzzgU__weZFpjAuf2PPmNURQPROykIDE6RyfXHz7AOFUVBPBpdou77m8--ULS8THVx6XAZqjVzSJT-3h0ZoUhK11fyPxQIokmC9Wj5SrkcB3lO9xXRnWiqSUctcCKRn9GZROVYIFyqRESdkjmyQg1pttiSDVubvX4lHZx6I4BuTDAjt9k4OcvH927VKPR8I-n6oDsI37oQC-IJKhTUlW4r_CJVWNlzlPOH_2EQw1HUt4mHIGw9-k7LDFp_stJt4CgdP1XyjFwKggBd8fQHelyJfWAniw0el61sANZWfwkahvdrl5dR5DIWvIIg9LxObJjjij3PDNhUDfUHdk-P0kBw4x4WxJ6I6BzwKkWe99M7yk_rNHyymEP4cIuL6e8V3e2qAHtg0Q==",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "b21725dcbab585ae9fd195589603f418340a074f27731e32a9bdb39be0d05af2"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 192,
+            "prompt_tokens": 2129,
+            "total_tokens": 2321,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 19,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 324,
+              "cached_tokens": 1802,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 324,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 324,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00015482,
+        "timestamp": 1794789650.6387424
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n    ) - {TokenType.MATCH_CONDITION}\n\n    COLON_PLACEHOLDER_TOKENS = ID_VAR_TOKENS | {TokenType.NUMBER}\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIME: exp.Localtime,\n        # LOCALTIMESTAMP is a Snowflake alias of CURRENT_TIMESTAMP, like the parenthesised form in\n        # FUNCTION_PARSERS. Only Snowflake treats it as such, so it must not map to Localtimestamp.\n        TokenType.LOCALTIMESTAMP: exp.CurrentTimestamp,\n        TokenType.CURRENT_TIME: exp.Localtime,\n    }\n\n    RANGE_PARSERS = {\n        **parser.Parser.RANGE_PARSERS,\n        TokenType.RLIKE: lambda self, this: self.expression(\n            exp.RegexpLike(this=this, expression=self._parse_bitwise(), full_match=True)\n        ),\n    }\n\n    FUNCTIONS = {\n        **parser.Parser.FUNCTIONS,\n        \"CHARINDEX\": lambda args: exp.StrPosition(\n            this=seq_get(args, 1),\n            substr=seq_get(args, 0),\n            position=seq_get(args, 2),\n            clamp_position=True,\n        ),\n        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n            this=seq_get(args, 0),\n            expression=seq_get(args, 1),\n            preserve_end_of_month=True,\n        ),\n        \"APPROX_PERCENTILE\": exp.ApproxQuantile.from_arg_list,\n        \"CURRENT_TIME\": lambda args: exp.Localtime(this=seq_get(args, 0)),\n        \"APPROX_TOP_K\": _build_approx_top_k,\n        \"ARRAY_CONSTRUCT\": lambda args: exp.Array(expressions=args),\n        \"ARRAY_CONTAINS\": lambda args: exp.ArrayContains(\n            this=seq_get(args, 1),\n            expression=seq_get(args, 0),\n            ensure_variant=False,\n            check_null=True,\n        ),\n        \"ARRAY_DISTINCT\": lambda args: exp.ArrayDistinct(\n            this=seq_get(args, 0),\n            check_null=True,\nsqlglot/typing/hive.py:44:            exp.AddMonths,\nsqlglot/typing/spark2.py:76:    exp.AddMonths: {\"returns\": exp.DType.DATE},\nsqlglot/typing/snowflake.py:265:            exp.AddMonths,\nsqlglot/expressions/temporal.py:76:class AddMonths(Expression, Func):\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/parsers/doris.py:50:        \"MONTHS_ADD\": exp.AddMonths.from_arg_list,\nsqlglot/generators/duckdb.py:4522:    def addmonths_sql(self, expression: exp.AddMonths) -> str:\nsqlglot/generators/doris.py:59:        exp.AddMonths: rename_func(\"MONTHS_ADD\"),\n</output>",
+      "extra": {
+        "raw_output": "    ) - {TokenType.MATCH_CONDITION}\n\n    COLON_PLACEHOLDER_TOKENS = ID_VAR_TOKENS | {TokenType.NUMBER}\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIME: exp.Localtime,\n        # LOCALTIMESTAMP is a Snowflake alias of CURRENT_TIMESTAMP, like the parenthesised form in\n        # FUNCTION_PARSERS. Only Snowflake treats it as such, so it must not map to Localtimestamp.\n        TokenType.LOCALTIMESTAMP: exp.CurrentTimestamp,\n        TokenType.CURRENT_TIME: exp.Localtime,\n    }\n\n    RANGE_PARSERS = {\n        **parser.Parser.RANGE_PARSERS,\n        TokenType.RLIKE: lambda self, this: self.expression(\n            exp.RegexpLike(this=this, expression=self._parse_bitwise(), full_match=True)\n        ),\n    }\n\n    FUNCTIONS = {\n        **parser.Parser.FUNCTIONS,\n        \"CHARINDEX\": lambda args: exp.StrPosition(\n            this=seq_get(args, 1),\n            substr=seq_get(args, 0),\n            position=seq_get(args, 2),\n            clamp_position=True,\n        ),\n        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n            this=seq_get(args, 0),\n            expression=seq_get(args, 1),\n            preserve_end_of_month=True,\n        ),\n        \"APPROX_PERCENTILE\": exp.ApproxQuantile.from_arg_list,\n        \"CURRENT_TIME\": lambda args: exp.Localtime(this=seq_get(args, 0)),\n        \"APPROX_TOP_K\": _build_approx_top_k,\n        \"ARRAY_CONSTRUCT\": lambda args: exp.Array(expressions=args),\n        \"ARRAY_CONTAINS\": lambda args: exp.ArrayContains(\n            this=seq_get(args, 1),\n            expression=seq_get(args, 0),\n            ensure_variant=False,\n            check_null=True,\n        ),\n        \"ARRAY_DISTINCT\": lambda args: exp.ArrayDistinct(\n            this=seq_get(args, 0),\n            check_null=True,\nsqlglot/typing/hive.py:44:            exp.AddMonths,\nsqlglot/typing/spark2.py:76:    exp.AddMonths: {\"returns\": exp.DType.DATE},\nsqlglot/typing/snowflake.py:265:            exp.AddMonths,\nsqlglot/expressions/temporal.py:76:class AddMonths(Expression, Func):\nsqlglot/parsers/snowflake.py:418:        \"ADD_MONTHS\": lambda args: exp.AddMonths(\nsqlglot/parsers/doris.py:50:        \"MONTHS_ADD\": exp.AddMonths.from_arg_list,\nsqlglot/generators/duckdb.py:4522:    def addmonths_sql(self, expression: exp.AddMonths) -> str:\nsqlglot/generators/doris.py:59:        exp.AddMonths: rename_func(\"MONTHS_ADD\"),\n",
+        "returncode": 0,
+        "timestamp": 1794789652.3729699,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_H89OAIzRbuHHPnj0uoM7nEDz",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nsqlglot/dialects/oracle.py:11:from sqlglot.generators.oracle import OracleGenerator\nsqlglot/dialects/oracle.py:12:from sqlglot.parsers.oracle import OracleParser\nsqlglot/dialects/oracle.py:16:class Oracle(Dialect):\nsqlglot/dialects/oracle.py:119:    Parser = OracleParser\nsqlglot/dialects/oracle.py:121:    Generator = OracleGenerator\nsqlglot/parsers/oracle.py:23:class OracleParser(parser.Parser):\nsqlglot/parsers/oracle.py:143:    # SELECT UNIQUE .. is old-style Oracle syntax for SELECT DISTINCT ..\nsqlglot/parsers/oracle.py:337:        # Oracle does not use AS for INSERT INTO alias\nsqlglot/generators/oracle.py:14:def _trim_sql(self: OracleGenerator, expression: exp.Trim) -> str:\nsqlglot/generators/oracle.py:23:class OracleGenerator(generator.Generator):\n</output>",
+      "extra": {
+        "raw_output": "sqlglot/dialects/oracle.py:11:from sqlglot.generators.oracle import OracleGenerator\nsqlglot/dialects/oracle.py:12:from sqlglot.parsers.oracle import OracleParser\nsqlglot/dialects/oracle.py:16:class Oracle(Dialect):\nsqlglot/dialects/oracle.py:119:    Parser = OracleParser\nsqlglot/dialects/oracle.py:121:    Generator = OracleGenerator\nsqlglot/parsers/oracle.py:23:class OracleParser(parser.Parser):\nsqlglot/parsers/oracle.py:143:    # SELECT UNIQUE .. is old-style Oracle syntax for SELECT DISTINCT ..\nsqlglot/parsers/oracle.py:337:        # Oracle does not use AS for INSERT INTO alias\nsqlglot/generators/oracle.py:14:def _trim_sql(self: OracleGenerator, expression: exp.Trim) -> str:\nsqlglot/generators/oracle.py:23:class OracleGenerator(generator.Generator):\n",
+        "returncode": 0,
+        "timestamp": 1794789652.3807576,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_rlENe1IJFnSVDWfTWpM7Z3OK",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n        if this.is_type(*exp.DataType.TEXT_TYPES):\n            this = exp.Cast(this=this, to=exp.DataType(this=exp.DType.TIMESTAMP))\n\n        # Detect float/decimal months to apply rounding (Snowflake behavior)\n        # DuckDB INTERVAL syntax doesn't support non-integer expressions, so use TO_MONTHS\n        months_expr = expression.expression\n        if not months_expr.type:\n            months_expr = annotate_types(months_expr, dialect=self.dialect)\n\n        # Build interval or to_months expression based on type\n        # Float/decimal case: Round and use TO_MONTHS(CAST(ROUND(value) AS INT))\n        interval_or_to_months = (\n            exp.func(\"TO_MONTHS\", exp.cast(exp.func(\"ROUND\", months_expr), \"INT\"))\n            if months_expr.is_type(\n                exp.DType.FLOAT,\n                exp.DType.DOUBLE,\n                exp.DType.DECIMAL,\n            )\n            # Integer case: standard INTERVAL N MONTH syntax\n            else exp.Interval(this=months_expr, unit=exp.var(\"MONTH\"))\n        )\n\n        date_add_expr = exp.Add(this=this, expression=interval_or_to_months)\n\n        # Apply end-of-month preservation if Snowflake flag is set\n        # CASE WHEN LAST_DAY(date) = date THEN LAST_DAY(result) ELSE result END\n        preserve_eom = expression.args.get(\"preserve_end_of_month\")\n        result_expr = (\n            exp.case()\n            .when(\n                exp.EQ(this=exp.func(\"LAST_DAY\", this), expression=this),\n                exp.func(\"LAST_DAY\", date_add_expr),\n            )\n            .else_(date_add_expr)\n            if preserve_eom\n            else date_add_expr\n        )\n\n        # DuckDB's DATE_ADD function returns TIMESTAMP/DATETIME by default, even when the input is DATE\n        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\n        # We need to cast the result back to the original type when the input is DATE or TIMESTAMPTZ\n        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n        if this.is_type(exp.DType.DATE, exp.DType.TIMESTAMPTZ):\n            return self.sql(exp.Cast(this=result_expr, to=this.type))\n        return self.sql(result_expr)\n\n    def format_sql(self, expression: exp.Format) -> str:\n        if expression.name.lower() == \"%s\" and len(expression.expressions) == 1:\n            return self.func(\"FORMAT\", \"'{}'\", expression.expressions[0])\n\n        return self.function_fallback_sql(expression)\n\n    def hexstring_sql(\n        self, expression: exp.HexString, binary_function_repr: str | None = None\n    ) -> str:\n        # UNHEX('FF') correctly produces blob \\xFF in DuckDB\n        return super().hexstring_sql(expression, binary_function_repr=\"UNHEX\")\n\n    def datetrunc_sql(self, expression: exp.DateTrunc) -> str:\n        unit = expression.args.get(\"unit\")\n        date = expression.this\n\n        week_start = _week_trunc_start_dow(unit)\n        unit = unit_to_str(expression)\n\n        if week_start:\n            result = self.sql(\n                _build_week_trunc_expression(date, week_start, preserve_start_day=True)\n            )\n        else:\n            result = self.func(\"DATE_TRUNC\", unit, date)\n</output>",
+      "extra": {
+        "raw_output": "        if this.is_type(*exp.DataType.TEXT_TYPES):\n            this = exp.Cast(this=this, to=exp.DataType(this=exp.DType.TIMESTAMP))\n\n        # Detect float/decimal months to apply rounding (Snowflake behavior)\n        # DuckDB INTERVAL syntax doesn't support non-integer expressions, so use TO_MONTHS\n        months_expr = expression.expression\n        if not months_expr.type:\n            months_expr = annotate_types(months_expr, dialect=self.dialect)\n\n        # Build interval or to_months expression based on type\n        # Float/decimal case: Round and use TO_MONTHS(CAST(ROUND(value) AS INT))\n        interval_or_to_months = (\n            exp.func(\"TO_MONTHS\", exp.cast(exp.func(\"ROUND\", months_expr), \"INT\"))\n            if months_expr.is_type(\n                exp.DType.FLOAT,\n                exp.DType.DOUBLE,\n                exp.DType.DECIMAL,\n            )\n            # Integer case: standard INTERVAL N MONTH syntax\n            else exp.Interval(this=months_expr, unit=exp.var(\"MONTH\"))\n        )\n\n        date_add_expr = exp.Add(this=this, expression=interval_or_to_months)\n\n        # Apply end-of-month preservation if Snowflake flag is set\n        # CASE WHEN LAST_DAY(date) = date THEN LAST_DAY(result) ELSE result END\n        preserve_eom = expression.args.get(\"preserve_end_of_month\")\n        result_expr = (\n            exp.case()\n            .when(\n                exp.EQ(this=exp.func(\"LAST_DAY\", this), expression=this),\n                exp.func(\"LAST_DAY\", date_add_expr),\n            )\n            .else_(date_add_expr)\n            if preserve_eom\n            else date_add_expr\n        )\n\n        # DuckDB's DATE_ADD function returns TIMESTAMP/DATETIME by default, even when the input is DATE\n        # To match for example Snowflake's ADD_MONTHS behavior (which preserves the input type)\n        # We need to cast the result back to the original type when the input is DATE or TIMESTAMPTZ\n        # Example: ADD_MONTHS('2023-01-31'::date, 1) should return DATE, not TIMESTAMP\n        if this.is_type(exp.DType.DATE, exp.DType.TIMESTAMPTZ):\n            return self.sql(exp.Cast(this=result_expr, to=this.type))\n        return self.sql(result_expr)\n\n    def format_sql(self, expression: exp.Format) -> str:\n        if expression.name.lower() == \"%s\" and len(expression.expressions) == 1:\n            return self.func(\"FORMAT\", \"'{}'\", expression.expressions[0])\n\n        return self.function_fallback_sql(expression)\n\n    def hexstring_sql(\n        self, expression: exp.HexString, binary_function_repr: str | None = None\n    ) -> str:\n        # UNHEX('FF') correctly produces blob \\xFF in DuckDB\n        return super().hexstring_sql(expression, binary_function_repr=\"UNHEX\")\n\n    def datetrunc_sql(self, expression: exp.DateTrunc) -> str:\n        unit = expression.args.get(\"unit\")\n        date = expression.this\n\n        week_start = _week_trunc_start_dow(unit)\n        unit = unit_to_str(expression)\n\n        if week_start:\n            result = self.sql(\n                _build_week_trunc_expression(date, week_start, preserve_start_day=True)\n            )\n        else:\n            result = self.func(\"DATE_TRUNC\", unit, date)\n",
+        "returncode": 0,
+        "timestamp": 1794789652.3884275,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_5KfFcbxdUGWUjsiB3PCI3GwT",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,190p' sqlglot/parsers/oracle.py && sed -n '1,175p' sqlglot/generators/oracle.py\"}",
+            "name": "bash"
+          },
+          "id": "call_g6yF4tnUysw8KrpkcxPlm9Xu",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && sed -n '1,125p' sqlglot/expressions/temporal.py && sed -n '4480,4550p' sqlglot/generators/duckdb.py\"}",
+            "name": "bash"
+          },
+          "id": "call_tGnTMueFLVmwMM8NIi3bEjRh",
+          "type": "function"
+        },
+        {
+          "index": 2,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nfor read in ('oracle', 'snowflake'):\\n s=\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\" if read=='oracle' else \\\"SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\\\"\\n e=sqlglot.parse_one(s, read=read)\\n print(read, repr(e), e.sql(dialect='duckdb'), e.sql(dialect=read))\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_He6wHsUl1VhA5ij56Hp1wVQo",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa5115175087d28f0084cafce2056a",
+          "encrypted_content": "gAAAAABq-lEXYDHwgmh6nRZpPrH-C3AryjOAajYjKa3eUMFbgI_mHdMuCYi2mK2ASI3G3-fL_BNJjsBssMegGqxl9VJBsSRCTwxcHfeNE9XcDnEf9C67yUrqYfURnzV8RIub7V5jA_b4lIPfSrjTFesw6ayzFLB66z6SAk-AqjR8AERNaoIOV_u3sPmqmt6sWFBfmd11RtdyFu4T1l0OPjSiRyVBaW3FglqHTX7f6SQZFZz2CjlaK-IJ5HAtrznT3dnTbBIBqx2gBsLF9LmS3YJz31BOk0wnkD_wXdQ8NMsji2_EVENXivUbmiHSMy_NbNCJoqawZDfSjUllQAGejoGLZanknnnHxCRFX_IIwgDAM4Kp0gQwc6mBE7Y8MzJk7GOT_dQIjPxDG5EsvOgKGVPtbIfNi1v6KECAz7s5oFl-ulj7ZAbdFptbTcdydxyA0kExSoCaR1GHOf5rLyvBM7pqYwGH6mUChqU4CjU80c9W6XZPKIWB0yuvjib8PGFmtTcw5okHhlj6Z4dz8a0bXqKBaCuLRbHsza9L7bp-K-NsgfwoUAYcFIXsBwcWXnkwSlN0ZKP27vTP0XZhhM52z544JuYMINehM6OkQKJzRZLoHwOByM51p8VBPphqaGXSnFWtY7wZZMQwNq9rYpRaaSREvjakjIr9ezKr7D5hUKZDGXe2RKzzW1Y5WN7g_px50mEqmvdfHXL3eJVAT8nVI43QDN845jrlyhMzOGLElVWMW7TS-a4nvJ5v9yellwEROvQv8IHHbXcsalP_uuCRmqprrLDXm89e8vdehB3FCjR_noU850WtWqSwk2Qd8UOTNgeHS6u7oIniSx1QefpormN2jz37mGhyhayi30Z3JRa8GZebS-G1Ng9WrBb8_yp2Ph1kZGcD0EghbAEqe-9E01e9cOTeJafbQ85MOiG1cR34WhoivpeU6g5B4AzSBe7tLwDkiWcYzuWPnnP_1fNLZwS4BDQA1yWso6fH38fXrbrfxOGthCdO5JbhguR5LjOPCx9EEN5TrYe9pYLMvjwfVCtvmnV5rrK4C_lPDc5Hz5SVPDBxfMjRYrqOE6iwQblBaGwBg9a_3VXRum33FNLUMofHOz8WeI6TpQmDL5u2WJy7JTMGRKYgthXvKtIizpeWVmyptm7MmxpNSdkfUT7ZdFezwX0-nJQmj8CuGTqG2mqqzP7yHBKjqsKenMuwmTxRxRSk2ozLkFoV-3vU1SnKKzjATUA63pZLXn7u2mGz5tzA4NjPbMNa5igXUKvX5ob5gIoIUypP8P6twa8S44V8YFrRX0jQzf7vXG3ytKnr7BeBbpRVm5djpug0-oas3Ar8Bv1nOTa5AfaYj9hmmY6E9_0ePQPas5QR7po0w3n4KOULK8odgyiwB58iPU-SO90lIvL_uPEFdd9uUq77z5UF1nla8bHIlQqKAGMXncgAE6UDA76DHyqh4hT9UxO9v0_as7HFA24ZGnGOJHlet7Zem8n2y7fhWvTNg1OTFwykYPP8ScnAOu_lJyw9BSJJBK1OFlZ5SsRJuKHs9L9X3dn0-QVBAr2HgIocTNc05dfJ4r_S9wldvrigLVr3WSNNW1m10VXDrcJKRUCuGeTq-8TVvAoPWQEN_fZ39giolBxA7pBaQqIBr07MRwwxDLt1T9Ts1-zaGJjGQ3KzYwA2-Ow6Ccly5Y6uEtPRDWqeaqyKgcl4pFRWyctKxrfNYSxcriNNSz-OEWx18W9cCzU297dDBE6LQcv-KdRHP0HGqNyof-FgJp_uPsb28AKHqUSZfsWyhJBOKkls-xAtQjRmqgqKO9XQ-_-vjvm6oIVdQuz0CjUxwOo_pFhJ6bQJqpRlW80HmCBnpqtw54zM1KLPmUtiemEfYaS_KqDvSs3DXn7dF106TjjTCsT69xxNM8yW4-k-cBrK3O3MYwSxya5u-SBoOHrCUIyYbuj6yENwzRyC13HVmfWDReqr76vn_UIbVIShN_mcvESsKIfL6RV6k4yKrlXd9BuOwL0a15sjR3nD6Qm6lM4N7EYUhTQiz_Yiq5mNGkXFHSI5Vsla2qa5rw9MW10il2F7kJq_C4IaD3YiVtAQlVwbYmvPq_eYBioaENpS873cRORZ3V9Jf2OuGOFzV0oD2tywtufP5Ypy0FfVs70hT-5ki6mYTdbl0ldQtwgdx4gW4t1P4HxVW8xFFYmwADLE4HXhlQDXSj6g2sBm3I1DIgTzqHd0Cr7XcL22BksCY72o6abpZ5Esy0_CwimEyevhTxosM0g7QLCcOd8i8qVY305Wc3EtU4z9y-n46Er2pDQeloGPH-O-xQBuiphYsK1PWoBPo5IC7g==",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            },
+            {
+              "type": "function_call",
+              "index": 2
+            }
+          ],
+          "checksum": "c5587a122cf512c1074acd9b6a62b4cb933e17a9595cc2c30597301c18357b56"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,190p' sqlglot/parsers/oracle.py && sed -n '1,175p' sqlglot/generators/oracle.py",
+            "tool_call_id": "call_g6yF4tnUysw8KrpkcxPlm9Xu"
+          },
+          {
+            "command": "cd /testbed && sed -n '1,125p' sqlglot/expressions/temporal.py && sed -n '4480,4550p' sqlglot/generators/duckdb.py",
+            "tool_call_id": "call_tGnTMueFLVmwMM8NIi3bEjRh"
+          },
+          {
+            "command": "cd /testbed && python - <<'PY'\nimport sqlglot\nfor read in ('oracle', 'snowflake'):\n s=\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\" if read=='oracle' else \"SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\"\n e=sqlglot.parse_one(s, read=read)\n print(read, repr(e), e.sql(dialect='duckdb'), e.sql(dialect=read))\nPY",
+            "tool_call_id": "call_He6wHsUl1VhA5ij56Hp1wVQo"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa51146d6c87d298c58d2865378f4e",
+          "created": 1794789652,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,190p' sqlglot/parsers/oracle.py && sed -n '1,175p' sqlglot/generators/oracle.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_g6yF4tnUysw8KrpkcxPlm9Xu",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && sed -n '1,125p' sqlglot/expressions/temporal.py && sed -n '4480,4550p' sqlglot/generators/duckdb.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_tGnTMueFLVmwMM8NIi3bEjRh",
+                    "type": "function"
+                  },
+                  {
+                    "index": 2,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nimport sqlglot\\nfor read in ('oracle', 'snowflake'):\\n s=\\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\" if read=='oracle' else \\\"SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\\\"\\n e=sqlglot.parse_one(s, read=read)\\n print(read, repr(e), e.sql(dialect='duckdb'), e.sql(dialect=read))\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_He6wHsUl1VhA5ij56Hp1wVQo",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa5115175087d28f0084cafce2056a",
+                    "encrypted_content": "gAAAAABq-lEXYDHwgmh6nRZpPrH-C3AryjOAajYjKa3eUMFbgI_mHdMuCYi2mK2ASI3G3-fL_BNJjsBssMegGqxl9VJBsSRCTwxcHfeNE9XcDnEf9C67yUrqYfURnzV8RIub7V5jA_b4lIPfSrjTFesw6ayzFLB66z6SAk-AqjR8AERNaoIOV_u3sPmqmt6sWFBfmd11RtdyFu4T1l0OPjSiRyVBaW3FglqHTX7f6SQZFZz2CjlaK-IJ5HAtrznT3dnTbBIBqx2gBsLF9LmS3YJz31BOk0wnkD_wXdQ8NMsji2_EVENXivUbmiHSMy_NbNCJoqawZDfSjUllQAGejoGLZanknnnHxCRFX_IIwgDAM4Kp0gQwc6mBE7Y8MzJk7GOT_dQIjPxDG5EsvOgKGVPtbIfNi1v6KECAz7s5oFl-ulj7ZAbdFptbTcdydxyA0kExSoCaR1GHOf5rLyvBM7pqYwGH6mUChqU4CjU80c9W6XZPKIWB0yuvjib8PGFmtTcw5okHhlj6Z4dz8a0bXqKBaCuLRbHsza9L7bp-K-NsgfwoUAYcFIXsBwcWXnkwSlN0ZKP27vTP0XZhhM52z544JuYMINehM6OkQKJzRZLoHwOByM51p8VBPphqaGXSnFWtY7wZZMQwNq9rYpRaaSREvjakjIr9ezKr7D5hUKZDGXe2RKzzW1Y5WN7g_px50mEqmvdfHXL3eJVAT8nVI43QDN845jrlyhMzOGLElVWMW7TS-a4nvJ5v9yellwEROvQv8IHHbXcsalP_uuCRmqprrLDXm89e8vdehB3FCjR_noU850WtWqSwk2Qd8UOTNgeHS6u7oIniSx1QefpormN2jz37mGhyhayi30Z3JRa8GZebS-G1Ng9WrBb8_yp2Ph1kZGcD0EghbAEqe-9E01e9cOTeJafbQ85MOiG1cR34WhoivpeU6g5B4AzSBe7tLwDkiWcYzuWPnnP_1fNLZwS4BDQA1yWso6fH38fXrbrfxOGthCdO5JbhguR5LjOPCx9EEN5TrYe9pYLMvjwfVCtvmnV5rrK4C_lPDc5Hz5SVPDBxfMjRYrqOE6iwQblBaGwBg9a_3VXRum33FNLUMofHOz8WeI6TpQmDL5u2WJy7JTMGRKYgthXvKtIizpeWVmyptm7MmxpNSdkfUT7ZdFezwX0-nJQmj8CuGTqG2mqqzP7yHBKjqsKenMuwmTxRxRSk2ozLkFoV-3vU1SnKKzjATUA63pZLXn7u2mGz5tzA4NjPbMNa5igXUKvX5ob5gIoIUypP8P6twa8S44V8YFrRX0jQzf7vXG3ytKnr7BeBbpRVm5djpug0-oas3Ar8Bv1nOTa5AfaYj9hmmY6E9_0ePQPas5QR7po0w3n4KOULK8odgyiwB58iPU-SO90lIvL_uPEFdd9uUq77z5UF1nla8bHIlQqKAGMXncgAE6UDA76DHyqh4hT9UxO9v0_as7HFA24ZGnGOJHlet7Zem8n2y7fhWvTNg1OTFwykYPP8ScnAOu_lJyw9BSJJBK1OFlZ5SsRJuKHs9L9X3dn0-QVBAr2HgIocTNc05dfJ4r_S9wldvrigLVr3WSNNW1m10VXDrcJKRUCuGeTq-8TVvAoPWQEN_fZ39giolBxA7pBaQqIBr07MRwwxDLt1T9Ts1-zaGJjGQ3KzYwA2-Ow6Ccly5Y6uEtPRDWqeaqyKgcl4pFRWyctKxrfNYSxcriNNSz-OEWx18W9cCzU297dDBE6LQcv-KdRHP0HGqNyof-FgJp_uPsb28AKHqUSZfsWyhJBOKkls-xAtQjRmqgqKO9XQ-_-vjvm6oIVdQuz0CjUxwOo_pFhJ6bQJqpRlW80HmCBnpqtw54zM1KLPmUtiemEfYaS_KqDvSs3DXn7dF106TjjTCsT69xxNM8yW4-k-cBrK3O3MYwSxya5u-SBoOHrCUIyYbuj6yENwzRyC13HVmfWDReqr76vn_UIbVIShN_mcvESsKIfL6RV6k4yKrlXd9BuOwL0a15sjR3nD6Qm6lM4N7EYUhTQiz_Yiq5mNGkXFHSI5Vsla2qa5rw9MW10il2F7kJq_C4IaD3YiVtAQlVwbYmvPq_eYBioaENpS873cRORZ3V9Jf2OuGOFzV0oD2tywtufP5Ypy0FfVs70hT-5ki6mYTdbl0ldQtwgdx4gW4t1P4HxVW8xFFYmwADLE4HXhlQDXSj6g2sBm3I1DIgTzqHd0Cr7XcL22BksCY72o6abpZ5Esy0_CwimEyevhTxosM0g7QLCcOd8i8qVY305Wc3EtU4z9y-n46Er2pDQeloGPH-O-xQBuiphYsK1PWoBPo5IC7g==",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 2
+                      }
+                    ],
+                    "checksum": "c5587a122cf512c1074acd9b6a62b4cb933e17a9595cc2c30597301c18357b56"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 311,
+            "prompt_tokens": 3930,
+            "total_tokens": 4241,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 47,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 1801,
+              "cached_tokens": 2126,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 1801,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 1801,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00040218499999999994,
+        "timestamp": 1794789655.6361768
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, parser\nfrom sqlglot.dialects.dialect import build_formatted_time, build_timetostr_or_tochar, build_trunc\nfrom sqlglot.helper import ensure_list, seq_get\nfrom sqlglot.parser import IsPredicatePrecedence, OPTIONS_TYPE, build_coalesce\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import Dialect\n\n\ndef _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:\n    if len(args) == 1:\n        return exp.Anonymous(this=\"TO_TIMESTAMP\", expressions=args)\n\n    return build_formatted_time(exp.StrToTime)(args, dialect)\n\n\nclass OracleParser(parser.Parser):\n    IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW\n\n    WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}\n    VALUES_FOLLOWED_BY_PAREN = False\n    SUPPORTS_NTH_VALUE_FROM_MODIFIER = True\n    SUPPORTS_PARTITION_SELECTION = True\n\n    ID_VAR_TOKENS = parser.Parser.ID_VAR_TOKENS | {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n    ALIAS_TOKENS = ID_VAR_TOKENS\n\n    # These clauses can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column\n    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n\n    VERSION_PHRASES = {\n        **parser.Parser.VERSION_PHRASES,\n        (\"AS\", \"OF\", \"SCN\"): \"SCN\",\n        (\"AS\", \"OF\", \"TIMESTAMP\"): \"TIMESTAMP\",\n    }\n\n    FUNCTIONS = {\n        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n        \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n        \"TO_CHAR\": build_timetostr_or_tochar,\n        \"TO_TIMESTAMP\": _build_to_timestamp,\n        \"TO_DATE\": build_formatted_time(exp.StrToDate),\n        \"TRUNC\": lambda args, dialect: build_trunc(\n            args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit=\"DD\"\n        ),\n    }\n\n    NO_PAREN_FUNCTION_PARSERS = {\n        **parser.Parser.NO_PAREN_FUNCTION_PARSERS,\n        \"NEXT\": lambda self: self._parse_next_value_for(),\n        \"PRIOR\": lambda self: self.expression(exp.Prior(this=self._parse_bitwise())),\n        \"SYSDATE\": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),\n        \"DBMS_RANDOM\": lambda self: self._parse_dbms_random(),\n    }\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIMESTAMP: exp.Localtimestamp,\n        TokenType.SYSTIMESTAMP: exp.Systimestamp,\n    }\n\n    FUNCTION_PARSERS = {\n        **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != \"CONVERT\"},\n        \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n        \"LISTAGG\": lambda self: self._parse_string_agg(),\n        \"TO_NUMBER\": lambda self: self._parse_to_number(),\n    }\n\n    PROPERTY_PARSERS = {\n        **parser.Parser.PROPERTY_PARSERS,\n        \"GLOBAL\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"GLOBAL\"))\n        ),\n        \"PRIVATE\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"PRIVATE\"))\n        ),\n        \"FORCE\": lambda self: self.expression(exp.ForceProperty()),\n        \"TABLESPACE\": lambda self: self.expression(\n            exp.TableSpaceProperty(this=self._parse_id_var())\n        ),\n        **dict.fromkeys(\n            (\"PCTFREE\", \"PCTUSED\", \"INITRANS\", \"MAXTRANS\"),\n            lambda self: self._parse_physical_property(),\n        ),\n        **dict.fromkeys(\n            (\"LOGGING\", \"NOLOGGING\"),\n            lambda self: self.expression(exp.PhysicalProperty(this=self._prev.text.upper())),\n        ),\n        \"STORAGE\": lambda self: self._parse_storage(),\n    }\n\n    STORAGE_OPTIONS = {\n        \"INITIAL\",\n        \"NEXT\",\n        \"MINEXTENTS\",\n        \"MAXEXTENTS\",\n        \"MAXSIZE\",\n        \"PCTINCREASE\",\n        \"FREELISTS\",\n        \"FREELIST\",\n        \"BUFFER_POOL\",\n        \"FLASH_CACHE\",\n        \"CELL_FLASH_CACHE\",\n    }\n\n    QUERY_MODIFIER_PARSERS = {\n        **parser.Parser.QUERY_MODIFIER_PARSERS,\n        TokenType.ORDER_SIBLINGS_BY: lambda self: (\"order\", self._parse_order()),\n        TokenType.WITH: lambda self: (\n            \"options\",\n            ensure_list(self._parse_query_restrictions()),\n        ),\n    }\n\n    TYPE_LITERAL_PARSERS = {\n        exp.DType.DATE: lambda self, this, _: self.expression(exp.DateStrToDate(this=this)),\n        # https://docs.oracle.com/en/database/oracle/oracle-database/19\n</output_head>\n<elided_chars>\n4283 characters elided\n</elided_chars>\n<output_tail>\nROWVERSION: \"BLOB\",\n    }\n\n    TRANSFORMS = {\n        **generator.Generator.TRANSFORMS,\n        exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),\n        exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, on_overflow=True),\n        exp.DateStrToDate: lambda self, e: self.func(\n            \"TO_DATE\", e.this, exp.Literal.string(\"YYYY-MM-DD\")\n        ),\n        exp.DateTrunc: lambda self, e: self.func(\"TRUNC\", e.this, e.unit),\n        exp.EuclideanDistance: rename_func(\"L2_DISTANCE\"),\n        exp.ILike: no_ilike_sql,\n        exp.LogicalOr: rename_func(\"MAX\"),\n        exp.LogicalAnd: rename_func(\"MIN\"),\n        exp.Mod: rename_func(\"MOD\"),\n        exp.NthValue: nth_value_from_sql,\n        exp.Rand: rename_func(\"DBMS_RANDOM.VALUE\"),\n        exp.Select: transforms.preprocess(\n            [\n                transforms.eliminate_distinct_on,\n                transforms.eliminate_qualify,\n            ]\n        ),\n        exp.StrPosition: lambda self, e: strposition_sql(\n            self, e, func_name=\"INSTR\", supports_position=True, supports_occurrence=True\n        ),\n        exp.StrToTime: lambda self, e: self.func(\"TO_TIMESTAMP\", e.this, self.format_time(e)),\n        exp.StrToDate: lambda self, e: self.func(\"TO_DATE\", e.this, self.format_time(e)),\n        exp.Subquery: lambda self, e: self.subquery_sql(e, sep=\" \"),\n        exp.Substring: rename_func(\"SUBSTR\"),\n        exp.Table: lambda self, e: self.table_sql(e, sep=\" \"),\n        exp.TableSample: lambda self, e: self.tablesample_sql(e),\n        exp.TemporaryProperty: lambda _, e: f\"{e.name or 'GLOBAL'} TEMPORARY\",\n        exp.TimeToStr: lambda self, e: self.func(\"TO_CHAR\", e.this, self.format_time(e)),\n        exp.ToChar: lambda self, e: self.function_fallback_sql(e),\n        exp.Trim: _trim_sql,\n        exp.Unicode: lambda self, e: f\"ASCII(UNISTR({self.sql(e.this)}))\",\n        exp.UnixToTime: lambda self, e: (\n            f\"TO_DATE('1970-01-01', 'YYYY-MM-DD') + ({self.sql(e, 'this')} / 86400)\"\n        ),\n        exp.UtcTimestamp: rename_func(\"UTC_TIMESTAMP\"),\n        exp.UtcTime: rename_func(\"UTC_TIME\"),\n        exp.Systimestamp: lambda self, e: \"SYSTIMESTAMP\",\n        exp.TableSpaceProperty: lambda self, e: f\"TABLESPACE {self.sql(e, 'this')}\",\n    }\n\n    PROPERTIES_LOCATION = {\n        **generator.Generator.PROPERTIES_LOCATION,\n        exp.VolatileProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.TableSpaceProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.PhysicalProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.StorageProperty: exp.Properties.Location.POST_SCHEMA,\n    }\n\n    def physicalproperty_sql(self, expression: exp.PhysicalProperty) -> str:\n        value = self.sql(expression, \"value\")\n        return f\"{expression.name}{f' {value}' if value else ''}\"\n\n    def storageproperty_sql(self, expression: exp.StorageProperty) -> str:\n        return f\"STORAGE ({self.expressions(expression, sep=' ', flat=True)})\"\n\n    def currenttimestamp_sql(self, expression: exp.CurrentTimestamp) -> str:\n        if expression.args.get(\"sysdate\"):\n            return \"SYSDATE\"\n\n        this = expression.this\n        return self.func(\"CURRENT_TIMESTAMP\", this) if this else \"CURRENT_TIMESTAMP\"\n\n    def version_sql(self, expression: exp.Version) -> str:\n        if expression.text(\"kind\") == \"AS OF\":\n            value = expression.expression\n            value_sql = (\n                self.func(\"TO_TIMESTAMP\", value, exp.Literal.string(\"YYYY-MM-DD HH24:MI:SS.FF6\"))\n                if expression.name == \"TIMESTAMP\" and value.is_string\n                else self.sql(value)\n            )\n            return f\"AS OF {expression.name} {value_sql}\"\n        return super().version_sql(expression)\n\n    def offset_sql(self, expression: exp.Offset) -> str:\n        return f\"{super().offset_sql(expression)} ROWS\"\n\n    def queryoption_sql(self, expression: exp.QueryOption) -> str:\n        option = self.sql(expression, \"this\")\n        value = self.sql(expression, \"expression\")\n        value = f\" CONSTRAINT {value}\" if value else \"\"\n\n        return f\"{option}{value}\"\n\n    def coalesce_sql(self, expression: exp.Coalesce) -> str:\n        func_name = \"NVL\" if expression.args.get(\"is_nvl\") else \"COALESCE\"\n        return rename_func(func_name)(self, expression)\n\n    def into_sql(self, expression: exp.Into) -> str:\n        into = \"INTO\" if not expression.args.get(\"bulk_collect\") else \"BULK COLLECT INTO\"\n        if expression.this:\n            return f\"{self.seg(into)} {self.sql(expression, 'this')}\"\n\n        return f\"{self.seg(into)} {self.expressions(expression)}\"\n\n    def hint_sql(self, expression: exp.Hint) -> str:\n        expressions = []\n\n        for hint in expression.expressions:\n            if isinstance(hint, exp.Anonymous):\n                formatted_args = self.format_args(*hint.expressions, sep=\" \")\n                expressions.append(f\"{self.sql(hint, 'this')}({formatted_args})\")\n            else:\n                expressions.append(self.sql(hint))\n\n\n</output_tail>",
+      "extra": {
+        "raw_output": "from __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, parser\nfrom sqlglot.dialects.dialect import build_formatted_time, build_timetostr_or_tochar, build_trunc\nfrom sqlglot.helper import ensure_list, seq_get\nfrom sqlglot.parser import IsPredicatePrecedence, OPTIONS_TYPE, build_coalesce\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import Dialect\n\n\ndef _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:\n    if len(args) == 1:\n        return exp.Anonymous(this=\"TO_TIMESTAMP\", expressions=args)\n\n    return build_formatted_time(exp.StrToTime)(args, dialect)\n\n\nclass OracleParser(parser.Parser):\n    IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW\n\n    WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}\n    VALUES_FOLLOWED_BY_PAREN = False\n    SUPPORTS_NTH_VALUE_FROM_MODIFIER = True\n    SUPPORTS_PARTITION_SELECTION = True\n\n    ID_VAR_TOKENS = parser.Parser.ID_VAR_TOKENS | {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n    ALIAS_TOKENS = ID_VAR_TOKENS\n\n    # These clauses can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column\n    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n\n    VERSION_PHRASES = {\n        **parser.Parser.VERSION_PHRASES,\n        (\"AS\", \"OF\", \"SCN\"): \"SCN\",\n        (\"AS\", \"OF\", \"TIMESTAMP\"): \"TIMESTAMP\",\n    }\n\n    FUNCTIONS = {\n        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n        \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n        \"TO_CHAR\": build_timetostr_or_tochar,\n        \"TO_TIMESTAMP\": _build_to_timestamp,\n        \"TO_DATE\": build_formatted_time(exp.StrToDate),\n        \"TRUNC\": lambda args, dialect: build_trunc(\n            args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit=\"DD\"\n        ),\n    }\n\n    NO_PAREN_FUNCTION_PARSERS = {\n        **parser.Parser.NO_PAREN_FUNCTION_PARSERS,\n        \"NEXT\": lambda self: self._parse_next_value_for(),\n        \"PRIOR\": lambda self: self.expression(exp.Prior(this=self._parse_bitwise())),\n        \"SYSDATE\": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),\n        \"DBMS_RANDOM\": lambda self: self._parse_dbms_random(),\n    }\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIMESTAMP: exp.Localtimestamp,\n        TokenType.SYSTIMESTAMP: exp.Systimestamp,\n    }\n\n    FUNCTION_PARSERS = {\n        **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != \"CONVERT\"},\n        \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n        \"LISTAGG\": lambda self: self._parse_string_agg(),\n        \"TO_NUMBER\": lambda self: self._parse_to_number(),\n    }\n\n    PROPERTY_PARSERS = {\n        **parser.Parser.PROPERTY_PARSERS,\n        \"GLOBAL\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"GLOBAL\"))\n        ),\n        \"PRIVATE\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"PRIVATE\"))\n        ),\n        \"FORCE\": lambda self: self.expression(exp.ForceProperty()),\n        \"TABLESPACE\": lambda self: self.expression(\n            exp.TableSpaceProperty(this=self._parse_id_var())\n        ),\n        **dict.fromkeys(\n            (\"PCTFREE\", \"PCTUSED\", \"INITRANS\", \"MAXTRANS\"),\n            lambda self: self._parse_physical_property(),\n        ),\n        **dict.fromkeys(\n            (\"LOGGING\", \"NOLOGGING\"),\n            lambda self: self.expression(exp.PhysicalProperty(this=self._prev.text.upper())),\n        ),\n        \"STORAGE\": lambda self: self._parse_storage(),\n    }\n\n    STORAGE_OPTIONS = {\n        \"INITIAL\",\n        \"NEXT\",\n        \"MINEXTENTS\",\n        \"MAXEXTENTS\",\n        \"MAXSIZE\",\n        \"PCTINCREASE\",\n        \"FREELISTS\",\n        \"FREELIST\",\n        \"BUFFER_POOL\",\n        \"FLASH_CACHE\",\n        \"CELL_FLASH_CACHE\",\n    }\n\n    QUERY_MODIFIER_PARSERS = {\n        **parser.Parser.QUERY_MODIFIER_PARSERS,\n        TokenType.ORDER_SIBLINGS_BY: lambda self: (\"order\", self._parse_order()),\n        TokenType.WITH: lambda self: (\n            \"options\",\n            ensure_list(self._parse_query_restrictions()),\n        ),\n    }\n\n    TYPE_LITERAL_PARSERS = {\n        exp.DType.DATE: lambda self, this, _: self.expression(exp.DateStrToDate(this=this)),\n        # https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/NLS_TIMESTAMP_FORMAT.html\n        exp.DType.TIMESTAMP: lambda self, this, _: _build_to_timestamp(\n            [this, '\"%Y-%m-%d %H:%M:%S.%f\"'], self.dialect\n        ),\n    }\n\n    # SELECT UNIQUE .. is old-style Oracle syntax for SELECT DISTINCT ..\n    # Reference: https://stackoverflow.com/a/336455\n    DISTINCT_TOKENS = {TokenType.DISTINCT, TokenType.UNIQUE}\n\n    QUERY_RESTRICTIONS: t.ClassVar[OPTIONS_TYPE] = {\n        \"WITH\": (\n            (\"READ\", \"ONLY\"),\n            (\"CHECK\", \"OPTION\"),\n        ),\n    }\n\n    def _parse_physical_property(self) -> exp.PhysicalProperty:\n        name = self._prev.text.upper()\n        value = self._parse_number()\n        if value is None:\n            self.raise_error(f\"Expected value for {name}\")\n        return self.expression(exp.PhysicalProperty(this=name, value=value))\n\n    def _parse_storage(self) -> exp.StorageProperty:\n        def parse_options() -> list[exp.Expr]:\n            options: list[exp.Expr] = []\n            while self._match_texts(self.STORAGE_OPTIONS):\n                name = self._prev.text.upper()\n                if name == \"FREELIST\":\n                    if not self._match_text_seq(\"GROUPS\"):\n                        self.raise_error(\"Expected GROUPS after FREELIST\")\n                    name = \"FREELIST GROUPS\"\n\n                if name in (\"BUFFER_POOL\", \"FLASH_CACHE\", \"CELL_FLASH_CACHE\"):\n                    value: exp.Expr | None = self._parse_var_from_options(\n                        {\n                            \"KEEP\": (),\n                            \"DEFAULT\": (),\n                            \"RECYCLE\" if name == \"BUFFER_POOL\" else \"NONE\": (),\n                        }\n                    )\n                elif name in (\"MAXEXTENTS\", \"MAXSIZE\") and self._match_text_seq(\"UNLIMITED\"):\n                    value = exp.var(\"UNLIMITED\")\n                else:\n                    value = self._parse_number()\n                    if (\n                        value is not None\n                        and name in (\"INITIAL\", \"NEXT\", \"MAXSIZE\")\n                        and self._match_texts((\"K\", \"M\", \"G\", \"T\", \"P\", \"E\"))\n                    ):\n                        value = exp.var(f\"{value.name}{self._prev.text.upper()}\")\n                if value is None:\n                    self.raise_error(f\"Expected value for {name}\")\nfrom __future__ import annotations\n\nfrom sqlglot import exp, generator, transforms\nfrom sqlglot.dialects.dialect import (\n    groupconcat_sql,\n    no_ilike_sql,\n    nth_value_from_sql,\n    rename_func,\n    strposition_sql,\n    trim_sql,\n)\n\n\ndef _trim_sql(self: OracleGenerator, expression: exp.Trim) -> str:\n    position = expression.args.get(\"position\")\n\n    if position and position.upper() in (\"LEADING\", \"TRAILING\"):\n        return self.trim_sql(expression)\n\n    return trim_sql(self, expression)\n\n\nclass OracleGenerator(generator.Generator):\n    SELECT_KINDS: tuple[str, ...] = ()\n    TRY_SUPPORTED = False\n    SUPPORTS_UESCAPE = False\n    LOCKING_READS_SUPPORTED = True\n    SUPPORTS_MERGE_WHERE = True\n    CAST_TO_INT_ROUNDS = True\n    JOIN_HINTS = False\n    TABLE_HINTS = False\n    DATA_TYPE_SPECIFIERS_ALLOWED = True\n    ALTER_TABLE_INCLUDE_COLUMN_KEYWORD = False\n    LIMIT_FETCH = \"FETCH\"\n    TABLESAMPLE_KEYWORDS = \"SAMPLE\"\n    LAST_DAY_SUPPORTS_DATE_PART = False\n    SUPPORTS_SELECT_INTO = True\n    TZ_TO_WITH_TIME_ZONE = True\n    SUPPORTS_WINDOW_EXCLUDE = True\n    QUERY_HINT_SEP = \" \"\n    SUPPORTS_DECODE_CASE = True\n    UNPIVOT_ALIASES_ARE_IDENTIFIERS = False\n    PIVOT_ALIAS_WITH_AS = False\n\n    AFTER_HAVING_MODIFIER_TRANSFORMS = generator.AFTER_HAVING_MODIFIER_TRANSFORMS\n\n    TYPE_MAPPING = {\n        **generator.Generator.TYPE_MAPPING,\n        exp.DType.BLOB: \"BLOB\",\n        exp.DType.TINYINT: \"SMALLINT\",\n        exp.DType.SMALLINT: \"SMALLINT\",\n        exp.DType.INT: \"INT\",\n        exp.DType.BIGINT: \"INT\",\n        exp.DType.DECIMAL: \"NUMBER\",\n        exp.DType.DOUBLE: \"DOUBLE PRECISION\",\n        exp.DType.VARCHAR: \"VARCHAR2\",\n        exp.DType.NVARCHAR: \"NVARCHAR2\",\n        exp.DType.NCHAR: \"NCHAR\",\n        exp.DType.TEXT: \"CLOB\",\n        exp.DType.TIMETZ: \"TIME\",\n        exp.DType.TIMESTAMPNTZ: \"TIMESTAMP\",\n        exp.DType.TIMESTAMPTZ: \"TIMESTAMP\",\n        exp.DType.BINARY: \"BLOB\",\n        exp.DType.VARBINARY: \"BLOB\",\n        exp.DType.ROWVERSION: \"BLOB\",\n    }\n\n    TRANSFORMS = {\n        **generator.Generator.TRANSFORMS,\n        exp.Pivot: transforms.preprocess([transforms.unqualify_pivot_fields]),\n        exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, on_overflow=True),\n        exp.DateStrToDate: lambda self, e: self.func(\n            \"TO_DATE\", e.this, exp.Literal.string(\"YYYY-MM-DD\")\n        ),\n        exp.DateTrunc: lambda self, e: self.func(\"TRUNC\", e.this, e.unit),\n        exp.EuclideanDistance: rename_func(\"L2_DISTANCE\"),\n        exp.ILike: no_ilike_sql,\n        exp.LogicalOr: rename_func(\"MAX\"),\n        exp.LogicalAnd: rename_func(\"MIN\"),\n        exp.Mod: rename_func(\"MOD\"),\n        exp.NthValue: nth_value_from_sql,\n        exp.Rand: rename_func(\"DBMS_RANDOM.VALUE\"),\n        exp.Select: transforms.preprocess(\n            [\n                transforms.eliminate_distinct_on,\n                transforms.eliminate_qualify,\n            ]\n        ),\n        exp.StrPosition: lambda self, e: strposition_sql(\n            self, e, func_name=\"INSTR\", supports_position=True, supports_occurrence=True\n        ),\n        exp.StrToTime: lambda self, e: self.func(\"TO_TIMESTAMP\", e.this, self.format_time(e)),\n        exp.StrToDate: lambda self, e: self.func(\"TO_DATE\", e.this, self.format_time(e)),\n        exp.Subquery: lambda self, e: self.subquery_sql(e, sep=\" \"),\n        exp.Substring: rename_func(\"SUBSTR\"),\n        exp.Table: lambda self, e: self.table_sql(e, sep=\" \"),\n        exp.TableSample: lambda self, e: self.tablesample_sql(e),\n        exp.TemporaryProperty: lambda _, e: f\"{e.name or 'GLOBAL'} TEMPORARY\",\n        exp.TimeToStr: lambda self, e: self.func(\"TO_CHAR\", e.this, self.format_time(e)),\n        exp.ToChar: lambda self, e: self.function_fallback_sql(e),\n        exp.Trim: _trim_sql,\n        exp.Unicode: lambda self, e: f\"ASCII(UNISTR({self.sql(e.this)}))\",\n        exp.UnixToTime: lambda self, e: (\n            f\"TO_DATE('1970-01-01', 'YYYY-MM-DD') + ({self.sql(e, 'this')} / 86400)\"\n        ),\n        exp.UtcTimestamp: rename_func(\"UTC_TIMESTAMP\"),\n        exp.UtcTime: rename_func(\"UTC_TIME\"),\n        exp.Systimestamp: lambda self, e: \"SYSTIMESTAMP\",\n        exp.TableSpaceProperty: lambda self, e: f\"TABLESPACE {self.sql(e, 'this')}\",\n    }\n\n    PROPERTIES_LOCATION = {\n        **generator.Generator.PROPERTIES_LOCATION,\n        exp.VolatileProperty: exp.Properties.Location.UNSUPPORTED,\n        exp.TableSpaceProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.PhysicalProperty: exp.Properties.Location.POST_SCHEMA,\n        exp.StorageProperty: exp.Properties.Location.POST_SCHEMA,\n    }\n\n    def physicalproperty_sql(self, expression: exp.PhysicalProperty) -> str:\n        value = self.sql(expression, \"value\")\n        return f\"{expression.name}{f' {value}' if value else ''}\"\n\n    def storageproperty_sql(self, expression: exp.StorageProperty) -> str:\n        return f\"STORAGE ({self.expressions(expression, sep=' ', flat=True)})\"\n\n    def currenttimestamp_sql(self, expression: exp.CurrentTimestamp) -> str:\n        if expression.args.get(\"sysdate\"):\n            return \"SYSDATE\"\n\n        this = expression.this\n        return self.func(\"CURRENT_TIMESTAMP\", this) if this else \"CURRENT_TIMESTAMP\"\n\n    def version_sql(self, expression: exp.Version) -> str:\n        if expression.text(\"kind\") == \"AS OF\":\n            value = expression.expression\n            value_sql = (\n                self.func(\"TO_TIMESTAMP\", value, exp.Literal.string(\"YYYY-MM-DD HH24:MI:SS.FF6\"))\n                if expression.name == \"TIMESTAMP\" and value.is_string\n                else self.sql(value)\n            )\n            return f\"AS OF {expression.name} {value_sql}\"\n        return super().version_sql(expression)\n\n    def offset_sql(self, expression: exp.Offset) -> str:\n        return f\"{super().offset_sql(expression)} ROWS\"\n\n    def queryoption_sql(self, expression: exp.QueryOption) -> str:\n        option = self.sql(expression, \"this\")\n        value = self.sql(expression, \"expression\")\n        value = f\" CONSTRAINT {value}\" if value else \"\"\n\n        return f\"{option}{value}\"\n\n    def coalesce_sql(self, expression: exp.Coalesce) -> str:\n        func_name = \"NVL\" if expression.args.get(\"is_nvl\") else \"COALESCE\"\n        return rename_func(func_name)(self, expression)\n\n    def into_sql(self, expression: exp.Into) -> str:\n        into = \"INTO\" if not expression.args.get(\"bulk_collect\") else \"BULK COLLECT INTO\"\n        if expression.this:\n            return f\"{self.seg(into)} {self.sql(expression, 'this')}\"\n\n        return f\"{self.seg(into)} {self.expressions(expression)}\"\n\n    def hint_sql(self, expression: exp.Hint) -> str:\n        expressions = []\n\n        for hint in expression.expressions:\n            if isinstance(hint, exp.Anonymous):\n                formatted_args = self.format_args(*hint.expressions, sep=\" \")\n                expressions.append(f\"{self.sql(hint, 'this')}({formatted_args})\")\n            else:\n                expressions.append(self.sql(hint))\n\n",
+        "returncode": 0,
+        "timestamp": 1794789658.8705206,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_g6yF4tnUysw8KrpkcxPlm9Xu",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n\"\"\"sqlglot expressions - date, time, and timestamp functions.\"\"\"\n\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot.expressions.core import (\n    Expression,\n    Func,\n    TimeUnit,\n    IntervalOp,\n    Literal,\n    Column,\n    TIMESTAMP_PARTS,\n)\nfrom sqlglot.expressions.datatypes import DataType, DType\n\nif t.TYPE_CHECKING:\n    from sqlglot.expressions.core import Expr, Neg\n\n\n# Current date/time\n\n\nclass CurrentDate(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentDatetime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTimestamp(Expression, Func):\n    arg_types = {\"this\": False, \"sysdate\": False}\n\n\nclass CurrentTimestampLTZ(Expression, Func):\n    arg_types = {}\n\n\nclass CurrentTimezone(Expression, Func):\n    arg_types = {}\n\n\nclass Localtime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Localtimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Systimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcDate(Expression, Func):\n    arg_types = {}\n\n\nclass UtcTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcTimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\n# Date arithmetic\n\n\nclass AddMonths(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"preserve_end_of_month\": False}\n\n\nclass DateAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DateBin(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"zone\": False, \"origin\": False}\n\n\nclass DateDiff(Expression, Func, TimeUnit):\n    _sql_names = [\"DATEDIFF\", \"DATE_DIFF\"]\n    arg_types = {\n        \"this\": True,\n        \"expression\": True,\n        \"unit\": False,\n        \"zone\": False,\n        \"big_int\": False,\n        \"date_part_boundary\": False,\n    }\n\n\nclass DateSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"date_part_boundary\": False}\n\n\nclass DatetimeSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass MonthsBetween(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"roundoff\": False}\n\n\nclass TimeAdd(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n            return self.posexplode_sql(this)\n\n        return super().aliases_sql(expression)\n\n    def posexplode_sql(self, expression: exp.Posexplode) -> str:\n        this = expression.this\n        parent = expression.parent\n\n        # The default Spark aliases are \"pos\" and \"col\", unless specified otherwise\n        pos, col = exp.to_identifier(\"pos\"), exp.to_identifier(\"col\")\n\n        if isinstance(parent, exp.Aliases):\n            # Column case: SELECT POSEXPLODE(col) [AS (a, b)]\n            pos, col = parent.expressions\n        elif isinstance(parent, exp.Table):\n            # Table case: SELECT * FROM POSEXPLODE(col) [AS (a, b)]\n            alias = parent.args.get(\"alias\")\n            if alias:\n                pos, col = alias.columns or [pos, col]\n                alias.pop()\n\n        # Translate POSEXPLODE to UNNEST + GENERATE_SUBSCRIPTS\n        # Note: In Spark pos is 0-indexed, but in DuckDB it's 1-indexed, so we subtract 1 from GENERATE_SUBSCRIPTS\n        unnest_sql = self.sql(exp.Unnest(expressions=[this], alias=col))\n        gen_subscripts = self.sql(\n            exp.Alias(\n                this=exp.Anonymous(\n                    this=\"GENERATE_SUBSCRIPTS\", expressions=[this, exp.Literal.number(1)]\n                )\n                - exp.Literal.number(1),\n                alias=pos,\n            )\n        )\n\n        posexplode_sql = self.format_args(gen_subscripts, unnest_sql)\n\n        if isinstance(parent, exp.From) or (parent and isinstance(parent.parent, exp.From)):\n            # SELECT * FROM POSEXPLODE(col) -> SELECT * FROM (SELECT GENERATE_SUBSCRIPTS(...), UNNEST(...))\n            return self.sql(exp.Subquery(this=exp.Select(expressions=[posexplode_sql])))\n\n        return posexplode_sql\n\n    def addmonths_sql(self, expression: exp.AddMonths) -> str:\n        \"\"\"\n        Handles three key issues:\n        1. Float/decimal months: e.g., Snowflake rounds, whereas DuckDB INTERVAL requires integers\n        2. End-of-month preservation: If input is last day of month, result is last day of result month\n        3. Type preservation: Maintains DATE/TIMESTAMPTZ types (DuckDB defaults to TIMESTAMP)\n        \"\"\"\n        from sqlglot.optimizer.annotate_types import annotate_types\n\n        this = expression.this\n        if not this.type:\n            this = annotate_types(this, dialect=self.dialect)\n\n        if this.is_type(*exp.DataType.TEXT_TYPES):\n            this = exp.Cast(this=this, to=exp.DataType(this=exp.DType.TIMESTAMP))\n\n        # Detect float/decimal months to apply rounding (Snowflake behavior)\n        # DuckDB INTERVAL syntax doesn't support non-integer expressions, so use TO_MONTHS\n        months_expr = expression.expression\n        if not months_expr.type:\n            months_expr = annotate_types(months_expr, dialect=self.dialect)\n\n        # Build interval or to_months expression based on type\n        # Float/decimal case: Round and use TO_MONTHS(CAST(ROUND(value) AS INT))\n        interval_or_to_months = (\n            exp.func(\"TO_MONTHS\", exp.cast(exp.func(\"ROUND\", months_expr), \"INT\"))\n            if months_expr.is_type(\n                exp.DType.FLOAT,\n                exp.DType.DOUBLE,\n</output>",
+      "extra": {
+        "raw_output": "\"\"\"sqlglot expressions - date, time, and timestamp functions.\"\"\"\n\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot.expressions.core import (\n    Expression,\n    Func,\n    TimeUnit,\n    IntervalOp,\n    Literal,\n    Column,\n    TIMESTAMP_PARTS,\n)\nfrom sqlglot.expressions.datatypes import DataType, DType\n\nif t.TYPE_CHECKING:\n    from sqlglot.expressions.core import Expr, Neg\n\n\n# Current date/time\n\n\nclass CurrentDate(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentDatetime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass CurrentTimestamp(Expression, Func):\n    arg_types = {\"this\": False, \"sysdate\": False}\n\n\nclass CurrentTimestampLTZ(Expression, Func):\n    arg_types = {}\n\n\nclass CurrentTimezone(Expression, Func):\n    arg_types = {}\n\n\nclass Localtime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Localtimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass Systimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcDate(Expression, Func):\n    arg_types = {}\n\n\nclass UtcTime(Expression, Func):\n    arg_types = {\"this\": False}\n\n\nclass UtcTimestamp(Expression, Func):\n    arg_types = {\"this\": False}\n\n\n# Date arithmetic\n\n\nclass AddMonths(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"preserve_end_of_month\": False}\n\n\nclass DateAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DateBin(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"zone\": False, \"origin\": False}\n\n\nclass DateDiff(Expression, Func, TimeUnit):\n    _sql_names = [\"DATEDIFF\", \"DATE_DIFF\"]\n    arg_types = {\n        \"this\": True,\n        \"expression\": True,\n        \"unit\": False,\n        \"zone\": False,\n        \"big_int\": False,\n        \"date_part_boundary\": False,\n    }\n\n\nclass DateSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeAdd(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass DatetimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False, \"date_part_boundary\": False}\n\n\nclass DatetimeSub(Expression, Func, IntervalOp):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass MonthsBetween(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": True, \"roundoff\": False}\n\n\nclass TimeAdd(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n\n\nclass TimeDiff(Expression, Func, TimeUnit):\n    arg_types = {\"this\": True, \"expression\": True, \"unit\": False}\n            return self.posexplode_sql(this)\n\n        return super().aliases_sql(expression)\n\n    def posexplode_sql(self, expression: exp.Posexplode) -> str:\n        this = expression.this\n        parent = expression.parent\n\n        # The default Spark aliases are \"pos\" and \"col\", unless specified otherwise\n        pos, col = exp.to_identifier(\"pos\"), exp.to_identifier(\"col\")\n\n        if isinstance(parent, exp.Aliases):\n            # Column case: SELECT POSEXPLODE(col) [AS (a, b)]\n            pos, col = parent.expressions\n        elif isinstance(parent, exp.Table):\n            # Table case: SELECT * FROM POSEXPLODE(col) [AS (a, b)]\n            alias = parent.args.get(\"alias\")\n            if alias:\n                pos, col = alias.columns or [pos, col]\n                alias.pop()\n\n        # Translate POSEXPLODE to UNNEST + GENERATE_SUBSCRIPTS\n        # Note: In Spark pos is 0-indexed, but in DuckDB it's 1-indexed, so we subtract 1 from GENERATE_SUBSCRIPTS\n        unnest_sql = self.sql(exp.Unnest(expressions=[this], alias=col))\n        gen_subscripts = self.sql(\n            exp.Alias(\n                this=exp.Anonymous(\n                    this=\"GENERATE_SUBSCRIPTS\", expressions=[this, exp.Literal.number(1)]\n                )\n                - exp.Literal.number(1),\n                alias=pos,\n            )\n        )\n\n        posexplode_sql = self.format_args(gen_subscripts, unnest_sql)\n\n        if isinstance(parent, exp.From) or (parent and isinstance(parent.parent, exp.From)):\n            # SELECT * FROM POSEXPLODE(col) -> SELECT * FROM (SELECT GENERATE_SUBSCRIPTS(...), UNNEST(...))\n            return self.sql(exp.Subquery(this=exp.Select(expressions=[posexplode_sql])))\n\n        return posexplode_sql\n\n    def addmonths_sql(self, expression: exp.AddMonths) -> str:\n        \"\"\"\n        Handles three key issues:\n        1. Float/decimal months: e.g., Snowflake rounds, whereas DuckDB INTERVAL requires integers\n        2. End-of-month preservation: If input is last day of month, result is last day of result month\n        3. Type preservation: Maintains DATE/TIMESTAMPTZ types (DuckDB defaults to TIMESTAMP)\n        \"\"\"\n        from sqlglot.optimizer.annotate_types import annotate_types\n\n        this = expression.this\n        if not this.type:\n            this = annotate_types(this, dialect=self.dialect)\n\n        if this.is_type(*exp.DataType.TEXT_TYPES):\n            this = exp.Cast(this=this, to=exp.DataType(this=exp.DType.TIMESTAMP))\n\n        # Detect float/decimal months to apply rounding (Snowflake behavior)\n        # DuckDB INTERVAL syntax doesn't support non-integer expressions, so use TO_MONTHS\n        months_expr = expression.expression\n        if not months_expr.type:\n            months_expr = annotate_types(months_expr, dialect=self.dialect)\n\n        # Build interval or to_months expression based on type\n        # Float/decimal case: Round and use TO_MONTHS(CAST(ROUND(value) AS INT))\n        interval_or_to_months = (\n            exp.func(\"TO_MONTHS\", exp.cast(exp.func(\"ROUND\", months_expr), \"INT\"))\n            if months_expr.is_type(\n                exp.DType.FLOAT,\n                exp.DType.DOUBLE,\n",
+        "returncode": 0,
+        "timestamp": 1794789658.875691,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_tGnTMueFLVmwMM8NIi3bEjRh",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\noracle Select(\n  expressions=[\n    AddMonths(\n      this=DateStrToDate(\n        this=Literal(this='2024-02-29', is_string=True)),\n      expression=Literal(this=1, is_string=False))]) SELECT CAST(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH AS DATE) SELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)\nsnowflake Select(\n  expressions=[\n    AddMonths(\n      this=Cast(\n        this=Literal(this='2024-02-29', is_string=True),\n        to=DataType(this=DType.DATE, nested=False),\n        _type=DataType(this=DType.DATE, nested=False)),\n      expression=Literal(this=1, is_string=False),\n      preserve_end_of_month=True)]) SELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE) SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\noracle Select(\n  expressions=[\n    AddMonths(\n      this=DateStrToDate(\n        this=Literal(this='2024-02-29', is_string=True)),\n      expression=Literal(this=1, is_string=False))]) SELECT CAST(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH AS DATE) SELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)\nsnowflake Select(\n  expressions=[\n    AddMonths(\n      this=Cast(\n        this=Literal(this='2024-02-29', is_string=True),\n        to=DataType(this=DType.DATE, nested=False),\n        _type=DataType(this=DType.DATE, nested=False)),\n      expression=Literal(this=1, is_string=False),\n      preserve_end_of_month=True)]) SELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE) SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\n",
+        "returncode": 0,
+        "timestamp": 1794789658.892218,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_He6wHsUl1VhA5ij56Hp1wVQo",
+      "role": "tool"
+    },
+    {
+      "content": "## THOUGHT\nOracle\u2019s parser currently leaves `ADD_MONTHS` without the `preserve_end_of_month` flag, while Snowflake explicitly sets that flag and DuckDB\u2019s generator already uses it to produce the correct last-day logic. I\u2019ll add the same parser mapping to Oracle; that should preserve Oracle\u2019s existing Oracle/Snowflake rendering while fixing DuckDB transpilation.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/parsers/oracle.py')\\ntext = path.read_text()\\nold = '''        \\\"CONVERT\\\": exp.ConvertToCharset.from_arg_list,\\\\n        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\\\n'''\\nnew = '''        \\\"ADD_MONTHS\\\": lambda args: exp.AddMonths(\\\\n            this=seq_get(args, 0),\\\\n            expression=seq_get(args, 1),\\\\n            preserve_end_of_month=True,\\\\n        ),\\\\n        \\\"CONVERT\\\": exp.ConvertToCharset.from_arg_list,\\\\n        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\\\n'''\\nif old not in text:\\n    raise SystemExit('Target not found')\\npath.write_text(text.replace(old, new, 1))\\nPY\\npython - <<'PY'\\nimport sqlglot\\ns = \\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\"\\nparsed = sqlglot.parse_one(s, read='oracle')\\nprint('duckdb:', parsed.sql(dialect='duckdb'))\\nprint('oracle:', parsed.sql(dialect='oracle'))\\nprint('snowflake:', parsed.sql(dialect='snowflake'))\\nPY\"}",
+            "name": "bash"
+          },
+          "id": "call_gMOxHKoxfspWrFI6DS42frwu",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa511bf57c87d2b3c8912b8b8e8eb7",
+          "encrypted_content": "gAAAAABq-lEggY0fYs9I13cVJHKlIiGzh8Rfx0Oxkm4wqO4d0yAMvkqHiM7z8ZKAZ-A8mxtmzFF1T3U2Dj2NX1enLyRS4oW-6rkfuuFowTGoDnuEhRHbeb776QNBNufWmpCqDbag1KvPd0sQxdv8_w2FG8DNn9lEjDMGPVtJjSEB9b7lIgP_XVEBmQgC2l-3v1JtkbrYIt1zO4pLH4UhWxf8AH_4cYfsapFQ2rS_bOd2s3NecxprpimDVcyPDIClqNv0A6SIA6S0ozh2z1QhbWR8BwOm1E1cwJ7rfffPf7l9VSjQtQmCk4K2Ro23GC6O7HQmQxFs4JbTs4k-q3I4eN5n8-7HjPsx6T7U3kny3MJ9QNkMB9bgHNWBpN4tUHu2_bmFMq7LPVXl0xgoJLi82eoU8Hc8_BmVV0ZhNZoT4J1z1BFQCEbnz7EH2BND9X8MP27PfPWHiDwF6ZHvw-I48IlZl9V-iScGZBHp0pO3KsDN3fpPBEKeAxhcfF43vu6NNUvEgv_QtBXi3qmw2yRw3M2XOTtww-MuPDGBtACO56WBSC8Z54-nt-EpVyU5iIj3W0P8XDz5qCkvHCTKlBcfBiGuN-ydaD_gnzFMpcZKkr3k2mLEnpH-h0Kt8_1Xli6uOoP6qx2B0ybqNJ02au2NZPuH8egAMSYBZCpQrOfDtjCiTvCVQ8RpytLvZYhUDlNmy2-bHiskpDflxiFG2HGan_SsujBM-W_ZJ2wcv_WWdog211wPrXusp0xkU7iKfZCWVA8o6o-ztYpaRFvnCCHV56o-a0dCfclhx1DYm0_d299c9trkGHHeJleONxOXw9g1iYtKUpOqYy1337m_VthCCZqSlMARcOUxEbibfcPHBsVWFVQwSfMAl3DLbiLPSwvs35HpLObCMiLVHrKebvVAcUNcFFkiYvGmsBXWlZPj4zfcb2EE4X3dzEyfnaPaDDPQnZy8tT-L6jC1txv_KPsLLdeyGLmrmhPgfMvidi5P-pAzfIfb_R6fFGkcRT3_E2kka06Mb0r0nqzZYAg9c1CBfvWOBxqdpzaHrMQ0LVMXu3PhsYrQVdhgUlOnGC5jpPl_dZUIn7ErrTxIa3Mc-V9SspuhbvPD04fG7RusUIj86ZT57PKDWgw3ZfTTLy0uI4YyQ5kYFH-NBmjhAbkCiTdzjw__r8IFJ5PWQKG_Jpzb_87G0WG2V1ZcBD3Tmsy9HXTSMocsak6t09Y40jhB9UIpQRQ_I77BgsPHvCIAGUMYXuK4BlUJW9rf5FfMcyytDOVCSZYkDXIRV9cCpnM9s9GBKbpLraUHqtEsyyvckOjIN7Y_z5VT8p1p60NTsLxBetmPMsNU_W6kVle78kZq6_XRKbwz7RGMVpQSdtwEs7dFX-_qVD-K6m1Mlyg4pzSCiIKsljh080XggEeVBzWWjIE_lW526m9fVhkACeCbCwV3hmffeGkFhlAa3IkB7yqrMANNO8BdGXetI0SSj0ZmKi7zwY0_VoiDekkNY-CwBztw5V0k4160qCzd4nEwg7mur57E7D5iggFXDihwFY80iQYqOajcEGMZZadkWabMg9dEPn8MJhr639_GxEBKnBZWl10s-e1DwfKBgaoYWTTFy7knunYG2MYgOCsMNqid1U9c2K3h12z8JuMbiYlMBb_W2PVbdt7gMpmss3J_s5vLteDWMjChFnnmJdzhm_o4U2dONt9LWTmTXFp0MFZl6e4J2TJQKuBoSKZhg7pk3wL6gQP_HJraNpLY9LovwlsmEFcGI2H3vXqQdX1dHcKlwr4NtsuIx4GOWtDZB_OeCmAE0CTrp_p9BRjYt0fosgb5EF-QVCNKoni9c2o_XVLxKG0-7NExZqFiGMqoA40f_tSNdIze-NAmo4n5ojN3lMhSfjDC320wtKB06gcs5I2U0Miuv51p8Ha1QWt8q69-JOthVVbT8hM82mEP9tGHBpbR55b9zV5mVPKVQJl6tknqXBZZ_UxJH9Q8Gh9i1XiGzTKzPf46xVbxbguNlj_79LFg7L43ij4xqcbxra5oAkW2EMbQUXayvJYI6qVSPposLuMOkejplgHrefm-CR7SWhqM5zRuoK9ZLtK7vLYxrShuN7NPXnDZNzTqvXyric3wAhMSVbeLocaNFlJ0pkwT8SW2DyEF9lRhUb3dAaMLF5I2tqB2g2eHNNVaPz29dgfZUQnhd5ZSexi5snkB7lIez4eTPAoTlFcIWePRKJC_DX4r2qnX9Y9TIpJnjTFSDmbmZyhFCBu0xkjhverJR_6dxSmOhJ9l8S2bItxBKTJrmQR4VqO_BQ6aIsOBSYrpAZsmh6Ue-nNcBnmEZdAok2je_GbdrcQ5qkQM-RyZKexpcs9PAKLWzKxdY-9fJwYgu2dzC9Q4QCpuGtXierBQOxUWFMpExMXvviNkp1wSx7JW_y9L6xYNjHmID4YPI1czu9T-52ctYLXRfanMsLY0xCz-t9dN9LrqfchBXTK8rFADq7Tl6PzMuI4bDFPeDNwtK7Byx4mWRwbzHOaKbU_bzQ5iqxBB6BCPLCfhAva2P7J0aeF-Syqu7haJDuEvHyvtTP98bWYeRbpzcastPp3Kfw_xffqX1vveXfWc4IxnqAO11skRR7z5XpU58xMfGBn6fd-k0jkOcJlqFrmdutZEPeu2OgCwyPOPGUXbglxaauEj7ocZM3f0x8LpfuH4jOva0YpVLiES3XYjqnPPOj_QgKHjJQZ3fAbCcJeWOxQRBHGHQgFRt9USwU2YP0zmmKQF0dhrZ2tDHrbPaljaGPHRr2Vg2Ld7wX1dq9NyuJX4qt733amH681_vHoYf9VYdMqXYSt36JJ3pTFwXpcIC-Te8eJ9QHc6-Zr4mtS_cofyhQQjTvMkDDhW-Rire6IGzNw3bDZPDFUyA7leJSM45MiGBK4YqXv2zdLUph8KdWGXzADIAW6z8S92rBWMn3jIdMr40k6fjkH0G0fRr3ay5_oHSELswEseKvw3KdM171i8g4OUSaofWDH1oGxtNh6C_joejd3fbLQXSLh71-EljwxKMByi3KcRDmymAAA3nY9pWr3AoUfChVbeM81wAf2drm6sXRGMXyGRbhjN0KjZZwTA8OyEvub0FCbdukEUkHvMWJIfB8b4tGLvCWaFUkxXtX-wIIlKYL3IOkKhlTvaA2s-NuzE1_eLamkzMSbQhMDVRMO1uNbV8YAfnKwwUaYxPESfl-mmcwLknHFGttOTuKTZR31OYhW5paafDvmbhufvhp3jfm3N6VZFuhNw9HJpZXXtIdpxMLVqFhvI-qVAAKtOrHGK9z7Y1TMN9ev0yC5vaOP8iy-ftxE05pnI6Ymz6mTzl7FTB9rNHjixVTTN3cDU_wL9GZDgWT86sm2sAM2tSIfDU1uf-eJNXcbw94uz2xfkdDnz--YN75oVgByT5pWq6jgxDKgIRIkWSmlgDoIIM54O8LLGorcPovYISAx7l0OomPBpImwLlFX4imUHZivk9fSzSszf24KA3YbBxWVcbPLkUo9kjyisC6DbGT6cJinmZbJ4k4pBz_JBo4lvDtAs9gkliRGd4Pq-fc6aLfRWico7JLUtU9LnfyIbDrbCokfQJWJVWx5DqINNUIiWeadmGLSEyg==",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                363
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "5cb35df75c82cb75387358a6395f75c760a6e386ee080c5f93e32cf2919649e3"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'PY'\nfrom pathlib import Path\npath = Path('sqlglot/parsers/oracle.py')\ntext = path.read_text()\nold = '''        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\\n'''\nnew = '''        \"ADD_MONTHS\": lambda args: exp.AddMonths(\\n            this=seq_get(args, 0),\\n            expression=seq_get(args, 1),\\n            preserve_end_of_month=True,\\n        ),\\n        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\\n'''\nif old not in text:\n    raise SystemExit('Target not found')\npath.write_text(text.replace(old, new, 1))\nPY\npython - <<'PY'\nimport sqlglot\ns = \"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\"\nparsed = sqlglot.parse_one(s, read='oracle')\nprint('duckdb:', parsed.sql(dialect='duckdb'))\nprint('oracle:', parsed.sql(dialect='oracle'))\nprint('snowflake:', parsed.sql(dialect='snowflake'))\nPY",
+            "tool_call_id": "call_gMOxHKoxfspWrFI6DS42frwu"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa511af62887d2ba463e79a2c1b34f",
+          "created": 1794789658,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "## THOUGHT\nOracle\u2019s parser currently leaves `ADD_MONTHS` without the `preserve_end_of_month` flag, while Snowflake explicitly sets that flag and DuckDB\u2019s generator already uses it to produce the correct last-day logic. I\u2019ll add the same parser mapping to Oracle; that should preserve Oracle\u2019s existing Oracle/Snowflake rendering while fixing DuckDB transpilation.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python - <<'PY'\\nfrom pathlib import Path\\npath = Path('sqlglot/parsers/oracle.py')\\ntext = path.read_text()\\nold = '''        \\\"CONVERT\\\": exp.ConvertToCharset.from_arg_list,\\\\n        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\\\n'''\\nnew = '''        \\\"ADD_MONTHS\\\": lambda args: exp.AddMonths(\\\\n            this=seq_get(args, 0),\\\\n            expression=seq_get(args, 1),\\\\n            preserve_end_of_month=True,\\\\n        ),\\\\n        \\\"CONVERT\\\": exp.ConvertToCharset.from_arg_list,\\\\n        \\\"L2_DISTANCE\\\": exp.EuclideanDistance.from_arg_list,\\\\n'''\\nif old not in text:\\n    raise SystemExit('Target not found')\\npath.write_text(text.replace(old, new, 1))\\nPY\\npython - <<'PY'\\nimport sqlglot\\ns = \\\"SELECT ADD_MONTHS(DATE '2024-02-29', 1)\\\"\\nparsed = sqlglot.parse_one(s, read='oracle')\\nprint('duckdb:', parsed.sql(dialect='duckdb'))\\nprint('oracle:', parsed.sql(dialect='oracle'))\\nprint('snowflake:', parsed.sql(dialect='snowflake'))\\nPY\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_gMOxHKoxfspWrFI6DS42frwu",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa511bf57c87d2b3c8912b8b8e8eb7",
+                    "encrypted_content": "gAAAAABq-lEggY0fYs9I13cVJHKlIiGzh8Rfx0Oxkm4wqO4d0yAMvkqHiM7z8ZKAZ-A8mxtmzFF1T3U2Dj2NX1enLyRS4oW-6rkfuuFowTGoDnuEhRHbeb776QNBNufWmpCqDbag1KvPd0sQxdv8_w2FG8DNn9lEjDMGPVtJjSEB9b7lIgP_XVEBmQgC2l-3v1JtkbrYIt1zO4pLH4UhWxf8AH_4cYfsapFQ2rS_bOd2s3NecxprpimDVcyPDIClqNv0A6SIA6S0ozh2z1QhbWR8BwOm1E1cwJ7rfffPf7l9VSjQtQmCk4K2Ro23GC6O7HQmQxFs4JbTs4k-q3I4eN5n8-7HjPsx6T7U3kny3MJ9QNkMB9bgHNWBpN4tUHu2_bmFMq7LPVXl0xgoJLi82eoU8Hc8_BmVV0ZhNZoT4J1z1BFQCEbnz7EH2BND9X8MP27PfPWHiDwF6ZHvw-I48IlZl9V-iScGZBHp0pO3KsDN3fpPBEKeAxhcfF43vu6NNUvEgv_QtBXi3qmw2yRw3M2XOTtww-MuPDGBtACO56WBSC8Z54-nt-EpVyU5iIj3W0P8XDz5qCkvHCTKlBcfBiGuN-ydaD_gnzFMpcZKkr3k2mLEnpH-h0Kt8_1Xli6uOoP6qx2B0ybqNJ02au2NZPuH8egAMSYBZCpQrOfDtjCiTvCVQ8RpytLvZYhUDlNmy2-bHiskpDflxiFG2HGan_SsujBM-W_ZJ2wcv_WWdog211wPrXusp0xkU7iKfZCWVA8o6o-ztYpaRFvnCCHV56o-a0dCfclhx1DYm0_d299c9trkGHHeJleONxOXw9g1iYtKUpOqYy1337m_VthCCZqSlMARcOUxEbibfcPHBsVWFVQwSfMAl3DLbiLPSwvs35HpLObCMiLVHrKebvVAcUNcFFkiYvGmsBXWlZPj4zfcb2EE4X3dzEyfnaPaDDPQnZy8tT-L6jC1txv_KPsLLdeyGLmrmhPgfMvidi5P-pAzfIfb_R6fFGkcRT3_E2kka06Mb0r0nqzZYAg9c1CBfvWOBxqdpzaHrMQ0LVMXu3PhsYrQVdhgUlOnGC5jpPl_dZUIn7ErrTxIa3Mc-V9SspuhbvPD04fG7RusUIj86ZT57PKDWgw3ZfTTLy0uI4YyQ5kYFH-NBmjhAbkCiTdzjw__r8IFJ5PWQKG_Jpzb_87G0WG2V1ZcBD3Tmsy9HXTSMocsak6t09Y40jhB9UIpQRQ_I77BgsPHvCIAGUMYXuK4BlUJW9rf5FfMcyytDOVCSZYkDXIRV9cCpnM9s9GBKbpLraUHqtEsyyvckOjIN7Y_z5VT8p1p60NTsLxBetmPMsNU_W6kVle78kZq6_XRKbwz7RGMVpQSdtwEs7dFX-_qVD-K6m1Mlyg4pzSCiIKsljh080XggEeVBzWWjIE_lW526m9fVhkACeCbCwV3hmffeGkFhlAa3IkB7yqrMANNO8BdGXetI0SSj0ZmKi7zwY0_VoiDekkNY-CwBztw5V0k4160qCzd4nEwg7mur57E7D5iggFXDihwFY80iQYqOajcEGMZZadkWabMg9dEPn8MJhr639_GxEBKnBZWl10s-e1DwfKBgaoYWTTFy7knunYG2MYgOCsMNqid1U9c2K3h12z8JuMbiYlMBb_W2PVbdt7gMpmss3J_s5vLteDWMjChFnnmJdzhm_o4U2dONt9LWTmTXFp0MFZl6e4J2TJQKuBoSKZhg7pk3wL6gQP_HJraNpLY9LovwlsmEFcGI2H3vXqQdX1dHcKlwr4NtsuIx4GOWtDZB_OeCmAE0CTrp_p9BRjYt0fosgb5EF-QVCNKoni9c2o_XVLxKG0-7NExZqFiGMqoA40f_tSNdIze-NAmo4n5ojN3lMhSfjDC320wtKB06gcs5I2U0Miuv51p8Ha1QWt8q69-JOthVVbT8hM82mEP9tGHBpbR55b9zV5mVPKVQJl6tknqXBZZ_UxJH9Q8Gh9i1XiGzTKzPf46xVbxbguNlj_79LFg7L43ij4xqcbxra5oAkW2EMbQUXayvJYI6qVSPposLuMOkejplgHrefm-CR7SWhqM5zRuoK9ZLtK7vLYxrShuN7NPXnDZNzTqvXyric3wAhMSVbeLocaNFlJ0pkwT8SW2DyEF9lRhUb3dAaMLF5I2tqB2g2eHNNVaPz29dgfZUQnhd5ZSexi5snkB7lIez4eTPAoTlFcIWePRKJC_DX4r2qnX9Y9TIpJnjTFSDmbmZyhFCBu0xkjhverJR_6dxSmOhJ9l8S2bItxBKTJrmQR4VqO_BQ6aIsOBSYrpAZsmh6Ue-nNcBnmEZdAok2je_GbdrcQ5qkQM-RyZKexpcs9PAKLWzKxdY-9fJwYgu2dzC9Q4QCpuGtXierBQOxUWFMpExMXvviNkp1wSx7JW_y9L6xYNjHmID4YPI1czu9T-52ctYLXRfanMsLY0xCz-t9dN9LrqfchBXTK8rFADq7Tl6PzMuI4bDFPeDNwtK7Byx4mWRwbzHOaKbU_bzQ5iqxBB6BCPLCfhAva2P7J0aeF-Syqu7haJDuEvHyvtTP98bWYeRbpzcastPp3Kfw_xffqX1vveXfWc4IxnqAO11skRR7z5XpU58xMfGBn6fd-k0jkOcJlqFrmdutZEPeu2OgCwyPOPGUXbglxaauEj7ocZM3f0x8LpfuH4jOva0YpVLiES3XYjqnPPOj_QgKHjJQZ3fAbCcJeWOxQRBHGHQgFRt9USwU2YP0zmmKQF0dhrZ2tDHrbPaljaGPHRr2Vg2Ld7wX1dq9NyuJX4qt733amH681_vHoYf9VYdMqXYSt36JJ3pTFwXpcIC-Te8eJ9QHc6-Zr4mtS_cofyhQQjTvMkDDhW-Rire6IGzNw3bDZPDFUyA7leJSM45MiGBK4YqXv2zdLUph8KdWGXzADIAW6z8S92rBWMn3jIdMr40k6fjkH0G0fRr3ay5_oHSELswEseKvw3KdM171i8g4OUSaofWDH1oGxtNh6C_joejd3fbLQXSLh71-EljwxKMByi3KcRDmymAAA3nY9pWr3AoUfChVbeM81wAf2drm6sXRGMXyGRbhjN0KjZZwTA8OyEvub0FCbdukEUkHvMWJIfB8b4tGLvCWaFUkxXtX-wIIlKYL3IOkKhlTvaA2s-NuzE1_eLamkzMSbQhMDVRMO1uNbV8YAfnKwwUaYxPESfl-mmcwLknHFGttOTuKTZR31OYhW5paafDvmbhufvhp3jfm3N6VZFuhNw9HJpZXXtIdpxMLVqFhvI-qVAAKtOrHGK9z7Y1TMN9ev0yC5vaOP8iy-ftxE05pnI6Ymz6mTzl7FTB9rNHjixVTTN3cDU_wL9GZDgWT86sm2sAM2tSIfDU1uf-eJNXcbw94uz2xfkdDnz--YN75oVgByT5pWq6jgxDKgIRIkWSmlgDoIIM54O8LLGorcPovYISAx7l0OomPBpImwLlFX4imUHZivk9fSzSszf24KA3YbBxWVcbPLkUo9kjyisC6DbGT6cJinmZbJ4k4pBz_JBo4lvDtAs9gkliRGd4Pq-fc6aLfRWico7JLUtU9LnfyIbDrbCokfQJWJVWx5DqINNUIiWeadmGLSEyg==",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          363
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "5cb35df75c82cb75387358a6395f75c760a6e386ee080c5f93e32cf2919649e3"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 539,
+            "prompt_tokens": 8586,
+            "total_tokens": 9125,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 142,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 4656,
+              "cached_tokens": 3927,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 4656,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 4656,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.0008910699999999999,
+        "timestamp": 1794789664.4773126
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nduckdb: SELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE)\noracle: SELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)\nsnowflake: SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\nduckdb: SELECT CAST(CASE WHEN LAST_DAY(CAST('2024-02-29' AS DATE)) = CAST('2024-02-29' AS DATE) THEN LAST_DAY(CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH) ELSE CAST('2024-02-29' AS DATE) + INTERVAL 1 MONTH END AS DATE)\noracle: SELECT ADD_MONTHS(TO_DATE('2024-02-29', 'YYYY-MM-DD'), 1)\nsnowflake: SELECT ADD_MONTHS(CAST('2024-02-29' AS DATE), 1)\n",
+        "returncode": 0,
+        "timestamp": 1794789666.944361,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_gMOxHKoxfspWrFI6DS42frwu",
+      "role": "tool"
+    },
+    {
+      "content": "## THOUGHT\nThe reproduction now generates the Snowflake-style DuckDB `CASE` expression, and the parsed Oracle statement writes back with the requested Oracle and Snowflake syntax. I\u2019ll locate and run the Oracle dialect tests, then inspect the source diff before creating the required patch.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && ls tests/dialects | grep -E 'oracle|snowflake' && git diff -- sqlglot/parsers/oracle.py\"}",
+            "name": "bash"
+          },
+          "id": "call_l127Pzl6m20NpRttynXOwmM3",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa5123e41887d2836ab40667c19687",
+          "encrypted_content": "gAAAAABq-lEl70AyfQpf-KElcpwoDk_qW14aY9HAJnAETM9mXQGRETTKGAcDzFDsUitvriVNQwiP4gzyNJbwCLn5xBAqVtky50PudtSqMFRjakm5Qajh0ocvYhN75v07qsUpi8F4AVqhsoks4g36ZZ_lEHrHncY4sxh7q4CqwwcnK0XYUHvXaxwrfxoKRAPaEdJNTLj2wcRotvZB-mDLEAwoqwbjxK5gnWCXwipaV_vdAev0IV2NK_ApWz055kh2xxugWKo4d_Xov4BUZ5K07ePx3btN6VFIWjEAXTyH5mPYgIUdWuXyIbO4IjfHqpLvzPj4rNvqAXo2AQnFe3b5l6Hw7b9qSgHyw4RAR9nvd5G7QsSqX0kV9WwMmu4Qp9A0cqDqVSpPhyiX8nUpEUYbd_63OAN34C8nRno3YS7dfYhGwcS2fR5f6qyEA7SxaO-QJtUxz8d_z4xUy4rjt9u1Oe3QhW5H51MXDBJX9mnvcvt1Z2WRSc-q_E_WW7lK7y8NJVGf0vwetoun31ikKGfhOyxlJ4Na7KLnpDxcSVCanh-G_xANEGbP-2iUUVUr6ZXf1h1RHANyLcF_RGdthEQy0-Y1Jt2Egaw36FcrETm4CMtZxkfZI9ot1ZO3WDjapOu0ZB5G12A1H27R38jRSbqMt6ALCVKSspYmCRCe83fJ1k-oHTkXh_0wsmhnl00hQK7NHC_iSkJratRXQaskJBRDuACQ_VXnkkjGc4IOzyO-el1oImbEtnj_LawPHZ4xseFPW5f2j_NKlH5AeTFOd_uw191_shh9LTnbveySUzDzDUSJhK1ozyxJcL2Fb9bzGkaD08rOMcGBalE1TYF4w5k1AW9zyS3EVwdDls_fzN88Jhf16uAZ90uHZxvSPFwatAbPy5ywIyrMCjp7gArh3Cls3_6nj7YcNfv57foZWxXc1tw88OB3fxRmOZsZDic3VeUQKYTPnjtMrSSX9iWHPO3AW-URv4J-CXjNKdAhyOVbOOrEV3oWseS673NQ7vqgSdmp_KOoD68Jfia-sE9bVgkRF5kc-iviszQxwQRHwrqsy7pFNubrlBorp7_vAAxaNPA8Bpk9r7_IzyHMYjdt3wxDYX5rXW-ERg6pDxDDGyT_rMB0fe-KMVCms6fQ4n2uxJ2ZYMQwjY3_VCpZicsGfLgwbswy9R9dAXEs-l-DRcI_q7DuR8uQCw_To66ACzORTUkHUnpV9eZju4SvBN9tE-ZM1V0QtgaI0daE92q0k27lM9ZvvjLRy7hjZ7W0QBO6FLtVaR6U0g_C5x700jH8TzOjKreDHRMMbxYiVf5zL7ACYTY_odpbquQtxY3WS4NoIKq3E3HJGP7RXDN43-4MlbdQhOSjd6Ou7nOUD9Xh2Hp0h-dFPecbo18566lyXN_vheL5c1IBEuICMXf4X8CF3ftOOOOV-LGFYiI9oVF3WjfZQP4imsV8nZcukTME5IYfz9u1hiimH68ULlRyA55OULN8lM14CgQvV7CTJ9FszUh4nKkChrLj14LSNum3ZcMLoUP-lWsu_I4ZlBMYXeF7ACKqi-7X8hm8D3iECZF1wfB7SLfE582vDq6nxlpPxcqm5T68jWrgm7Lotq_zniUM0v0S0-s7OqIENd2EP2zqda7DuJP5CCLhTOAA9D_lwIe0gfmO-YfTSkU67CdHlttOlqIOirhI6CuZ-MbadJzSoS1jtKEoYKNU-GDWDoyFJjVdL-TLblEQf4ueOjqL1In0IkXwgKDHzidf18vw88viqAnXLCkUhszdl6H7Yinlnif-PemrVZxP6ZLlm9np",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                290
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "9fc64bc0240c89cad009a601354a1624a2c0b265a841e6faf701ac06bdf9ebd0"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && ls tests/dialects | grep -E 'oracle|snowflake' && git diff -- sqlglot/parsers/oracle.py",
+            "tool_call_id": "call_l127Pzl6m20NpRttynXOwmM3"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa512302b887d2a4b9788f142aff54",
+          "created": 1794789666,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "## THOUGHT\nThe reproduction now generates the Snowflake-style DuckDB `CASE` expression, and the parsed Oracle statement writes back with the requested Oracle and Snowflake syntax. I\u2019ll locate and run the Oracle dialect tests, then inspect the source diff before creating the required patch.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && ls tests/dialects | grep -E 'oracle|snowflake' && git diff -- sqlglot/parsers/oracle.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_l127Pzl6m20NpRttynXOwmM3",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa5123e41887d2836ab40667c19687",
+                    "encrypted_content": "gAAAAABq-lEl70AyfQpf-KElcpwoDk_qW14aY9HAJnAETM9mXQGRETTKGAcDzFDsUitvriVNQwiP4gzyNJbwCLn5xBAqVtky50PudtSqMFRjakm5Qajh0ocvYhN75v07qsUpi8F4AVqhsoks4g36ZZ_lEHrHncY4sxh7q4CqwwcnK0XYUHvXaxwrfxoKRAPaEdJNTLj2wcRotvZB-mDLEAwoqwbjxK5gnWCXwipaV_vdAev0IV2NK_ApWz055kh2xxugWKo4d_Xov4BUZ5K07ePx3btN6VFIWjEAXTyH5mPYgIUdWuXyIbO4IjfHqpLvzPj4rNvqAXo2AQnFe3b5l6Hw7b9qSgHyw4RAR9nvd5G7QsSqX0kV9WwMmu4Qp9A0cqDqVSpPhyiX8nUpEUYbd_63OAN34C8nRno3YS7dfYhGwcS2fR5f6qyEA7SxaO-QJtUxz8d_z4xUy4rjt9u1Oe3QhW5H51MXDBJX9mnvcvt1Z2WRSc-q_E_WW7lK7y8NJVGf0vwetoun31ikKGfhOyxlJ4Na7KLnpDxcSVCanh-G_xANEGbP-2iUUVUr6ZXf1h1RHANyLcF_RGdthEQy0-Y1Jt2Egaw36FcrETm4CMtZxkfZI9ot1ZO3WDjapOu0ZB5G12A1H27R38jRSbqMt6ALCVKSspYmCRCe83fJ1k-oHTkXh_0wsmhnl00hQK7NHC_iSkJratRXQaskJBRDuACQ_VXnkkjGc4IOzyO-el1oImbEtnj_LawPHZ4xseFPW5f2j_NKlH5AeTFOd_uw191_shh9LTnbveySUzDzDUSJhK1ozyxJcL2Fb9bzGkaD08rOMcGBalE1TYF4w5k1AW9zyS3EVwdDls_fzN88Jhf16uAZ90uHZxvSPFwatAbPy5ywIyrMCjp7gArh3Cls3_6nj7YcNfv57foZWxXc1tw88OB3fxRmOZsZDic3VeUQKYTPnjtMrSSX9iWHPO3AW-URv4J-CXjNKdAhyOVbOOrEV3oWseS673NQ7vqgSdmp_KOoD68Jfia-sE9bVgkRF5kc-iviszQxwQRHwrqsy7pFNubrlBorp7_vAAxaNPA8Bpk9r7_IzyHMYjdt3wxDYX5rXW-ERg6pDxDDGyT_rMB0fe-KMVCms6fQ4n2uxJ2ZYMQwjY3_VCpZicsGfLgwbswy9R9dAXEs-l-DRcI_q7DuR8uQCw_To66ACzORTUkHUnpV9eZju4SvBN9tE-ZM1V0QtgaI0daE92q0k27lM9ZvvjLRy7hjZ7W0QBO6FLtVaR6U0g_C5x700jH8TzOjKreDHRMMbxYiVf5zL7ACYTY_odpbquQtxY3WS4NoIKq3E3HJGP7RXDN43-4MlbdQhOSjd6Ou7nOUD9Xh2Hp0h-dFPecbo18566lyXN_vheL5c1IBEuICMXf4X8CF3ftOOOOV-LGFYiI9oVF3WjfZQP4imsV8nZcukTME5IYfz9u1hiimH68ULlRyA55OULN8lM14CgQvV7CTJ9FszUh4nKkChrLj14LSNum3ZcMLoUP-lWsu_I4ZlBMYXeF7ACKqi-7X8hm8D3iECZF1wfB7SLfE582vDq6nxlpPxcqm5T68jWrgm7Lotq_zniUM0v0S0-s7OqIENd2EP2zqda7DuJP5CCLhTOAA9D_lwIe0gfmO-YfTSkU67CdHlttOlqIOirhI6CuZ-MbadJzSoS1jtKEoYKNU-GDWDoyFJjVdL-TLblEQf4ueOjqL1In0IkXwgKDHzidf18vw88viqAnXLCkUhszdl6H7Yinlnif-PemrVZxP6ZLlm9np",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          290
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "9fc64bc0240c89cad009a601354a1624a2c0b265a841e6faf701ac06bdf9ebd0"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 127,
+            "prompt_tokens": 9304,
+            "total_tokens": 9431,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 12,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 718,
+              "cached_tokens": 8583,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 718,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 718,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00023938,
+        "timestamp": 1794789669.1710725
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ntest_oracle.py\ntest_snowflake.py\ndiff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..9965ee6 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -48,6 +48,11 @@ class OracleParser(parser.Parser):\n \n     FUNCTIONS = {\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n</output>",
+      "extra": {
+        "raw_output": "test_oracle.py\ntest_snowflake.py\ndiff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..9965ee6 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -48,6 +48,11 @@ class OracleParser(parser.Parser):\n \n     FUNCTIONS = {\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n",
+        "returncode": 0,
+        "timestamp": 1794789669.687896,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_l127Pzl6m20NpRttynXOwmM3",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python -m pytest tests/dialects/test_oracle.py -q\",\"timeout\":180000}",
+            "name": "bash"
+          },
+          "id": "call_aqeed1cKEr29ZX3WHxpprvFk",
+          "type": "function"
+        },
+        {
+          "index": 1,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && python -m pytest tests/dialects/test_snowflake.py -q\",\"timeout\":180000}",
+            "name": "bash"
+          },
+          "id": "call_b6VwwJb6SNFfpEiVKEvv2kcr",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa5126f00487d2afba619cea71cbf5",
+          "encrypted_content": "gAAAAABq-lEnomeTqNlkHfBAlCHsKPTJ3Q8a8rMHSiq-fOwqWHZ15bUhEqUwOUhtRhj35Te32D2UlFIvNbz9iznFfaQ5sjeEF8hiOdHXtWkj9nLcQT7LQHmCpI9DpHHtIXfgAybgEiPs7HXEz2IseTVeqRr0RLfHR0ITwIVNsYaF42hDIKg7MDQrKO-ZZ7nHNU7vOLDoXXyBgM5e_WAtvwkKxyn9XW7sXRV5IuiwmT7XHSYjHcGMt3CcOwSfvQRCv4QIzG1i7q9q2eO2MXIekXqnoefcj4wdONuHRD1Y32_dlbtweER_jQn0nuDWAY3Inq6wEQZOmSgHSbQHtm7WLhKYq3FwS25cQhyACOeGmY2cfYnkJ6QscCTzoBlXGKGg1xOl-U3CE7Ueuj1QE989vXLe9K62IUB4PZeWGqnCByjFZevSDURgi_3mIN3cQwSNFP7kT0HGmEbrLrtJfTuBJvRvwBQcA1luLMxjm6oJhgiTSFURKAm0hiK7foWPT6Eq6ej9mSXqUDsWdBW63vvw7cIYX_J4Cs0pBXMOkGvnwHVOrIheBUI110e0adrv1uXcV4rbNimE3ShNEejsi2x0E0xPDwGwjXyZ42wdihEY7GRJ-hZH0JtAOP2ru_fTZAEBN0Qro3EJ7wEWxUspvBlKEKDqTsAwzlrgC771iIsWDJ-HIYM-ziL-5cT4YZ1OMx9PgtGHVahlFq4a0UevBHqCdKPb96_6SBe-lB702wtgY0fKnyt7f4FnBw8gM2UY1KYwI2fcts02s7oj_r43713gf65jtiIYC3zchQxAVvQH6Ie7fGdZMrZ6yfRPYf5t7ueuKgyg01vdEmNgukovNoUrJk11het0lNGrZleNI143jZCvWb_DqNJ6paoLYW7_P9QRe3wFDfrRRj2NWf7cbE8HdaUhJGykPwiA4rkxSBbhmwk8GdjhgYNX-vXoO1Yu1CuQEaAFSS_Vlg0VnQezBp6_-B9nCl5mxduWgpBoviY0OQN1iQPOH1JsqZQhNPAVwMKpGQP7vYu5M_VdlZTohtR_piGBNRzIlTBmoX3OwLMzbRU_i_nEo0dSi7s678CBzAG63PAu9hXH3lfEjLjH1kcQk3o6hC7d9-PiT2wrl5W90MRcgWY0EjmcJ_pl52fKoxLo1ZRH-9V-z3GPUWBy0FClvYzNyEsqj6qxzgZG7KVqZUyMLZMy_TbBGxxhHg4V49ZtOxzqBpAm0uemZGQI3cogtTc6CzuBjhPTBISraT4BOuY-uqWbX7EFYq2i10H2FE9eeemGFqC_lPN7MPYDotvG1kK1iezdyCSyo0JKyycmZUmK3rsx1cQ-hemB_iSkuoHJV8BTMBFHe2O76tUUCqLXUbE8FLqr8XRBpVGCb82PWWQP259Np9_zAU9Vyo7Wqgu1CZtw5Pui6ajCnurtqekeWo1MQqkcqVd6lMjOPOXT_t2rnPZuvhHFOPjfsbGxV0NtnbaD9LUBf_yKiSm-RVzXFkMzsr6FMtLZF5q6y_KymkX9S9pn77OHE8xqSMTQR4ZzAvh4yj3KnUfKMDQNSeuyj8PZxprGEPjacq3a2ApfxcIfCrdJtGY5SlopfZ2szD6iWljBZGR6MrefQBxXJts471lLlh38BePBpuFCyVp9kDIqXgLHqQkHhjj53KnDgyB3ENFa0PnyiHuxAVz6c8D7xDzGw5rQVO20yQ4D-_jEk5o3SaQD2fQTdJscoT9xAYv42DefLpgXN5GW5cx7CpRSWHU1X2yq1i9uFJ6kLAAJdF-EolnibZ4QuttZ24tZo3RNvr8m7gBH5htzNxsyi2D8h1RHPQVQ5bhA8lzME6yxRu_FELvwPJZhbEy0lHVbOuYCKrN4TdS6Q0Dt7KQI5TNT-ZmUkoCmKqBIX6VpoKHAmIWuwAl_wBaoid8=",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            },
+            {
+              "type": "function_call",
+              "index": 1
+            }
+          ],
+          "checksum": "4d498fbb5cfc0083e4a9d2e72355d8d8338192269009080d7fcc6bb573449532"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -m pytest tests/dialects/test_oracle.py -q",
+            "tool_call_id": "call_aqeed1cKEr29ZX3WHxpprvFk"
+          },
+          {
+            "command": "cd /testbed && python -m pytest tests/dialects/test_snowflake.py -q",
+            "tool_call_id": "call_b6VwwJb6SNFfpEiVKEvv2kcr"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa5125bc6487d2882406cc15b8dc29",
+          "created": 1794789669,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python -m pytest tests/dialects/test_oracle.py -q\",\"timeout\":180000}",
+                      "name": "bash"
+                    },
+                    "id": "call_aqeed1cKEr29ZX3WHxpprvFk",
+                    "type": "function"
+                  },
+                  {
+                    "index": 1,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && python -m pytest tests/dialects/test_snowflake.py -q\",\"timeout\":180000}",
+                      "name": "bash"
+                    },
+                    "id": "call_b6VwwJb6SNFfpEiVKEvv2kcr",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa5126f00487d2afba619cea71cbf5",
+                    "encrypted_content": "gAAAAABq-lEnomeTqNlkHfBAlCHsKPTJ3Q8a8rMHSiq-fOwqWHZ15bUhEqUwOUhtRhj35Te32D2UlFIvNbz9iznFfaQ5sjeEF8hiOdHXtWkj9nLcQT7LQHmCpI9DpHHtIXfgAybgEiPs7HXEz2IseTVeqRr0RLfHR0ITwIVNsYaF42hDIKg7MDQrKO-ZZ7nHNU7vOLDoXXyBgM5e_WAtvwkKxyn9XW7sXRV5IuiwmT7XHSYjHcGMt3CcOwSfvQRCv4QIzG1i7q9q2eO2MXIekXqnoefcj4wdONuHRD1Y32_dlbtweER_jQn0nuDWAY3Inq6wEQZOmSgHSbQHtm7WLhKYq3FwS25cQhyACOeGmY2cfYnkJ6QscCTzoBlXGKGg1xOl-U3CE7Ueuj1QE989vXLe9K62IUB4PZeWGqnCByjFZevSDURgi_3mIN3cQwSNFP7kT0HGmEbrLrtJfTuBJvRvwBQcA1luLMxjm6oJhgiTSFURKAm0hiK7foWPT6Eq6ej9mSXqUDsWdBW63vvw7cIYX_J4Cs0pBXMOkGvnwHVOrIheBUI110e0adrv1uXcV4rbNimE3ShNEejsi2x0E0xPDwGwjXyZ42wdihEY7GRJ-hZH0JtAOP2ru_fTZAEBN0Qro3EJ7wEWxUspvBlKEKDqTsAwzlrgC771iIsWDJ-HIYM-ziL-5cT4YZ1OMx9PgtGHVahlFq4a0UevBHqCdKPb96_6SBe-lB702wtgY0fKnyt7f4FnBw8gM2UY1KYwI2fcts02s7oj_r43713gf65jtiIYC3zchQxAVvQH6Ie7fGdZMrZ6yfRPYf5t7ueuKgyg01vdEmNgukovNoUrJk11het0lNGrZleNI143jZCvWb_DqNJ6paoLYW7_P9QRe3wFDfrRRj2NWf7cbE8HdaUhJGykPwiA4rkxSBbhmwk8GdjhgYNX-vXoO1Yu1CuQEaAFSS_Vlg0VnQezBp6_-B9nCl5mxduWgpBoviY0OQN1iQPOH1JsqZQhNPAVwMKpGQP7vYu5M_VdlZTohtR_piGBNRzIlTBmoX3OwLMzbRU_i_nEo0dSi7s678CBzAG63PAu9hXH3lfEjLjH1kcQk3o6hC7d9-PiT2wrl5W90MRcgWY0EjmcJ_pl52fKoxLo1ZRH-9V-z3GPUWBy0FClvYzNyEsqj6qxzgZG7KVqZUyMLZMy_TbBGxxhHg4V49ZtOxzqBpAm0uemZGQI3cogtTc6CzuBjhPTBISraT4BOuY-uqWbX7EFYq2i10H2FE9eeemGFqC_lPN7MPYDotvG1kK1iezdyCSyo0JKyycmZUmK3rsx1cQ-hemB_iSkuoHJV8BTMBFHe2O76tUUCqLXUbE8FLqr8XRBpVGCb82PWWQP259Np9_zAU9Vyo7Wqgu1CZtw5Pui6ajCnurtqekeWo1MQqkcqVd6lMjOPOXT_t2rnPZuvhHFOPjfsbGxV0NtnbaD9LUBf_yKiSm-RVzXFkMzsr6FMtLZF5q6y_KymkX9S9pn77OHE8xqSMTQR4ZzAvh4yj3KnUfKMDQNSeuyj8PZxprGEPjacq3a2ApfxcIfCrdJtGY5SlopfZ2szD6iWljBZGR6MrefQBxXJts471lLlh38BePBpuFCyVp9kDIqXgLHqQkHhjj53KnDgyB3ENFa0PnyiHuxAVz6c8D7xDzGw5rQVO20yQ4D-_jEk5o3SaQD2fQTdJscoT9xAYv42DefLpgXN5GW5cx7CpRSWHU1X2yq1i9uFJ6kLAAJdF-EolnibZ4QuttZ24tZo3RNvr8m7gBH5htzNxsyi2D8h1RHPQVQ5bhA8lzME6yxRu_FELvwPJZhbEy0lHVbOuYCKrN4TdS6Q0Dt7KQI5TNT-ZmUkoCmKqBIX6VpoKHAmIWuwAl_wBaoid8=",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 1
+                      }
+                    ],
+                    "checksum": "4d498fbb5cfc0083e4a9d2e72355d8d8338192269009080d7fcc6bb573449532"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 115,
+            "prompt_tokens": 9666,
+            "total_tokens": 9781,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 18,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 362,
+              "cached_tokens": 9301,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 362,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 362,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00019606000000000002,
+        "timestamp": 1794789672.0309584
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n............................... [ 83%]\n......                               [100%]\n37 passed, 365 subtests passed in 1.61s\n</output>",
+      "extra": {
+        "raw_output": "............................... [ 83%]\n......                               [100%]\n37 passed, 365 subtests passed in 1.61s\n",
+        "returncode": 0,
+        "timestamp": 1794789680.2526226,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_aqeed1cKEr29ZX3WHxpprvFk",
+      "role": "tool"
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n................. [ 15%]\n........................................ [ 51%]\n.....................................................                       [100%]\n110 passed, 1668 subtests passed in 3.59s\n</output>",
+      "extra": {
+        "raw_output": "................. [ 15%]\n........................................ [ 51%]\n.....................................................                       [100%]\n110 passed, 1668 subtests passed in 3.59s\n",
+        "returncode": 0,
+        "timestamp": 1794789680.256976,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_b6VwwJb6SNFfpEiVKEvv2kcr",
+      "role": "tool"
+    },
+    {
+      "content": "## THOUGHT\nBoth relevant dialect suites pass (Oracle and Snowflake), and the only change is the Oracle parser mapping. I\u2019ll now create the required patch containing only that source file, inspect it in a separate command, and then submit it exactly as instructed.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_JkULDTcPnlSCqPe4lEOZHWYD",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa513109c487d2a51fd4abb727932f",
+          "encrypted_content": "gAAAAABq-lEycEXYG3df3bHgenu4kvtCoU7E_u4_v04QJBCxBjXsNZkHyc4SiIvHzUfCUwJx8_5eoexluxiiaRcZQh8pWOaVugG5wJNTwtsyvBpI-jEKuSYeRTv5IheUvXSZ7Xd5dtCGHw4U8mai3mUp55mj8Q8VcZ2An5Els20Da-u5TwjsiET1mGf3CfmuFQ7M722kdCWorkYNSK7utKXDyd8PqYCpeNv4GehJKhYfv4WEOwQ71qg8yOLKYxUphFa-qcC1qInDqV_abPZmmmGMX1DHyDfuJBrQraBzEspPKW3UeFh3Lg1hxXh3fVtrFq-Fk07ZoizGz0SkCRF7NVE_lWVQ_WY9nXlTPzPYNHZq5FdWrEM4g-gLmS1tAAw2eC4BHiXlXKEU9607YYzdbiaFm6etQIppo-TD4y_RnJQHRqUotzOXOhItJYtWf3_L5RgsTs59pmBY-OplH5eMrX2gS2xx2Xmi6MHWJayTTGxHYLtQe74Y86hHIwIWKLv26-xjLbTL57F6lzAPf6L7tFV-NQTnpykIqYJmcUt1hByTxHzPuDOblWjFXgrccqyGtS2fFdzre88xJ8Jiwf7beS77EXyaYWWr4Hsr1bcdTlSOSHYqRaeu3QI_uVGiBl1bZJJ0ec9lh5OZQGupDm7OQMZZ--1qVuHDlFtZYc87RhIMKCeIR6ZBSZbKwXiWDtSgFIPf3LbHnzqt4echlJEd9cuf5UA8HACNa-11HHxyD9WFsTfyOfcbcSsTKZNB4dF65uaRQtRLEauBR5D2yEwiXEdaA6olsruA-Aum2hPZsYbcJKx9hwHvCFuscdKCYBnO2xJLsCPwAjWKrZSS3zKGmIHFaKB1opfCZ7Ba-Gx6PNM75EpZi8MzQAxHuQi73JhBSwg1agwYlPL6fGmYRO52wI2I4H6sSmWapew-UAHXw5ZEt59YgYsTZDVUf-I7wYZr6mKv_rRO2rYnMkv5uylHu9DolIUVm_15x2lqZmqz8X_aPf7OamXes7oJNViTB5SFM1kUmqawiYBekSeutga1otFwKTT9pAdR4X2Bt0d0a7fLqh9RvJHpgc50TG_39VuIhwmfnBOHOLn8uZouuLhhhaaa-ZImcVek6WymbBhlrb8SyF-EG-p2c2t0kFRuVfHrfGtMwq6OJdAQhUy9ML8GfY0XhiqUmREO6bjfTOPfPBv38hDMVbboONdXlFMsW9jTZklQxVLjEduEAYO3RTG7l7NS1m-FAgtsJrelQ7a-zFfci9IHz_oer3wne9_U5E803n2RYGNf2CT9seNW96rNMIo5vl7OWN5Wq0icgT-ap4lolHjcIwsqjiSb0yc1EZeMGYnmD0U8M8bgSmXrZgUzL72YUAdFhpNrXI8yZCJ3kIfE1wfNoa4hVrGwFAkQU25q78atqFoFmYb6venS6SwJGkB6uehpI0HXWDsrFHxV4g6iMMZe3t451bmO1HqqCqe1cqwFWlnbjnGBCeYwrMRscXyTO101i9Po0aD0Lv_36KBrOLn3gWDBgxAyffI2Kc2xETNFc-L-7255JzZ-2qtnVv3q0ny-nfCIhVYGUjRy3bTvbWhLl5XG1srcnQFruXfn3tAI2IJ3XE-n8KfJhnozEcZdODaVWpqN4HwjM0shizIJgzEY9HAvwqVxG6kHasuKmSpigBrCptSHJbGjZJgZru7B3MMwNlJGI4b4s60LcsfCAwXs1TyjxEGwHQ8h0uIjsWE8i4G0MV0FKyVtN6c7eP4_aNWQllhVAGuzD7Wb8ehEE8u0R4xzMHqT0h6UJRgbQVARZqdOB70xrNyjoNrXoPjJYNDadjkfCdNzg3rIu3lsNZkymJQ8wLgz8iN9pLNnpE93GecV1LcsByrCVAkLDGDxCQXhPEom3N5F5F-C57hj4dUJiXPz8GLfWpv3iasityrbdg-ukUtBIxeYytrv4YbkJSax8nd60nR9WuCk6gWxylrqEclkKkYyBHjMqPa8mfDHit9pG7tBKTp_m3eRpKWorWZ_UXFGuPPEbiV7G-HRtFTuAyTAw2_Jjd9t6ntsDbO2fe8yULb7sySBG9CHXMxyZ1g1FR6kg2h5GYVX39MpmbokzpUVnKtx-ka-gUQ4hNPxnijERg1wqjwglRCEfF3rYo2YiBCHwTheZxd2Driw0p7VTVZHGOkFbp-2s9d2ZAdaMDN3GydisVn8ANrVtOLFmXRsOMq0_ihx6c33-8_4ZxcVUVCkJRcC-rnV6mAG-GKHJL1KBahxHJyEBOMWhu75d18anGANeux5llcTUA8MIapznzXPSTsRF_nOaZQrTtIaC5W39idBIh5F0r91oEAezD3fk3O6QulWj2MAIqnNfSFwSkmZz7GCXEJuohkf10vTK0nhkQOXHcMHZcNAwuLrDpqqsC4h0fZgN5uZQQTQFl2ELgl5ffU8gi_8wLhK_YjtELTpd2hI",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                263
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "7bdf85589d29d13401247210ce16eed18a746d49540cd8372eb6d0b39a001b75"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt",
+            "tool_call_id": "call_JkULDTcPnlSCqPe4lEOZHWYD"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa5130508487d29ea483646e6124cd",
+          "created": 1794789680,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "## THOUGHT\nBoth relevant dialect suites pass (Oracle and Snowflake), and the only change is the Oracle parser mapping. I\u2019ll now create the required patch containing only that source file, inspect it in a separate command, and then submit it exactly as instructed.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_JkULDTcPnlSCqPe4lEOZHWYD",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa513109c487d2a51fd4abb727932f",
+                    "encrypted_content": "gAAAAABq-lEycEXYG3df3bHgenu4kvtCoU7E_u4_v04QJBCxBjXsNZkHyc4SiIvHzUfCUwJx8_5eoexluxiiaRcZQh8pWOaVugG5wJNTwtsyvBpI-jEKuSYeRTv5IheUvXSZ7Xd5dtCGHw4U8mai3mUp55mj8Q8VcZ2An5Els20Da-u5TwjsiET1mGf3CfmuFQ7M722kdCWorkYNSK7utKXDyd8PqYCpeNv4GehJKhYfv4WEOwQ71qg8yOLKYxUphFa-qcC1qInDqV_abPZmmmGMX1DHyDfuJBrQraBzEspPKW3UeFh3Lg1hxXh3fVtrFq-Fk07ZoizGz0SkCRF7NVE_lWVQ_WY9nXlTPzPYNHZq5FdWrEM4g-gLmS1tAAw2eC4BHiXlXKEU9607YYzdbiaFm6etQIppo-TD4y_RnJQHRqUotzOXOhItJYtWf3_L5RgsTs59pmBY-OplH5eMrX2gS2xx2Xmi6MHWJayTTGxHYLtQe74Y86hHIwIWKLv26-xjLbTL57F6lzAPf6L7tFV-NQTnpykIqYJmcUt1hByTxHzPuDOblWjFXgrccqyGtS2fFdzre88xJ8Jiwf7beS77EXyaYWWr4Hsr1bcdTlSOSHYqRaeu3QI_uVGiBl1bZJJ0ec9lh5OZQGupDm7OQMZZ--1qVuHDlFtZYc87RhIMKCeIR6ZBSZbKwXiWDtSgFIPf3LbHnzqt4echlJEd9cuf5UA8HACNa-11HHxyD9WFsTfyOfcbcSsTKZNB4dF65uaRQtRLEauBR5D2yEwiXEdaA6olsruA-Aum2hPZsYbcJKx9hwHvCFuscdKCYBnO2xJLsCPwAjWKrZSS3zKGmIHFaKB1opfCZ7Ba-Gx6PNM75EpZi8MzQAxHuQi73JhBSwg1agwYlPL6fGmYRO52wI2I4H6sSmWapew-UAHXw5ZEt59YgYsTZDVUf-I7wYZr6mKv_rRO2rYnMkv5uylHu9DolIUVm_15x2lqZmqz8X_aPf7OamXes7oJNViTB5SFM1kUmqawiYBekSeutga1otFwKTT9pAdR4X2Bt0d0a7fLqh9RvJHpgc50TG_39VuIhwmfnBOHOLn8uZouuLhhhaaa-ZImcVek6WymbBhlrb8SyF-EG-p2c2t0kFRuVfHrfGtMwq6OJdAQhUy9ML8GfY0XhiqUmREO6bjfTOPfPBv38hDMVbboONdXlFMsW9jTZklQxVLjEduEAYO3RTG7l7NS1m-FAgtsJrelQ7a-zFfci9IHz_oer3wne9_U5E803n2RYGNf2CT9seNW96rNMIo5vl7OWN5Wq0icgT-ap4lolHjcIwsqjiSb0yc1EZeMGYnmD0U8M8bgSmXrZgUzL72YUAdFhpNrXI8yZCJ3kIfE1wfNoa4hVrGwFAkQU25q78atqFoFmYb6venS6SwJGkB6uehpI0HXWDsrFHxV4g6iMMZe3t451bmO1HqqCqe1cqwFWlnbjnGBCeYwrMRscXyTO101i9Po0aD0Lv_36KBrOLn3gWDBgxAyffI2Kc2xETNFc-L-7255JzZ-2qtnVv3q0ny-nfCIhVYGUjRy3bTvbWhLl5XG1srcnQFruXfn3tAI2IJ3XE-n8KfJhnozEcZdODaVWpqN4HwjM0shizIJgzEY9HAvwqVxG6kHasuKmSpigBrCptSHJbGjZJgZru7B3MMwNlJGI4b4s60LcsfCAwXs1TyjxEGwHQ8h0uIjsWE8i4G0MV0FKyVtN6c7eP4_aNWQllhVAGuzD7Wb8ehEE8u0R4xzMHqT0h6UJRgbQVARZqdOB70xrNyjoNrXoPjJYNDadjkfCdNzg3rIu3lsNZkymJQ8wLgz8iN9pLNnpE93GecV1LcsByrCVAkLDGDxCQXhPEom3N5F5F-C57hj4dUJiXPz8GLfWpv3iasityrbdg-ukUtBIxeYytrv4YbkJSax8nd60nR9WuCk6gWxylrqEclkKkYyBHjMqPa8mfDHit9pG7tBKTp_m3eRpKWorWZ_UXFGuPPEbiV7G-HRtFTuAyTAw2_Jjd9t6ntsDbO2fe8yULb7sySBG9CHXMxyZ1g1FR6kg2h5GYVX39MpmbokzpUVnKtx-ka-gUQ4hNPxnijERg1wqjwglRCEfF3rYo2YiBCHwTheZxd2Driw0p7VTVZHGOkFbp-2s9d2ZAdaMDN3GydisVn8ANrVtOLFmXRsOMq0_ihx6c33-8_4ZxcVUVCkJRcC-rnV6mAG-GKHJL1KBahxHJyEBOMWhu75d18anGANeux5llcTUA8MIapznzXPSTsRF_nOaZQrTtIaC5W39idBIh5F0r91oEAezD3fk3O6QulWj2MAIqnNfSFwSkmZz7GCXEJuohkf10vTK0nhkQOXHcMHZcNAwuLrDpqqsC4h0fZgN5uZQQTQFl2ELgl5ffU8gi_8wLhK_YjtELTpd2hI",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          263
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "7bdf85589d29d13401247210ce16eed18a746d49540cd8372eb6d0b39a001b75"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 158,
+            "prompt_tokens": 9897,
+            "total_tokens": 10055,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 59,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 231,
+              "cached_tokens": 9663,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 231,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 231,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.000204805,
+        "timestamp": 1794789682.7934456
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n</output>",
+      "extra": {
+        "raw_output": "",
+        "returncode": 0,
+        "timestamp": 1794789683.1837227,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_JkULDTcPnlSCqPe4lEOZHWYD",
+      "role": "tool"
+    },
+    {
+      "content": "## THOUGHT\nThe patch file has been created. I\u2019ll verify its headers and contents to ensure it contains only the intended Oracle parser change before submitting.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_5B8JSRKql8OJm8rk33USHg1l",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa5134346887d28fb95b33e3e6cb8b",
+          "encrypted_content": "gAAAAABq-lE0_v9sE9XcMMRPO8D2XQIfoS-9tjG5s9WtBw-nB7F2SNgOJpgOlqSneDmeAJoTMKFlQCdUmLGcdRutINjrSV8YQ7CJa5k9TPt91oUuhwZnEyZKlTyUDQywq1qVlKyBKSf9eu1E8JfV4ay0jnEeWO9HM2KtQ6kqIDGM2qIN817D83j_AYyhW1di8zxDpbGbMkIwpjrGJaN6NywG4wIDWY92p9CyPoYFtYAS7MABv-_8dLxk9aDNXa5fvvxxJDtGT8cLl9VKxHkdHOBGDekCNaaSvZhv_gvG6h5kAodxHakmnLvDnmKgih_27hFeoF3kbMLSHx1LP3xo_xAyforVmcOEN0Z3xgjtquWACuf2Z3JlfB4gTcPcjpZVrtN1Q4dEAZpsrqkmeX8n0aaVtAhMkiiU39DOeb90MVO_9qJq6YhTKwmrdCyJsXbldAzEuw_Xr-HRSlNerW72rVEVHiji_gv3W2Xp73yK-NdQwn0CDYMXAdojL1MjEvogGoMeexuCdLdzzCUbtdPWRUHz8QnPUzTOuH6RpHM6zhX_nPHG9f07ebbU1m9l57CH27SZLlY-Twg9SG2Nd5WYvPQ8vw37Q3UovzR25wLy0-X7NWnrnd2DUfjmWn3uTR65MV0Op5QQFv1vYvivCGqZxCL55dcq12xWw1H5yxUFkmjzy3khhLAlq8xRU8ra-IsTN0mvNRcYoyeHR1-e7A0BFFbs6OgYZRhm6Qc9AqZmEj7Uopnmd3qUwjI5XiAW0-MTUDARjVsO7EnR6tqON14alLvDQTV5WnyZhMme3YcIpF3cNaf_E1Htx5iEUpxcSHad0OvBMC_kZJxYipTlJo4xSB7puH2M0lJZEN65QUZMH1ttHB5_eiPJf8W_O1IgO3uBz6NMo3qDoSGKBLuZR8G8i0BGNyPbSvROXltOoHkUpuMDX1qN6R-vQfDYZzfi4UNI4yGrfb_SUVdAOL-mHfe-lfEnHQEbb8qy-M3SkC3F39OrUoSTUZ7O8W5jkybfo2oQPPidij66ppDbnSWX44ZCf_0GCj2pTQwIEDrnPJSwipSJ1JOfgfeWE_jGVuKLwFI6G7jGrcFA0-2CJ9Q-5j2Y8zZEHrSImWWGeWU719522Zz0KMy5tEw-TCUt1oZvq22mn3oJBRtbGoWcrXHLkh43qsgQQZCXr2bWuSoNU91x75oUPXhxtfBK3QUBB81nmRiMlqII0lmaRegB-mNhg4kfnc3dW_hpImRO1M0V1A2HUxgbg4mWrGKbXI6gurOiS7dy4iqE7b8_P-mJjU-_DBbnmMHMGChIYQA4SZ4z4Q8G9i0fptuM5DdTsBpd6-Oq33V8R7hEbKIcPp7m1Z5rCO5eb8OwMuMfBTd6RrTCs8fdoCOTZac2HNUrpBPrZkdww2LOvN7V3f6MjSe951jvYPUPSrM-cUN9WIYQS5BQUv2ql44YVCCNA7w8f-z7C_knLwyb_jO9Wt5wHOhteqd3yDtSiUfcOlRLFRF7PsDK3WYBCISLZMt93rn3SJRMG61b-bHQsZ-qDvgdk7rEdhF22ztICOCVNB7gDRL5itFbEUZhUbXb-pjviE9fxtPI3FmugkQrHBjodTm9qA8qK1VyyHbsqSANkVmGy7ld8u5-FsPZqDp-AR1Dp67jaNAkUx2E58dhq8OUZUsOu7a0GST8uoJCLPARbwaZ5TSskYBdCcnABXgFCwqf3V0Lk0l8cZR0tJdoAYyTZL5du0t6",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                160
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "3ede03a919b4a99e94177319ec7dd5ed5ca9f9fb1e8afccdae33b815ba273a7c"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat patch.txt",
+            "tool_call_id": "call_5B8JSRKql8OJm8rk33USHg1l"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa51333bac87d2aa5567fb668984d4",
+          "created": 1794789683,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "## THOUGHT\nThe patch file has been created. I\u2019ll verify its headers and contents to ensure it contains only the intended Oracle parser change before submitting.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_5B8JSRKql8OJm8rk33USHg1l",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa5134346887d28fb95b33e3e6cb8b",
+                    "encrypted_content": "gAAAAABq-lE0_v9sE9XcMMRPO8D2XQIfoS-9tjG5s9WtBw-nB7F2SNgOJpgOlqSneDmeAJoTMKFlQCdUmLGcdRutINjrSV8YQ7CJa5k9TPt91oUuhwZnEyZKlTyUDQywq1qVlKyBKSf9eu1E8JfV4ay0jnEeWO9HM2KtQ6kqIDGM2qIN817D83j_AYyhW1di8zxDpbGbMkIwpjrGJaN6NywG4wIDWY92p9CyPoYFtYAS7MABv-_8dLxk9aDNXa5fvvxxJDtGT8cLl9VKxHkdHOBGDekCNaaSvZhv_gvG6h5kAodxHakmnLvDnmKgih_27hFeoF3kbMLSHx1LP3xo_xAyforVmcOEN0Z3xgjtquWACuf2Z3JlfB4gTcPcjpZVrtN1Q4dEAZpsrqkmeX8n0aaVtAhMkiiU39DOeb90MVO_9qJq6YhTKwmrdCyJsXbldAzEuw_Xr-HRSlNerW72rVEVHiji_gv3W2Xp73yK-NdQwn0CDYMXAdojL1MjEvogGoMeexuCdLdzzCUbtdPWRUHz8QnPUzTOuH6RpHM6zhX_nPHG9f07ebbU1m9l57CH27SZLlY-Twg9SG2Nd5WYvPQ8vw37Q3UovzR25wLy0-X7NWnrnd2DUfjmWn3uTR65MV0Op5QQFv1vYvivCGqZxCL55dcq12xWw1H5yxUFkmjzy3khhLAlq8xRU8ra-IsTN0mvNRcYoyeHR1-e7A0BFFbs6OgYZRhm6Qc9AqZmEj7Uopnmd3qUwjI5XiAW0-MTUDARjVsO7EnR6tqON14alLvDQTV5WnyZhMme3YcIpF3cNaf_E1Htx5iEUpxcSHad0OvBMC_kZJxYipTlJo4xSB7puH2M0lJZEN65QUZMH1ttHB5_eiPJf8W_O1IgO3uBz6NMo3qDoSGKBLuZR8G8i0BGNyPbSvROXltOoHkUpuMDX1qN6R-vQfDYZzfi4UNI4yGrfb_SUVdAOL-mHfe-lfEnHQEbb8qy-M3SkC3F39OrUoSTUZ7O8W5jkybfo2oQPPidij66ppDbnSWX44ZCf_0GCj2pTQwIEDrnPJSwipSJ1JOfgfeWE_jGVuKLwFI6G7jGrcFA0-2CJ9Q-5j2Y8zZEHrSImWWGeWU719522Zz0KMy5tEw-TCUt1oZvq22mn3oJBRtbGoWcrXHLkh43qsgQQZCXr2bWuSoNU91x75oUPXhxtfBK3QUBB81nmRiMlqII0lmaRegB-mNhg4kfnc3dW_hpImRO1M0V1A2HUxgbg4mWrGKbXI6gurOiS7dy4iqE7b8_P-mJjU-_DBbnmMHMGChIYQA4SZ4z4Q8G9i0fptuM5DdTsBpd6-Oq33V8R7hEbKIcPp7m1Z5rCO5eb8OwMuMfBTd6RrTCs8fdoCOTZac2HNUrpBPrZkdww2LOvN7V3f6MjSe951jvYPUPSrM-cUN9WIYQS5BQUv2ql44YVCCNA7w8f-z7C_knLwyb_jO9Wt5wHOhteqd3yDtSiUfcOlRLFRF7PsDK3WYBCISLZMt93rn3SJRMG61b-bHQsZ-qDvgdk7rEdhF22ztICOCVNB7gDRL5itFbEUZhUbXb-pjviE9fxtPI3FmugkQrHBjodTm9qA8qK1VyyHbsqSANkVmGy7ld8u5-FsPZqDp-AR1Dp67jaNAkUx2E58dhq8OUZUsOu7a0GST8uoJCLPARbwaZ5TSskYBdCcnABXgFCwqf3V0Lk0l8cZR0tJdoAYyTZL5du0t6",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          160
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "3ede03a919b4a99e94177319ec7dd5ed5ca9f9fb1e8afccdae33b815ba273a7c"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 74,
+            "prompt_tokens": 10081,
+            "total_tokens": 10155,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 8,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 184,
+              "cached_tokens": 9894,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 184,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 184,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00015924,
+        "timestamp": 1794789684.9738603
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..9965ee6 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -48,6 +48,11 @@ class OracleParser(parser.Parser):\n \n     FUNCTIONS = {\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..9965ee6 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -48,6 +48,11 @@ class OracleParser(parser.Parser):\n \n     FUNCTIONS = {\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n",
+        "returncode": 0,
+        "timestamp": 1794789685.3971987,
+        "exception_info": ""
+      },
+      "tool_call_id": "call_5B8JSRKql8OJm8rk33USHg1l",
+      "role": "tool"
+    },
+    {
+      "content": "## THOUGHT\nThe verified patch contains only `sqlglot/parsers/oracle.py` and adds the `preserve_end_of_month=True` handling. I\u2019ll submit it now.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "function": {
+            "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "call_SzLlHpNkO9WsI8pzOkrRQ5HH",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_items": [
+        {
+          "type": "reasoning",
+          "id": "rs_0f34da382be51bf8006afa5136373487d28bbe703ece42729e",
+          "encrypted_content": "gAAAAABq-lE3zhuVZe1NUh0H5AluROKxVrXgeaCfPUPnkdPZXZ3Yy1b8ip2whYkFtU-SLyph7Axi6sjkBCuf5pIGAyodjoApfpOM_9vgoI9D7Rikkp2J72HwHsLtrFf7xdN_JsEDMjGGWhSSLAmwRHBgVumsGz7kgekI1lbk4vRrOl5nnRkLL2z3sKOxbdZCwOSe0YTN9j0xXLa4CUYHpDKwIn8xNl2Sjr7v3mUf27hpmkK0V-Cd9DTCTmx4DLPjEA0vwlMOglyXev2akkHlp1XOC84nY_Z_E2MDeuOLK8N2Z5UcNZS-0t-ItLMfQZU7vfHp4YXZe7HHqg1R46I-BMM_ZxG06VHy1gs0wQ10DoDTclNCD5T_8uQ617hLSAarZh0A95sykKkeItVSfEi4NU0Kl7hIdsuw8ay0BeNshEmdqFMtW-7LZW53w2xohf1R7rVPzSAxOybap-tcMZQSj7HNw3_WwyfuFuuSDaMndXo2iHI6VFpuVTSEAQ6LGrKhQ49wXqs5bxzsGJHHKEF9O_AZHzx5ZaHNetZZjdLPtQputy7USW9per3CfNNj0MNP8XkjSMWeBPkBimkCOvFnELVXmUo-15W-pU-q4dYP5GGssoF1adv6snNYHotHfS47dPcl7RsmRwKE_fylf8NjeDmiVAUGLBhQqTaVg1UiXCAFZEyLJ9eH6kEJ1Z7oFHqrsdg_jsxVeCDpq_g2cE1TZniNNOlnR983vG6sXWPIH6Uxr4_JwbumSfIMUxUZEodroBMpTlzvn8rSAz5stHKPdzM9_zCpysQ3cGozL_-d_5QDteg3yVOI3za8QUUdsv2rgdh2YgwzEqQ0UBan0edJ-s6gMXGSWuoC2tejBewQduVDzQGVVOlwaqCCVOS-eBMvGl198kV-gG0Iaw0tydYI19Q6x6u1qfCZ-ACeTRhaUL6hpDLiA5TgRmNI4QU_IhpKJigKrIyJLJJWoPmodGAeS_rBRdWcIg_34B8HHTb7G337JoSrGoUTaaC-riHYlqTLX6Ou_WSyLdi_6KK5yW99zpRcfpOWgffGMUEHOF1HdxHDbzWPTFMpYNfD4-U4oeEXAENaOkZLRQMAVXcEa9OuMbHtq7T7bx1L7jp1vqWG9-JNgajLttCZDZ9moC--AiQ6-smUTPHyPKB64Kk2cHn32qVET0qZbYKPawRvybNcSDKy5W-TBltW0AH_rxL-H0DsLB-eYC7qiZR5kvw_kB55OyIz9LrjVmLj7bVuWYsCr01574FX1xlGwZQiAAYLCTkFF5_WmgO2XpCsIh9qIt95q5Yre7uDdm9uPwnKTel6f5VbRN15N8HFBHu7SBwpA1Igh2jp9lixumtr7mlT7h-MXgn7X9bNiEHe6M3P22FqHE6Yj41ycTN9XHmzZbUwZXAAdtYnmiygEYURwmBzDo4DhpwI5v2LxeItI7qSRfJHJYztpNO5mWHidsg5dNu3RbexCDpQUb6T5GZTIPF5Gevogcmrr21lJYPm_9D3h9u1vA0kEan0i990I8VIKnS3Tw3jowv00tTRl8hIG90mgTxVw9arZxHFl35mQ90sHQGpUTLy6fDqmpdc4rHyAOtEbX6k6jGMtSKLG25pHCM3y91VCchHa9CPi0ua24aXlXl64dqhharhtBJ2FW-ymkJ46Iw7e75xkcTM5bYuqWW6RsEYbQMLzGbPrRjlFNKClsdGyRbXVUwmicLSYevYvOAeUO6Tlce2sJ3736flsa3jB7ogQVwkGXgH0734tt6wDcvoV8dFgXN8alDSyry5g2A5VyGMLwkePfYDX_Hd",
+          "summary": []
+        }
+      ],
+      "provider_specific_fields": {
+        "phase": "commentary",
+        "openai_responses_replay": {
+          "version": 1,
+          "items": [
+            {
+              "type": "reasoning",
+              "index": 0
+            },
+            {
+              "type": "message",
+              "parts": [
+                143
+              ],
+              "phase": "commentary"
+            },
+            {
+              "type": "function_call",
+              "index": 0
+            }
+          ],
+          "checksum": "64ca4c4f42cd6d98e8e9d2b388ff5d46b5ed6c5ebf73dd7e386a7cd4816b8515"
+        }
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt",
+            "tool_call_id": "call_SzLlHpNkO9WsI8pzOkrRQ5HH"
+          }
+        ],
+        "response": {
+          "id": "resp_0f34da382be51bf8006afa513575b487d28ec7d43729fa52ac",
+          "created": 1794789685,
+          "model": "gpt-6-luna",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "## THOUGHT\nThe verified patch contains only `sqlglot/parsers/oracle.py` and adds the `preserve_end_of_month=True` handling. I\u2019ll submit it now.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "call_SzLlHpNkO9WsI8pzOkrRQ5HH",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_items": [
+                  {
+                    "type": "reasoning",
+                    "id": "rs_0f34da382be51bf8006afa5136373487d28bbe703ece42729e",
+                    "encrypted_content": "gAAAAABq-lE3zhuVZe1NUh0H5AluROKxVrXgeaCfPUPnkdPZXZ3Yy1b8ip2whYkFtU-SLyph7Axi6sjkBCuf5pIGAyodjoApfpOM_9vgoI9D7Rikkp2J72HwHsLtrFf7xdN_JsEDMjGGWhSSLAmwRHBgVumsGz7kgekI1lbk4vRrOl5nnRkLL2z3sKOxbdZCwOSe0YTN9j0xXLa4CUYHpDKwIn8xNl2Sjr7v3mUf27hpmkK0V-Cd9DTCTmx4DLPjEA0vwlMOglyXev2akkHlp1XOC84nY_Z_E2MDeuOLK8N2Z5UcNZS-0t-ItLMfQZU7vfHp4YXZe7HHqg1R46I-BMM_ZxG06VHy1gs0wQ10DoDTclNCD5T_8uQ617hLSAarZh0A95sykKkeItVSfEi4NU0Kl7hIdsuw8ay0BeNshEmdqFMtW-7LZW53w2xohf1R7rVPzSAxOybap-tcMZQSj7HNw3_WwyfuFuuSDaMndXo2iHI6VFpuVTSEAQ6LGrKhQ49wXqs5bxzsGJHHKEF9O_AZHzx5ZaHNetZZjdLPtQputy7USW9per3CfNNj0MNP8XkjSMWeBPkBimkCOvFnELVXmUo-15W-pU-q4dYP5GGssoF1adv6snNYHotHfS47dPcl7RsmRwKE_fylf8NjeDmiVAUGLBhQqTaVg1UiXCAFZEyLJ9eH6kEJ1Z7oFHqrsdg_jsxVeCDpq_g2cE1TZniNNOlnR983vG6sXWPIH6Uxr4_JwbumSfIMUxUZEodroBMpTlzvn8rSAz5stHKPdzM9_zCpysQ3cGozL_-d_5QDteg3yVOI3za8QUUdsv2rgdh2YgwzEqQ0UBan0edJ-s6gMXGSWuoC2tejBewQduVDzQGVVOlwaqCCVOS-eBMvGl198kV-gG0Iaw0tydYI19Q6x6u1qfCZ-ACeTRhaUL6hpDLiA5TgRmNI4QU_IhpKJigKrIyJLJJWoPmodGAeS_rBRdWcIg_34B8HHTb7G337JoSrGoUTaaC-riHYlqTLX6Ou_WSyLdi_6KK5yW99zpRcfpOWgffGMUEHOF1HdxHDbzWPTFMpYNfD4-U4oeEXAENaOkZLRQMAVXcEa9OuMbHtq7T7bx1L7jp1vqWG9-JNgajLttCZDZ9moC--AiQ6-smUTPHyPKB64Kk2cHn32qVET0qZbYKPawRvybNcSDKy5W-TBltW0AH_rxL-H0DsLB-eYC7qiZR5kvw_kB55OyIz9LrjVmLj7bVuWYsCr01574FX1xlGwZQiAAYLCTkFF5_WmgO2XpCsIh9qIt95q5Yre7uDdm9uPwnKTel6f5VbRN15N8HFBHu7SBwpA1Igh2jp9lixumtr7mlT7h-MXgn7X9bNiEHe6M3P22FqHE6Yj41ycTN9XHmzZbUwZXAAdtYnmiygEYURwmBzDo4DhpwI5v2LxeItI7qSRfJHJYztpNO5mWHidsg5dNu3RbexCDpQUb6T5GZTIPF5Gevogcmrr21lJYPm_9D3h9u1vA0kEan0i990I8VIKnS3Tw3jowv00tTRl8hIG90mgTxVw9arZxHFl35mQ90sHQGpUTLy6fDqmpdc4rHyAOtEbX6k6jGMtSKLG25pHCM3y91VCchHa9CPi0ua24aXlXl64dqhharhtBJ2FW-ymkJ46Iw7e75xkcTM5bYuqWW6RsEYbQMLzGbPrRjlFNKClsdGyRbXVUwmicLSYevYvOAeUO6Tlce2sJ3736flsa3jB7ogQVwkGXgH0734tt6wDcvoV8dFgXN8alDSyry5g2A5VyGMLwkePfYDX_Hd",
+                    "summary": []
+                  }
+                ],
+                "provider_specific_fields": {
+                  "phase": "commentary",
+                  "openai_responses_replay": {
+                    "version": 1,
+                    "items": [
+                      {
+                        "type": "reasoning",
+                        "index": 0
+                      },
+                      {
+                        "type": "message",
+                        "parts": [
+                          143
+                        ],
+                        "phase": "commentary"
+                      },
+                      {
+                        "type": "function_call",
+                        "index": 0
+                      }
+                    ],
+                    "checksum": "64ca4c4f42cd6d98e8e9d2b388ff5d46b5ed6c5ebf73dd7e386a7cd4816b8515"
+                  }
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 96,
+            "prompt_tokens": 10379,
+            "total_tokens": 10475,
+            "completion_tokens_details": {
+              "audio_tokens": null,
+              "reasoning_tokens": 14,
+              "text_tokens": null,
+              "image_tokens": null
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 298,
+              "cached_tokens": 10078,
+              "image_tokens": null,
+              "text_tokens": null,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 298,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": null,
+                "ephemeral_30m_input_tokens": 298,
+                "ephemeral_1h_input_tokens": null,
+                "ephemeral_12h_input_tokens": 0
+              }
+            }
+          },
+          "billing": {
+            "payer": "developer"
+          },
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "service_tier": "default"
+        },
+        "cost": 0.00018632999999999999,
+        "timestamp": 1794789687.154722
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..9965ee6 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -48,6 +48,11 @@ class OracleParser(parser.Parser):\n \n     FUNCTIONS = {\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex db0e34d..9965ee6 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -48,6 +48,11 @@ class OracleParser(parser.Parser):\n \n     FUNCTIONS = {\n         **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n+        \"ADD_MONTHS\": lambda args: exp.AddMonths(\n+            this=seq_get(args, 0),\n+            expression=seq_get(args, 1),\n+            preserve_end_of_month=True,\n+        ),\n         \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n         \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n         \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1",
+  "instance_id": "sqlglot__pr8825"
+}

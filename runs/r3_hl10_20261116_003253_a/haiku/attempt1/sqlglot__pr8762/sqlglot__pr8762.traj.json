@@ -1,0 +1,1385 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.004229075,
+      "api_calls": 11
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 40,
+        "cost_limit": 0.095,
+        "wall_time_limit_seconds": 900,
+        "max_consecutive_format_errors": 3,
+        "output_path": "/workspaces/agent_benchmark_MVP/runs/r3_hl10_20261116_003253_a/haiku/attempt1/sqlglot__pr8762/sqlglot__pr8762.live.traj.json"
+      },
+      "agent_type": "__main__.LiveAgent",
+      "model": {
+        "model_name": "anthropic/claude-haiku-5-5",
+        "model_kwargs": {
+          "drop_params": true,
+          "parallel_tool_calls": true
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": "default_end",
+        "cost_tracking": "default",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n{%- endif %}\n",
+        "observation_template": "{% if output.exception_info -%}\n<exception>{{output.exception_info}}</exception>\n{% endif -%}\n<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_model.LitellmModel",
+      "environment": {
+        "image": "sqlglot-bench:pr8762",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 180,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network",
+          "none",
+          "--cpus",
+          "1",
+          "--memory",
+          "3g",
+          "--pids-limit",
+          "1024"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-c"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex d055ee3..db0e34d 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -79,6 +79,7 @@ class OracleParser(parser.Parser):\n         \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n         \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n         \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n+        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n         \"LISTAGG\": lambda self: self._parse_string_agg(),\n         \"TO_NUMBER\": lambda self: self._parse_to_number(),\n     }\n",
+    "runtime_protocol": "sqlglot-runtime-v2",
+    "timing": {
+      "model_query_seconds": 18.438089231003687,
+      "tool_seconds": 9.37724022999646,
+      "command_timeouts": 0
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nOracle: `JSON_VALUE` with a `RETURNING` clause fails to parse\n\n```python\n>>> import sqlglot\n>>> sqlglot.parse_one(\"SELECT JSON_VALUE(doc, '$.a' RETURNING NUMBER) FROM t\", read=\"oracle\")\nsqlglot.errors.ParseError: Expecting ). Line 1, Col: 38.\n```\n\nThe same query parses in the postgres, mysql and trino dialects. Oracle documents the `RETURNING` clause and the `ON ERROR` / `ON EMPTY` clauses for `JSON_VALUE`.\n\nExpected behaviour: in the Oracle dialect, `JSON_VALUE` accepts a `RETURNING <type>` clause and the `... ON ERROR` / `... ON EMPTY` clauses, and such statements round-trip unchanged (read and write dialect `oracle`), keeping Oracle type names as written. For example\n\n- `SELECT JSON_VALUE(doc, '$.a' RETURNING NUMBER) FROM t` -> unchanged\n- `SELECT JSON_VALUE(doc, '$.a' RETURNING NUMBER NULL ON ERROR) FROM t` -> unchanged\n\nThe plain form `JSON_VALUE(doc, '$.a')` must keep working.\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- There is no network access: you cannot install packages or download anything\n- The project is importable from /testbed and its test dependencies are installed\n- Run only the test files relevant to your change, e.g. `python -m pytest tests/dialects/test_mysql.py -q` or `python -m pytest tests/test_parser.py -q -k <name>`\n- Do not run the whole `tests/` directory in one command: it takes several minutes here and exceeds the per-command time limit. Run a few files at a time instead\n- `tests/test_sqlglotc.py` needs an optional compiled extension that is not installed; ignore it\n\n## Efficient verification (protocol v2)\n\n- Start with a small reproduction, then run the relevant test file(s) in the foreground,\n  for example `python -m pytest tests/dialects/test_sqlite.py -q` for SQLite changes.\n  Choose tests appropriate to your change; these examples are not a required test list.\n- The independent evaluator runs the full hidden and regression test suite after submission.\n  You do not need to repeatedly run the entire suite before submitting.\n- Run commands synchronously. Do not launch tests in the background or use fixed `sleep`\n  delays to wait for them. Background children are cleaned up when their command ends.\n- Each command has a 180-second deadline. On timeout, its process group is terminated.\n  Inspect the output and narrow the test selection rather than repeating the same full run.\n- A timed-out or skipped test is not a passing test. Fix the source, check relevant cases,\n  inspect your patch, then submit; do not weaken tests or their assertions.\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nprint(repr(sqlglot.parse_one(\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a') FROM t\\\\\\\", read='oracle').sql('oracle')))\\n\\\" ; grep -n \\\"JSON_VALUE\\\\|JSONValue\\\\|JSON_VALUE\\\" sqlglot/dialects/oracle.py sqlglot/parser.py sqlglot/generator.py sqlglot/expressions.py sqlglot/dialects/dialect.py | head -50\"}",
+            "name": "bash"
+          },
+          "id": "toolu_018Yui3fUgqWwyeW6SARNkzP",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -c \"\nimport sqlglot\nprint(repr(sqlglot.parse_one(\\\"SELECT JSON_VALUE(doc, '\\$.a') FROM t\\\", read='oracle').sql('oracle')))\n\" ; grep -n \"JSON_VALUE\\|JSONValue\\|JSON_VALUE\" sqlglot/dialects/oracle.py sqlglot/parser.py sqlglot/generator.py sqlglot/expressions.py sqlglot/dialects/dialect.py | head -50",
+            "tool_call_id": "toolu_018Yui3fUgqWwyeW6SARNkzP"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-1372c8d2-a790-45e7-aca7-035bb12ad071",
+          "created": 1794789598,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nprint(repr(sqlglot.parse_one(\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a') FROM t\\\\\\\", read='oracle').sql('oracle')))\\n\\\" ; grep -n \\\"JSON_VALUE\\\\|JSONValue\\\\|JSON_VALUE\\\" sqlglot/dialects/oracle.py sqlglot/parser.py sqlglot/generator.py sqlglot/expressions.py sqlglot/dialects/dialect.py | head -50\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_018Yui3fUgqWwyeW6SARNkzP",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 224,
+            "prompt_tokens": 2897,
+            "total_tokens": 3121,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 224
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 2893,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": 4,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 2893,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 2893,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 2893,
+            "cache_read_input_tokens": 0,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000474025,
+        "timestamp": 1794789598.3622458
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nUnable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n\"SELECT JSON_VALUE(doc, '$.a') FROM t\"\ngrep: sqlglot/expressions.py: No such file or directory\nsqlglot/parser.py:8654:        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\nsqlglot/parser.py:10772:    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\nsqlglot/parser.py:10780:            exp.JSONValue(\nsqlglot/generator.py:5838:    def jsonvalue_sql(self, expression: exp.JSONValue) -> str:\nsqlglot/generator.py:5846:        return self.func(\"JSON_VALUE\", expression.this, f\"{path}{returning}{on_condition}\")\nsqlglot/dialects/dialect.py:460:    that share an AST node, e.g. JSON_VALUE vs JSON_EXTRACT_SCALAR in BigQuery.\n</output>",
+      "extra": {
+        "raw_output": "Unable to set __version__, run `pip install -e .` or `python setup.py develop` first.\n\"SELECT JSON_VALUE(doc, '$.a') FROM t\"\ngrep: sqlglot/expressions.py: No such file or directory\nsqlglot/parser.py:8654:        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\nsqlglot/parser.py:10772:    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\nsqlglot/parser.py:10780:            exp.JSONValue(\nsqlglot/generator.py:5838:    def jsonvalue_sql(self, expression: exp.JSONValue) -> str:\nsqlglot/generator.py:5846:        return self.func(\"JSON_VALUE\", expression.this, f\"{path}{returning}{on_condition}\")\nsqlglot/dialects/dialect.py:460:    that share an AST node, e.g. JSON_VALUE vs JSON_EXTRACT_SCALAR in BigQuery.\n",
+        "returncode": 0,
+        "timestamp": 1794789599.294161,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_018Yui3fUgqWwyeW6SARNkzP",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && sed -n 10760,10800p sqlglot/parser.py; sed -n 8640,8700p sqlglot/parser.py; sed -n 5830,5850p sqlglot/generator.py; grep -n \\\"JSON_VALUE\\\\|_parse_json_value\\\\|JSON_EXISTS\\\\|JSONExists\\\" sqlglot/parser.py sqlglot/dialects/*.py | head -40\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01Kq2A4tJvDXzATPGMBTJuVt",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n 10760,10800p sqlglot/parser.py; sed -n 8640,8700p sqlglot/parser.py; sed -n 5830,5850p sqlglot/generator.py; grep -n \"JSON_VALUE\\|_parse_json_value\\|JSON_EXISTS\\|JSONExists\" sqlglot/parser.py sqlglot/dialects/*.py | head -40",
+            "tool_call_id": "toolu_01Kq2A4tJvDXzATPGMBTJuVt"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-70e5d812-5294-40b1-afb0-a7ac71b8cd10",
+          "created": 1794789601,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && sed -n 10760,10800p sqlglot/parser.py; sed -n 8640,8700p sqlglot/parser.py; sed -n 5830,5850p sqlglot/generator.py; grep -n \\\"JSON_VALUE\\\\|_parse_json_value\\\\|JSON_EXISTS\\\\|JSONExists\\\" sqlglot/parser.py sqlglot/dialects/*.py | head -40\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01Kq2A4tJvDXzATPGMBTJuVt",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 186,
+            "prompt_tokens": 3539,
+            "total_tokens": 3725,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 186
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 644,
+              "cached_tokens": 2893,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 644,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 644,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 644,
+            "cache_read_input_tokens": 2893,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00020262999999999998,
+        "timestamp": 1794789601.0656514
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n            return self._parse_as_command(start)\n\n        return self.expression(exp.Declare(expressions=expressions, replace=replace))\n\n    def build_cast(self, strict: bool, **kwargs) -> exp.Expr:\n        exp_class = exp.Cast if strict else exp.TryCast\n\n        if exp_class == exp.TryCast:\n            kwargs[\"requires_string\"] = self.dialect.TRY_CAST_REQUIRES_STRING\n\n        return self.expression(exp_class(**kwargs))\n\n    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\n        this = self._parse_bitwise()\n        self._match(TokenType.COMMA)\n        path = self._parse_bitwise()\n\n        returning = self._match(TokenType.RETURNING) and self._parse_types()\n\n        return self.expression(\n            exp.JSONValue(\n                this=this,\n                path=self.dialect.to_json_path(path) if json_path else path,\n                returning=returning,\n                on_condition=self._parse_on_condition(),\n            )\n        )\n\n    def _parse_group_concat(self) -> exp.Expr | None:\n        def concat_exprs(node: exp.Expr | None, exprs: list[exp.Expr]) -> exp.Expr:\n            if isinstance(node, exp.Distinct) and len(node.expressions) > 1:\n                concat_exprs = [\n                    self.expression(\n                        exp.Concat(\n                            expressions=node.expressions,\n                            safe=True,\n                            coalesce=self.dialect.CONCAT_COALESCE,\n                        )\n                    )\n                ]\n                node.set(\"expressions\", concat_exprs)\n        self._match_text_seq(\"VALUE\")\n        value = self._parse_bitwise()\n\n        if not key and not value:\n            return None\n        return self.expression(exp.JSONKeyValue(this=key, expression=value))\n\n    def _parse_format_json(self, this: exp.Expr | None) -> exp.Expr | None:\n        if not this or not self._match_text_seq(\"FORMAT\", \"JSON\"):\n            return this\n\n        return self.expression(exp.FormatJson(this=this))\n\n    def _parse_on_condition(self) -> exp.OnCondition | None:\n        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\n        if self.dialect.ON_CONDITION_EMPTY_BEFORE_ERROR:\n            empty = self._parse_on_handling(\"EMPTY\", *self.ON_CONDITION_TOKENS)\n            error = self._parse_on_handling(\"ERROR\", *self.ON_CONDITION_TOKENS)\n        else:\n            error = self._parse_on_handling(\"ERROR\", *self.ON_CONDITION_TOKENS)\n            empty = self._parse_on_handling(\"EMPTY\", *self.ON_CONDITION_TOKENS)\n\n        null = self._parse_on_handling(\"NULL\", *self.ON_CONDITION_TOKENS)\n\n        if not empty and not error and not null:\n            return None\n\n        return self.expression(exp.OnCondition(empty=empty, error=error, null=null))\n\n    def _parse_on_handling(self, on: str, *values: str) -> str | None | exp.Expr | None:\n        # Parses the \"X ON Y\" or \"DEFAULT <expr> ON Y syntax, e.g. NULL ON NULL (Oracle, T-SQL, MySQL)\n        for value in values:\n            if self._match_text_seq(value, \"ON\", on):\n                return f\"{value} ON {on}\"\n\n        index = self._index\n        if self._match(TokenType.DEFAULT):\n            default_value = self._parse_bitwise()\n            if self._match_text_seq(\"ON\", on):\n                return default_value\n\n            self._retreat(index)\n\n        return None\n\n    @t.overload\n    def _parse_json_object(self, agg: t.Literal[False]) -> exp.JSONObject: ...\n\n    @t.overload\n    def _parse_json_object(self, agg: t.Literal[True]) -> exp.JSONObjectAgg: ...\n\n    def _parse_json_object(self, agg=False):\n        star = self._parse_star()\n        expressions = (\n            [star]\n            if star\n            else self._parse_csv(lambda: self._parse_format_json(self._parse_json_key_value()))\n        )\n        null_handling = self._parse_on_handling(\"NULL\", \"NULL\", \"ABSENT\")\n\n        unique_keys = None\n            with_sql = \" WITHOUT\"\n        else:\n            with_sql = \" WITH\"\n\n        unique_sql = \" UNIQUE KEYS\" if expression.args.get(\"unique\") else \"\"\n\n        return f\"JSON{this}{with_sql}{unique_sql}\"\n\n    def jsonvalue_sql(self, expression: exp.JSONValue) -> str:\n        path = self.sql(expression, \"path\")\n        returning = self.sql(expression, \"returning\")\n        returning = f\" RETURNING {returning}\" if returning else \"\"\n\n        on_condition = self.sql(expression, \"on_condition\")\n        on_condition = f\" {on_condition}\" if on_condition else \"\"\n\n        return self.func(\"JSON_VALUE\", expression.this, f\"{path}{returning}{on_condition}\")\n\n    def skipjsoncolumn_sql(self, expression: exp.SkipJSONColumn) -> str:\n        regexp = \" REGEXP\" if expression.args.get(\"regexp\") else \"\"\n        return f\"SKIP{regexp} {self.sql(expression.expression)}\"\nsqlglot/parser.py:8654:        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\nsqlglot/parser.py:10772:    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\nsqlglot/dialects/dialect.py:460:    that share an AST node, e.g. JSON_VALUE vs JSON_EXTRACT_SCALAR in BigQuery.\n</output>",
+      "extra": {
+        "raw_output": "            return self._parse_as_command(start)\n\n        return self.expression(exp.Declare(expressions=expressions, replace=replace))\n\n    def build_cast(self, strict: bool, **kwargs) -> exp.Expr:\n        exp_class = exp.Cast if strict else exp.TryCast\n\n        if exp_class == exp.TryCast:\n            kwargs[\"requires_string\"] = self.dialect.TRY_CAST_REQUIRES_STRING\n\n        return self.expression(exp_class(**kwargs))\n\n    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\n        this = self._parse_bitwise()\n        self._match(TokenType.COMMA)\n        path = self._parse_bitwise()\n\n        returning = self._match(TokenType.RETURNING) and self._parse_types()\n\n        return self.expression(\n            exp.JSONValue(\n                this=this,\n                path=self.dialect.to_json_path(path) if json_path else path,\n                returning=returning,\n                on_condition=self._parse_on_condition(),\n            )\n        )\n\n    def _parse_group_concat(self) -> exp.Expr | None:\n        def concat_exprs(node: exp.Expr | None, exprs: list[exp.Expr]) -> exp.Expr:\n            if isinstance(node, exp.Distinct) and len(node.expressions) > 1:\n                concat_exprs = [\n                    self.expression(\n                        exp.Concat(\n                            expressions=node.expressions,\n                            safe=True,\n                            coalesce=self.dialect.CONCAT_COALESCE,\n                        )\n                    )\n                ]\n                node.set(\"expressions\", concat_exprs)\n        self._match_text_seq(\"VALUE\")\n        value = self._parse_bitwise()\n\n        if not key and not value:\n            return None\n        return self.expression(exp.JSONKeyValue(this=key, expression=value))\n\n    def _parse_format_json(self, this: exp.Expr | None) -> exp.Expr | None:\n        if not this or not self._match_text_seq(\"FORMAT\", \"JSON\"):\n            return this\n\n        return self.expression(exp.FormatJson(this=this))\n\n    def _parse_on_condition(self) -> exp.OnCondition | None:\n        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\n        if self.dialect.ON_CONDITION_EMPTY_BEFORE_ERROR:\n            empty = self._parse_on_handling(\"EMPTY\", *self.ON_CONDITION_TOKENS)\n            error = self._parse_on_handling(\"ERROR\", *self.ON_CONDITION_TOKENS)\n        else:\n            error = self._parse_on_handling(\"ERROR\", *self.ON_CONDITION_TOKENS)\n            empty = self._parse_on_handling(\"EMPTY\", *self.ON_CONDITION_TOKENS)\n\n        null = self._parse_on_handling(\"NULL\", *self.ON_CONDITION_TOKENS)\n\n        if not empty and not error and not null:\n            return None\n\n        return self.expression(exp.OnCondition(empty=empty, error=error, null=null))\n\n    def _parse_on_handling(self, on: str, *values: str) -> str | None | exp.Expr | None:\n        # Parses the \"X ON Y\" or \"DEFAULT <expr> ON Y syntax, e.g. NULL ON NULL (Oracle, T-SQL, MySQL)\n        for value in values:\n            if self._match_text_seq(value, \"ON\", on):\n                return f\"{value} ON {on}\"\n\n        index = self._index\n        if self._match(TokenType.DEFAULT):\n            default_value = self._parse_bitwise()\n            if self._match_text_seq(\"ON\", on):\n                return default_value\n\n            self._retreat(index)\n\n        return None\n\n    @t.overload\n    def _parse_json_object(self, agg: t.Literal[False]) -> exp.JSONObject: ...\n\n    @t.overload\n    def _parse_json_object(self, agg: t.Literal[True]) -> exp.JSONObjectAgg: ...\n\n    def _parse_json_object(self, agg=False):\n        star = self._parse_star()\n        expressions = (\n            [star]\n            if star\n            else self._parse_csv(lambda: self._parse_format_json(self._parse_json_key_value()))\n        )\n        null_handling = self._parse_on_handling(\"NULL\", \"NULL\", \"ABSENT\")\n\n        unique_keys = None\n            with_sql = \" WITHOUT\"\n        else:\n            with_sql = \" WITH\"\n\n        unique_sql = \" UNIQUE KEYS\" if expression.args.get(\"unique\") else \"\"\n\n        return f\"JSON{this}{with_sql}{unique_sql}\"\n\n    def jsonvalue_sql(self, expression: exp.JSONValue) -> str:\n        path = self.sql(expression, \"path\")\n        returning = self.sql(expression, \"returning\")\n        returning = f\" RETURNING {returning}\" if returning else \"\"\n\n        on_condition = self.sql(expression, \"on_condition\")\n        on_condition = f\" {on_condition}\" if on_condition else \"\"\n\n        return self.func(\"JSON_VALUE\", expression.this, f\"{path}{returning}{on_condition}\")\n\n    def skipjsoncolumn_sql(self, expression: exp.SkipJSONColumn) -> str:\n        regexp = \" REGEXP\" if expression.args.get(\"regexp\") else \"\"\n        return f\"SKIP{regexp} {self.sql(expression.expression)}\"\nsqlglot/parser.py:8654:        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\nsqlglot/parser.py:10772:    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\nsqlglot/dialects/dialect.py:460:    that share an AST node, e.g. JSON_VALUE vs JSON_EXTRACT_SCALAR in BigQuery.\n",
+        "returncode": 0,
+        "timestamp": 1794789601.2956958,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01Kq2A4tJvDXzATPGMBTJuVt",
+      "role": "tool"
+    },
+    {
+      "content": "Let me reproduce the failure and find where `JSON_VALUE` is registered and how Oracle is configured.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nfor q in [\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\\\\\"]:\\n  for d in ['oracle','postgres','mysql']:\\n    try: print(d, sqlglot.transpile(q, read=d, write=d))\\n    except Exception as e: print(d, 'ERR', e)\\n\\\" 2>&1 | grep -v version; grep -rn \\\"JSON_VALUE\\\\|JSONValue\\\\|json_value\\\" sqlglot/ --include=*.py | grep -v \\\"^sqlglot/generator.py:58\\\" | head -30; grep -n \\\"ON_CONDITION\\\\|class Parser\\\\|JSON_PATH\\\\|class Oracle\\\" sqlglot/dialects/oracle.py | head\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01KZVfBqJwXmn1pvVap1UvLz",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQShgYKEAgTGAI4AUIIdGhpbmtpbmcSDNB+aIOYfIYluURF6RoMucZOEQE2Qkx4cUWMIjDggpI9UxsP279oZnqXHCKsmttAW4O+Cw/kLGYONAnC/yhhUTmsS0Oqaq4u5OLj2ugqowW+tiU3fjB2BDzn+SN4VLaGahK//l0ixwI/IQTp1yqYfDDlO7KFOh/HMb4gOKq8IO7SzMFWav+oXyTST7QKailRysGeKWIRJAyHk+nVf8LezJB5jW8qC98vAg0Gi2LXJ592Jzr7l5aKTPSSts1KeZOGQ31geuVzJmcg1JDX2NRZ5wM12eQRmc7R2nom4sNlE6QRvMwdgJql/igIgjO48KuvzQdy+yylpTi27H6h763S7tT3fG4+WVmeH9YJgARJRL3jSjzLDJBwPs8PCywgPR29FS1MdMCyUuZe4XsFFwvU7k3jAGzayhqcEq3Uklg8sh3GyOMv3viViFM0AOf/u9XXE+icbGBJAIBXdQNUntAUryu2HxLt1mVyn1R6JUPGyzzetF5ologGA5tNhivbTofwEqInSUPVjuPDO9eiV315pCD7/yejO+lIigvpolHlynmPoba3gYv/W/6+Gj8I8ZISJQg7FIORWDbtZ0Ud6MegKRhscKwf5m8q6CTEflLXsBOEoMI1CWpfXokPpT28jfqM8OSmPXH0Q4LPX69tw2Kkmogt5j86eO5V21yCd2pOWuHBiyrMSIWlzORtUUGF5oGi0Fi5LlBNm3uIi2gYbGyRxYf2h81X+3g7YnBJFxlwjrntnw+E67XW+rWJjOo07pSLtjhdLV3i/Fxi2HUkL3mfiM9MkSWJNZAt2ACKmLHr+Up/HjTZ+OqLdQZpFYYWlkbk1zG24SalzyWVB832wPQlLY8PguqS4l5mupuAwLgCYQ3nNjSv0OKl2HdmRZRuVSZFeNzCMpA1+baI+1r4qJhZWnGuIdFJPbFCxCB2ctU6VQb1k6sf2esRq5IijAgkWdO0UONV6tL1kz7NZJjEav1KBqmTr0kgGkbqC9iPu1GnJnT+rDUYAQ=="
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQShgYKEAgTGAI4AUIIdGhpbmtpbmcSDNB+aIOYfIYluURF6RoMucZOEQE2Qkx4cUWMIjDggpI9UxsP279oZnqXHCKsmttAW4O+Cw/kLGYONAnC/yhhUTmsS0Oqaq4u5OLj2ugqowW+tiU3fjB2BDzn+SN4VLaGahK//l0ixwI/IQTp1yqYfDDlO7KFOh/HMb4gOKq8IO7SzMFWav+oXyTST7QKailRysGeKWIRJAyHk+nVf8LezJB5jW8qC98vAg0Gi2LXJ592Jzr7l5aKTPSSts1KeZOGQ31geuVzJmcg1JDX2NRZ5wM12eQRmc7R2nom4sNlE6QRvMwdgJql/igIgjO48KuvzQdy+yylpTi27H6h763S7tT3fG4+WVmeH9YJgARJRL3jSjzLDJBwPs8PCywgPR29FS1MdMCyUuZe4XsFFwvU7k3jAGzayhqcEq3Uklg8sh3GyOMv3viViFM0AOf/u9XXE+icbGBJAIBXdQNUntAUryu2HxLt1mVyn1R6JUPGyzzetF5ologGA5tNhivbTofwEqInSUPVjuPDO9eiV315pCD7/yejO+lIigvpolHlynmPoba3gYv/W/6+Gj8I8ZISJQg7FIORWDbtZ0Ud6MegKRhscKwf5m8q6CTEflLXsBOEoMI1CWpfXokPpT28jfqM8OSmPXH0Q4LPX69tw2Kkmogt5j86eO5V21yCd2pOWuHBiyrMSIWlzORtUUGF5oGi0Fi5LlBNm3uIi2gYbGyRxYf2h81X+3g7YnBJFxlwjrntnw+E67XW+rWJjOo07pSLtjhdLV3i/Fxi2HUkL3mfiM9MkSWJNZAt2ACKmLHr+Up/HjTZ+OqLdQZpFYYWlkbk1zG24SalzyWVB832wPQlLY8PguqS4l5mupuAwLgCYQ3nNjSv0OKl2HdmRZRuVSZFeNzCMpA1+baI+1r4qJhZWnGuIdFJPbFCxCB2ctU6VQb1k6sf2esRq5IijAgkWdO0UONV6tL1kz7NZJjEav1KBqmTr0kgGkbqC9iPu1GnJnT+rDUYAQ=="
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -c \"\nimport sqlglot\nfor q in [\\\"SELECT JSON_VALUE(doc, '\\$.a' RETURNING NUMBER) FROM t\\\", \\\"SELECT JSON_VALUE(doc, '\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\"]:\n  for d in ['oracle','postgres','mysql']:\n    try: print(d, sqlglot.transpile(q, read=d, write=d))\n    except Exception as e: print(d, 'ERR', e)\n\" 2>&1 | grep -v version; grep -rn \"JSON_VALUE\\|JSONValue\\|json_value\" sqlglot/ --include=*.py | grep -v \"^sqlglot/generator.py:58\" | head -30; grep -n \"ON_CONDITION\\|class Parser\\|JSON_PATH\\|class Oracle\" sqlglot/dialects/oracle.py | head",
+            "tool_call_id": "toolu_01KZVfBqJwXmn1pvVap1UvLz"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-109d66f1-c8bb-495e-a8bf-54a8122e385c",
+          "created": 1794789603,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "Let me reproduce the failure and find where `JSON_VALUE` is registered and how Oracle is configured.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -c \\\"\\nimport sqlglot\\nfor q in [\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\\\\\"]:\\n  for d in ['oracle','postgres','mysql']:\\n    try: print(d, sqlglot.transpile(q, read=d, write=d))\\n    except Exception as e: print(d, 'ERR', e)\\n\\\" 2>&1 | grep -v version; grep -rn \\\"JSON_VALUE\\\\|JSONValue\\\\|json_value\\\" sqlglot/ --include=*.py | grep -v \\\"^sqlglot/generator.py:58\\\" | head -30; grep -n \\\"ON_CONDITION\\\\|class Parser\\\\|JSON_PATH\\\\|class Oracle\\\" sqlglot/dialects/oracle.py | head\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01KZVfBqJwXmn1pvVap1UvLz",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQShgYKEAgTGAI4AUIIdGhpbmtpbmcSDNB+aIOYfIYluURF6RoMucZOEQE2Qkx4cUWMIjDggpI9UxsP279oZnqXHCKsmttAW4O+Cw/kLGYONAnC/yhhUTmsS0Oqaq4u5OLj2ugqowW+tiU3fjB2BDzn+SN4VLaGahK//l0ixwI/IQTp1yqYfDDlO7KFOh/HMb4gOKq8IO7SzMFWav+oXyTST7QKailRysGeKWIRJAyHk+nVf8LezJB5jW8qC98vAg0Gi2LXJ592Jzr7l5aKTPSSts1KeZOGQ31geuVzJmcg1JDX2NRZ5wM12eQRmc7R2nom4sNlE6QRvMwdgJql/igIgjO48KuvzQdy+yylpTi27H6h763S7tT3fG4+WVmeH9YJgARJRL3jSjzLDJBwPs8PCywgPR29FS1MdMCyUuZe4XsFFwvU7k3jAGzayhqcEq3Uklg8sh3GyOMv3viViFM0AOf/u9XXE+icbGBJAIBXdQNUntAUryu2HxLt1mVyn1R6JUPGyzzetF5ologGA5tNhivbTofwEqInSUPVjuPDO9eiV315pCD7/yejO+lIigvpolHlynmPoba3gYv/W/6+Gj8I8ZISJQg7FIORWDbtZ0Ud6MegKRhscKwf5m8q6CTEflLXsBOEoMI1CWpfXokPpT28jfqM8OSmPXH0Q4LPX69tw2Kkmogt5j86eO5V21yCd2pOWuHBiyrMSIWlzORtUUGF5oGi0Fi5LlBNm3uIi2gYbGyRxYf2h81X+3g7YnBJFxlwjrntnw+E67XW+rWJjOo07pSLtjhdLV3i/Fxi2HUkL3mfiM9MkSWJNZAt2ACKmLHr+Up/HjTZ+OqLdQZpFYYWlkbk1zG24SalzyWVB832wPQlLY8PguqS4l5mupuAwLgCYQ3nNjSv0OKl2HdmRZRuVSZFeNzCMpA1+baI+1r4qJhZWnGuIdFJPbFCxCB2ctU6VQb1k6sf2esRq5IijAgkWdO0UONV6tL1kz7NZJjEav1KBqmTr0kgGkbqC9iPu1GnJnT+rDUYAQ=="
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQShgYKEAgTGAI4AUIIdGhpbmtpbmcSDNB+aIOYfIYluURF6RoMucZOEQE2Qkx4cUWMIjDggpI9UxsP279oZnqXHCKsmttAW4O+Cw/kLGYONAnC/yhhUTmsS0Oqaq4u5OLj2ugqowW+tiU3fjB2BDzn+SN4VLaGahK//l0ixwI/IQTp1yqYfDDlO7KFOh/HMb4gOKq8IO7SzMFWav+oXyTST7QKailRysGeKWIRJAyHk+nVf8LezJB5jW8qC98vAg0Gi2LXJ592Jzr7l5aKTPSSts1KeZOGQ31geuVzJmcg1JDX2NRZ5wM12eQRmc7R2nom4sNlE6QRvMwdgJql/igIgjO48KuvzQdy+yylpTi27H6h763S7tT3fG4+WVmeH9YJgARJRL3jSjzLDJBwPs8PCywgPR29FS1MdMCyUuZe4XsFFwvU7k3jAGzayhqcEq3Uklg8sh3GyOMv3viViFM0AOf/u9XXE+icbGBJAIBXdQNUntAUryu2HxLt1mVyn1R6JUPGyzzetF5ologGA5tNhivbTofwEqInSUPVjuPDO9eiV315pCD7/yejO+lIigvpolHlynmPoba3gYv/W/6+Gj8I8ZISJQg7FIORWDbtZ0Ud6MegKRhscKwf5m8q6CTEflLXsBOEoMI1CWpfXokPpT28jfqM8OSmPXH0Q4LPX69tw2Kkmogt5j86eO5V21yCd2pOWuHBiyrMSIWlzORtUUGF5oGi0Fi5LlBNm3uIi2gYbGyRxYf2h81X+3g7YnBJFxlwjrntnw+E67XW+rWJjOo07pSLtjhdLV3i/Fxi2HUkL3mfiM9MkSWJNZAt2ACKmLHr+Up/HjTZ+OqLdQZpFYYWlkbk1zG24SalzyWVB832wPQlLY8PguqS4l5mupuAwLgCYQ3nNjSv0OKl2HdmRZRuVSZFeNzCMpA1+baI+1r4qJhZWnGuIdFJPbFCxCB2ctU6VQb1k6sf2esRq5IijAgkWdO0UONV6tL1kz7NZJjEav1KBqmTr0kgGkbqC9iPu1GnJnT+rDUYAQ=="
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 458,
+            "prompt_tokens": 5825,
+            "total_tokens": 6283,
+            "completion_tokens_details": {
+              "reasoning_tokens": 58,
+              "text_tokens": 400
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 2286,
+              "cached_tokens": 3537,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 2286,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 2286,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 2286,
+            "cache_read_input_tokens": 3537,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00055032,
+        "timestamp": 1794789603.33355
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\noracle ERR Expecting ). Line 1, Col: 38.\n  SELECT JSON_VALUE(doc, '$.a' \u001b[4mRETURNING\u001b[0m NUMBER) FROM t\npostgres [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL) FROM t\"]\nmysql [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL) FROM t\"]\noracle ERR Expecting ). Line 1, Col: 38.\n  SELECT JSON_VALUE(doc, '$.a' \u001b[4mRETURNING\u001b[0m NUMBER NULL ON ERROR) FROM t\npostgres [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL NULL ON ERROR) FROM t\"]\nmysql [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL NULL ON ERROR) FROM t\"]\nsqlglot/typing/bigquery.py:364:    exp.JSONValueArray: {\nsqlglot/expressions/query.py:2133:class JSONValue(Expression):\nsqlglot/expressions/query.py:2142:class JSONValueArray(Expression, Func):\nsqlglot/expressions/string.py:134:        \"json_scope\": False,  # BigQuery: JSON_VALUES | JSON_KEYS | JSON_KEYS_AND_VALUES\nsqlglot/parser.py:8654:        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\nsqlglot/parser.py:10772:    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\nsqlglot/parser.py:10780:            exp.JSONValue(\nsqlglot/parsers/postgres.py:171:        \"JSON_VALUE\": lambda self: self._parse_json_value(json_path=False),\nsqlglot/parsers/exasol.py:125:        # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/json_value.htm\nsqlglot/parsers/exasol.py:126:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/parsers/bigquery.py:258:        \"JSON_EXTRACT_STRING_ARRAY\": _build_extract_json_with_default_path(exp.JSONValueArray),\nsqlglot/parsers/bigquery.py:263:        \"JSON_VALUE\": _build_extract_json_with_default_path(exp.JSONExtractScalar),\nsqlglot/parsers/bigquery.py:264:        \"JSON_VALUE_ARRAY\": _build_extract_json_with_default_path(exp.JSONValueArray),\nsqlglot/parsers/tsql.py:398:        \"JSON_VALUE\": parser.build_extract_json_with_path(exp.JSONExtractScalar),\nsqlglot/parsers/trino.py:46:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/parsers/mysql.py:172:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/parsers/druid.py:9:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/dialects/dialect.py:460:    that share an AST node, e.g. JSON_VALUE vs JSON_EXTRACT_SCALAR in BigQuery.\nsqlglot/generators/bigquery.py:40:DQUOTES_ESCAPING_JSON_FUNCTIONS = (\"JSON_QUERY\", \"JSON_VALUE\", \"JSON_QUERY_ARRAY\")\nsqlglot/generators/bigquery.py:459:        exp.JSONValueArray: rename_func(\"JSON_VALUE_ARRAY\"),\nsqlglot/generators/tsql.py:109:    # JSON_QUERY returns objects and arrays, JSON_VALUE returns scalars. A scalar-only\nsqlglot/generators/tsql.py:110:    # extraction maps to JSON_VALUE; a source that also returns non-scalar values as\nsqlglot/generators/tsql.py:113:        return self.func(\"JSON_VALUE\", expression.this, expression.expression)\nsqlglot/generators/tsql.py:119:    json_value = self.func(\"JSON_VALUE\", expression.this, expression.expression)\nsqlglot/generators/tsql.py:120:    return self.func(\"ISNULL\", json_query, json_value)\nsqlglot/generators/duckdb.py:1014:    self: DuckDBGenerator, expression: exp.JSONValueArray | exp.JSONExtractArray\nsqlglot/generators/duckdb.py:1017:    data_type = \"ARRAY<STRING>\" if isinstance(expression, exp.JSONValueArray) else \"ARRAY<JSON>\"\nsqlglot/generators/duckdb.py:1731:        exp.JSONValueArray: _json_extract_value_array_sql,\nsqlglot/generators/duckdb.py:4817:            json_value = exp.JSONExtractScalar(\nsqlglot/generators/duckdb.py:4818:                this=rename_func(\"JSON_VALUE\")(self, expression), expression=\"'$'\"\n16:class Oracle(Dialect):\n21:    ON_CONDITION_EMPTY_BEFORE_ERROR = False\n</output>",
+      "extra": {
+        "raw_output": "oracle ERR Expecting ). Line 1, Col: 38.\n  SELECT JSON_VALUE(doc, '$.a' \u001b[4mRETURNING\u001b[0m NUMBER) FROM t\npostgres [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL) FROM t\"]\nmysql [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL) FROM t\"]\noracle ERR Expecting ). Line 1, Col: 38.\n  SELECT JSON_VALUE(doc, '$.a' \u001b[4mRETURNING\u001b[0m NUMBER NULL ON ERROR) FROM t\npostgres [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL NULL ON ERROR) FROM t\"]\nmysql [\"SELECT JSON_VALUE(doc, '$.a' RETURNING DECIMAL NULL ON ERROR) FROM t\"]\nsqlglot/typing/bigquery.py:364:    exp.JSONValueArray: {\nsqlglot/expressions/query.py:2133:class JSONValue(Expression):\nsqlglot/expressions/query.py:2142:class JSONValueArray(Expression, Func):\nsqlglot/expressions/string.py:134:        \"json_scope\": False,  # BigQuery: JSON_VALUES | JSON_KEYS | JSON_KEYS_AND_VALUES\nsqlglot/parser.py:8654:        # MySQL uses \"X ON EMPTY Y ON ERROR\" (e.g. JSON_VALUE) while Oracle uses the opposite (e.g. JSON_EXISTS)\nsqlglot/parser.py:10772:    def _parse_json_value(self, json_path: bool = True) -> exp.JSONValue:\nsqlglot/parser.py:10780:            exp.JSONValue(\nsqlglot/parsers/postgres.py:171:        \"JSON_VALUE\": lambda self: self._parse_json_value(json_path=False),\nsqlglot/parsers/exasol.py:125:        # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/json_value.htm\nsqlglot/parsers/exasol.py:126:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/parsers/bigquery.py:258:        \"JSON_EXTRACT_STRING_ARRAY\": _build_extract_json_with_default_path(exp.JSONValueArray),\nsqlglot/parsers/bigquery.py:263:        \"JSON_VALUE\": _build_extract_json_with_default_path(exp.JSONExtractScalar),\nsqlglot/parsers/bigquery.py:264:        \"JSON_VALUE_ARRAY\": _build_extract_json_with_default_path(exp.JSONValueArray),\nsqlglot/parsers/tsql.py:398:        \"JSON_VALUE\": parser.build_extract_json_with_path(exp.JSONExtractScalar),\nsqlglot/parsers/trino.py:46:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/parsers/mysql.py:172:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/parsers/druid.py:9:        \"JSON_VALUE\": lambda self: self._parse_json_value(),\nsqlglot/dialects/dialect.py:460:    that share an AST node, e.g. JSON_VALUE vs JSON_EXTRACT_SCALAR in BigQuery.\nsqlglot/generators/bigquery.py:40:DQUOTES_ESCAPING_JSON_FUNCTIONS = (\"JSON_QUERY\", \"JSON_VALUE\", \"JSON_QUERY_ARRAY\")\nsqlglot/generators/bigquery.py:459:        exp.JSONValueArray: rename_func(\"JSON_VALUE_ARRAY\"),\nsqlglot/generators/tsql.py:109:    # JSON_QUERY returns objects and arrays, JSON_VALUE returns scalars. A scalar-only\nsqlglot/generators/tsql.py:110:    # extraction maps to JSON_VALUE; a source that also returns non-scalar values as\nsqlglot/generators/tsql.py:113:        return self.func(\"JSON_VALUE\", expression.this, expression.expression)\nsqlglot/generators/tsql.py:119:    json_value = self.func(\"JSON_VALUE\", expression.this, expression.expression)\nsqlglot/generators/tsql.py:120:    return self.func(\"ISNULL\", json_query, json_value)\nsqlglot/generators/duckdb.py:1014:    self: DuckDBGenerator, expression: exp.JSONValueArray | exp.JSONExtractArray\nsqlglot/generators/duckdb.py:1017:    data_type = \"ARRAY<STRING>\" if isinstance(expression, exp.JSONValueArray) else \"ARRAY<JSON>\"\nsqlglot/generators/duckdb.py:1731:        exp.JSONValueArray: _json_extract_value_array_sql,\nsqlglot/generators/duckdb.py:4817:            json_value = exp.JSONExtractScalar(\nsqlglot/generators/duckdb.py:4818:                this=rename_func(\"JSON_VALUE\")(self, expression), expression=\"'$'\"\n16:class Oracle(Dialect):\n21:    ON_CONDITION_EMPTY_BEFORE_ERROR = False\n",
+        "returncode": 0,
+        "timestamp": 1794789604.5150867,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01KZVfBqJwXmn1pvVap1UvLz",
+      "role": "tool"
+    },
+    {
+      "content": "The Oracle parser lacks a `JSON_VALUE` entry, so it uses the generic function path. Let me look at the Oracle parser and check how `NUMBER` round-trips in a `CAST` today.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && ls sqlglot/parsers/ | grep -i oracle; cat sqlglot/parsers/oracle.py | head -80; python -c \\\"\\nimport sqlglot\\nprint(sqlglot.transpile('SELECT CAST(x AS NUMBER), CAST(y AS VARCHAR2(10)) FROM t', read='oracle', write='oracle'))\\nprint(sqlglot.transpile('SELECT JSON_VALUE(doc, \\\\'\\\\$.a\\\\' RETURNING VARCHAR2(10)) FROM t', read='mysql', write='oracle'))\\n\\\" 2>&1 | grep -v version; sed -n 2125,2145p sqlglot/expressions/query.py\"}",
+            "name": "bash"
+          },
+          "id": "toolu_011zGXS2vzqyHxSsXcBRBXaq",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQS8wgKEAgTGAI4AUIIdGhpbmtpbmcSDJjS1Gkz8b7lKO22dRoMWGmZg1eo091Fiu0ZIjBYtNlLs7qydlKwzFpYtI+XPbG1lOamZk+JVx3vz5/8DqR2ffrFOyZuv4Csn24RAw0qkAijL7YYotC+vNTkwFlalFsK2wNvb19Si4Hhf21rlMJZnDzFxP/N7BNhiT4bYaWOqeKiRxU1FsQBR23WRnsFRQQCj2pK7kStQCukB/O2sGdRekMs9/1nkdnawwDLS1jbRMqVwlChjmfLCtnyAFIK6jFPcVzEq5iMIuU3wmpNtsxNTXVOpp1Ngg2Otk+Odf0CX+cBKfdm6iOIv86G5EjHZgumJue4soB2JrbLx2BbDhBUEVWmFZQJocn8ah9tlL9Upw3cDDOBQEaTyu8GEs90U/ENHrsAr8gvxwmWa0XuQ4k2RBPImFl6ZFkrWcl7QmcMEhEWj0lqwG31HpENc45jRulu2WQAMLaP3JrKQ0BJqSGA56r0c7bwXZoPMroYF//j0IGvXWXHhqAlpFFV5cTo9hTUJgGZwHg/MZYMFCV+uml6jG8k21f3f+GFd19U53MbH5v2lJk+BOa3OVhZ7L4S97ygsT/SdAiCUZdkp2LWMTPfcjWSiB1bLjBMI6RkAa4Vo68uxOCfH82t8tB9KrUssmSxWEzA135w3z+v5sFFO/94lY+1e7ln5Ybrc+KgA++yIxBxdK2935mckcXJLViSJnBAAKefsEJlaDzKkKpwVKMA8uRk6XujP3EbOawTBpe2i3R/SbfbfJJmL9Wy7n6iwXc2us14W29RILctMYigswlmEGz5t4dCAGje15YgjAUzbb8C9m8fe15gWDLpCSlpgbbtgOqb6sdC5GrxIKUxBlc3YdTcQPWFeAWk+Q+j8BuV7LRaiNbetQFv7vi4Vv5qHBkfP7YOU+LqhMqYcsqlChV15JHFnENgtisJymciGT9TEBoEuPRH7Kp+Rl4/HgR7GwnxqqQKp+eOLxioTVGq6DfATIOyLOHsSNPcOZr3N53pY8qirsn5Uvjw2o229EK6xZFWEIVZVKLQec7lkTAidF0VuYkjjegphoHyuj160r6ftX8D4k4DL24VKCkbv1Dc4wDDT4QSkAzmWlDYQEHRck3v1v2WSBoF2p9D+VFOHfFn83hWNDsG6hHPYSyaBnlBQULAAvUyk3bWOYkm3crisR1gvSbSZC68X5PU/4oOn2r1LzRJIfTkZFqXq58p1L1gRruQJWuDdN0pnamQd7kWX+oAOPfBYh70+TwcedXCWkfbgpGhdlrQroSBxuSD97r2T2KgbzpZ5zc8TlyLng29kaF/E/CreRdNg/BnTvoyiC+vTg/phfpTjV/enRwkDGXT+iSJysFUUZgRDCAMhbzkSjq+/VYl075IySvYvt2N7zf4GyBi26mHYifwHlwjjuwKrScJ7hMINpLaSMEYzOfR8mDm+/vM01swiOeo6g81AdsjKL6YzdGDxGOzbc1ekeOtimvn8UVrDo8YOuaR3XdrOotvdBgB"
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQS8wgKEAgTGAI4AUIIdGhpbmtpbmcSDJjS1Gkz8b7lKO22dRoMWGmZg1eo091Fiu0ZIjBYtNlLs7qydlKwzFpYtI+XPbG1lOamZk+JVx3vz5/8DqR2ffrFOyZuv4Csn24RAw0qkAijL7YYotC+vNTkwFlalFsK2wNvb19Si4Hhf21rlMJZnDzFxP/N7BNhiT4bYaWOqeKiRxU1FsQBR23WRnsFRQQCj2pK7kStQCukB/O2sGdRekMs9/1nkdnawwDLS1jbRMqVwlChjmfLCtnyAFIK6jFPcVzEq5iMIuU3wmpNtsxNTXVOpp1Ngg2Otk+Odf0CX+cBKfdm6iOIv86G5EjHZgumJue4soB2JrbLx2BbDhBUEVWmFZQJocn8ah9tlL9Upw3cDDOBQEaTyu8GEs90U/ENHrsAr8gvxwmWa0XuQ4k2RBPImFl6ZFkrWcl7QmcMEhEWj0lqwG31HpENc45jRulu2WQAMLaP3JrKQ0BJqSGA56r0c7bwXZoPMroYF//j0IGvXWXHhqAlpFFV5cTo9hTUJgGZwHg/MZYMFCV+uml6jG8k21f3f+GFd19U53MbH5v2lJk+BOa3OVhZ7L4S97ygsT/SdAiCUZdkp2LWMTPfcjWSiB1bLjBMI6RkAa4Vo68uxOCfH82t8tB9KrUssmSxWEzA135w3z+v5sFFO/94lY+1e7ln5Ybrc+KgA++yIxBxdK2935mckcXJLViSJnBAAKefsEJlaDzKkKpwVKMA8uRk6XujP3EbOawTBpe2i3R/SbfbfJJmL9Wy7n6iwXc2us14W29RILctMYigswlmEGz5t4dCAGje15YgjAUzbb8C9m8fe15gWDLpCSlpgbbtgOqb6sdC5GrxIKUxBlc3YdTcQPWFeAWk+Q+j8BuV7LRaiNbetQFv7vi4Vv5qHBkfP7YOU+LqhMqYcsqlChV15JHFnENgtisJymciGT9TEBoEuPRH7Kp+Rl4/HgR7GwnxqqQKp+eOLxioTVGq6DfATIOyLOHsSNPcOZr3N53pY8qirsn5Uvjw2o229EK6xZFWEIVZVKLQec7lkTAidF0VuYkjjegphoHyuj160r6ftX8D4k4DL24VKCkbv1Dc4wDDT4QSkAzmWlDYQEHRck3v1v2WSBoF2p9D+VFOHfFn83hWNDsG6hHPYSyaBnlBQULAAvUyk3bWOYkm3crisR1gvSbSZC68X5PU/4oOn2r1LzRJIfTkZFqXq58p1L1gRruQJWuDdN0pnamQd7kWX+oAOPfBYh70+TwcedXCWkfbgpGhdlrQroSBxuSD97r2T2KgbzpZ5zc8TlyLng29kaF/E/CreRdNg/BnTvoyiC+vTg/phfpTjV/enRwkDGXT+iSJysFUUZgRDCAMhbzkSjq+/VYl075IySvYvt2N7zf4GyBi26mHYifwHlwjjuwKrScJ7hMINpLaSMEYzOfR8mDm+/vM01swiOeo6g81AdsjKL6YzdGDxGOzbc1ekeOtimvn8UVrDo8YOuaR3XdrOotvdBgB"
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && ls sqlglot/parsers/ | grep -i oracle; cat sqlglot/parsers/oracle.py | head -80; python -c \"\nimport sqlglot\nprint(sqlglot.transpile('SELECT CAST(x AS NUMBER), CAST(y AS VARCHAR2(10)) FROM t', read='oracle', write='oracle'))\nprint(sqlglot.transpile('SELECT JSON_VALUE(doc, \\'\\$.a\\' RETURNING VARCHAR2(10)) FROM t', read='mysql', write='oracle'))\n\" 2>&1 | grep -v version; sed -n 2125,2145p sqlglot/expressions/query.py",
+            "tool_call_id": "toolu_011zGXS2vzqyHxSsXcBRBXaq"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-575ec2e0-6177-4a96-a494-0c8603a99dd2",
+          "created": 1794789607,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "The Oracle parser lacks a `JSON_VALUE` entry, so it uses the generic function path. Let me look at the Oracle parser and check how `NUMBER` round-trips in a `CAST` today.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && ls sqlglot/parsers/ | grep -i oracle; cat sqlglot/parsers/oracle.py | head -80; python -c \\\"\\nimport sqlglot\\nprint(sqlglot.transpile('SELECT CAST(x AS NUMBER), CAST(y AS VARCHAR2(10)) FROM t', read='oracle', write='oracle'))\\nprint(sqlglot.transpile('SELECT JSON_VALUE(doc, \\\\'\\\\$.a\\\\' RETURNING VARCHAR2(10)) FROM t', read='mysql', write='oracle'))\\n\\\" 2>&1 | grep -v version; sed -n 2125,2145p sqlglot/expressions/query.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_011zGXS2vzqyHxSsXcBRBXaq",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQS8wgKEAgTGAI4AUIIdGhpbmtpbmcSDJjS1Gkz8b7lKO22dRoMWGmZg1eo091Fiu0ZIjBYtNlLs7qydlKwzFpYtI+XPbG1lOamZk+JVx3vz5/8DqR2ffrFOyZuv4Csn24RAw0qkAijL7YYotC+vNTkwFlalFsK2wNvb19Si4Hhf21rlMJZnDzFxP/N7BNhiT4bYaWOqeKiRxU1FsQBR23WRnsFRQQCj2pK7kStQCukB/O2sGdRekMs9/1nkdnawwDLS1jbRMqVwlChjmfLCtnyAFIK6jFPcVzEq5iMIuU3wmpNtsxNTXVOpp1Ngg2Otk+Odf0CX+cBKfdm6iOIv86G5EjHZgumJue4soB2JrbLx2BbDhBUEVWmFZQJocn8ah9tlL9Upw3cDDOBQEaTyu8GEs90U/ENHrsAr8gvxwmWa0XuQ4k2RBPImFl6ZFkrWcl7QmcMEhEWj0lqwG31HpENc45jRulu2WQAMLaP3JrKQ0BJqSGA56r0c7bwXZoPMroYF//j0IGvXWXHhqAlpFFV5cTo9hTUJgGZwHg/MZYMFCV+uml6jG8k21f3f+GFd19U53MbH5v2lJk+BOa3OVhZ7L4S97ygsT/SdAiCUZdkp2LWMTPfcjWSiB1bLjBMI6RkAa4Vo68uxOCfH82t8tB9KrUssmSxWEzA135w3z+v5sFFO/94lY+1e7ln5Ybrc+KgA++yIxBxdK2935mckcXJLViSJnBAAKefsEJlaDzKkKpwVKMA8uRk6XujP3EbOawTBpe2i3R/SbfbfJJmL9Wy7n6iwXc2us14W29RILctMYigswlmEGz5t4dCAGje15YgjAUzbb8C9m8fe15gWDLpCSlpgbbtgOqb6sdC5GrxIKUxBlc3YdTcQPWFeAWk+Q+j8BuV7LRaiNbetQFv7vi4Vv5qHBkfP7YOU+LqhMqYcsqlChV15JHFnENgtisJymciGT9TEBoEuPRH7Kp+Rl4/HgR7GwnxqqQKp+eOLxioTVGq6DfATIOyLOHsSNPcOZr3N53pY8qirsn5Uvjw2o229EK6xZFWEIVZVKLQec7lkTAidF0VuYkjjegphoHyuj160r6ftX8D4k4DL24VKCkbv1Dc4wDDT4QSkAzmWlDYQEHRck3v1v2WSBoF2p9D+VFOHfFn83hWNDsG6hHPYSyaBnlBQULAAvUyk3bWOYkm3crisR1gvSbSZC68X5PU/4oOn2r1LzRJIfTkZFqXq58p1L1gRruQJWuDdN0pnamQd7kWX+oAOPfBYh70+TwcedXCWkfbgpGhdlrQroSBxuSD97r2T2KgbzpZ5zc8TlyLng29kaF/E/CreRdNg/BnTvoyiC+vTg/phfpTjV/enRwkDGXT+iSJysFUUZgRDCAMhbzkSjq+/VYl075IySvYvt2N7zf4GyBi26mHYifwHlwjjuwKrScJ7hMINpLaSMEYzOfR8mDm+/vM01swiOeo6g81AdsjKL6YzdGDxGOzbc1ekeOtimvn8UVrDo8YOuaR3XdrOotvdBgB"
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQS8wgKEAgTGAI4AUIIdGhpbmtpbmcSDJjS1Gkz8b7lKO22dRoMWGmZg1eo091Fiu0ZIjBYtNlLs7qydlKwzFpYtI+XPbG1lOamZk+JVx3vz5/8DqR2ffrFOyZuv4Csn24RAw0qkAijL7YYotC+vNTkwFlalFsK2wNvb19Si4Hhf21rlMJZnDzFxP/N7BNhiT4bYaWOqeKiRxU1FsQBR23WRnsFRQQCj2pK7kStQCukB/O2sGdRekMs9/1nkdnawwDLS1jbRMqVwlChjmfLCtnyAFIK6jFPcVzEq5iMIuU3wmpNtsxNTXVOpp1Ngg2Otk+Odf0CX+cBKfdm6iOIv86G5EjHZgumJue4soB2JrbLx2BbDhBUEVWmFZQJocn8ah9tlL9Upw3cDDOBQEaTyu8GEs90U/ENHrsAr8gvxwmWa0XuQ4k2RBPImFl6ZFkrWcl7QmcMEhEWj0lqwG31HpENc45jRulu2WQAMLaP3JrKQ0BJqSGA56r0c7bwXZoPMroYF//j0IGvXWXHhqAlpFFV5cTo9hTUJgGZwHg/MZYMFCV+uml6jG8k21f3f+GFd19U53MbH5v2lJk+BOa3OVhZ7L4S97ygsT/SdAiCUZdkp2LWMTPfcjWSiB1bLjBMI6RkAa4Vo68uxOCfH82t8tB9KrUssmSxWEzA135w3z+v5sFFO/94lY+1e7ln5Ybrc+KgA++yIxBxdK2935mckcXJLViSJnBAAKefsEJlaDzKkKpwVKMA8uRk6XujP3EbOawTBpe2i3R/SbfbfJJmL9Wy7n6iwXc2us14W29RILctMYigswlmEGz5t4dCAGje15YgjAUzbb8C9m8fe15gWDLpCSlpgbbtgOqb6sdC5GrxIKUxBlc3YdTcQPWFeAWk+Q+j8BuV7LRaiNbetQFv7vi4Vv5qHBkfP7YOU+LqhMqYcsqlChV15JHFnENgtisJymciGT9TEBoEuPRH7Kp+Rl4/HgR7GwnxqqQKp+eOLxioTVGq6DfATIOyLOHsSNPcOZr3N53pY8qirsn5Uvjw2o229EK6xZFWEIVZVKLQec7lkTAidF0VuYkjjegphoHyuj160r6ftX8D4k4DL24VKCkbv1Dc4wDDT4QSkAzmWlDYQEHRck3v1v2WSBoF2p9D+VFOHfFn83hWNDsG6hHPYSyaBnlBQULAAvUyk3bWOYkm3crisR1gvSbSZC68X5PU/4oOn2r1LzRJIfTkZFqXq58p1L1gRruQJWuDdN0pnamQd7kWX+oAOPfBYh70+TwcedXCWkfbgpGhdlrQroSBxuSD97r2T2KgbzpZ5zc8TlyLng29kaF/E/CreRdNg/BnTvoyiC+vTg/phfpTjV/enRwkDGXT+iSJysFUUZgRDCAMhbzkSjq+/VYl075IySvYvt2N7zf4GyBi26mHYifwHlwjjuwKrScJ7hMINpLaSMEYzOfR8mDm+/vM01swiOeo6g81AdsjKL6YzdGDxGOzbc1ekeOtimvn8UVrDo8YOuaR3XdrOotvdBgB"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 535,
+            "prompt_tokens": 8241,
+            "total_tokens": 8776,
+            "completion_tokens_details": {
+              "reasoning_tokens": 182,
+              "text_tokens": 353
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 2416,
+              "cached_tokens": 5823,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 2416,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 2416,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 2416,
+            "cache_read_input_tokens": 5823,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.0006279299999999999,
+        "timestamp": 1794789607.099492
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\noracle.py\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, parser\nfrom sqlglot.dialects.dialect import build_formatted_time, build_timetostr_or_tochar, build_trunc\nfrom sqlglot.helper import ensure_list, seq_get\nfrom sqlglot.parser import IsPredicatePrecedence, OPTIONS_TYPE, build_coalesce\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import Dialect\n\n\ndef _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:\n    if len(args) == 1:\n        return exp.Anonymous(this=\"TO_TIMESTAMP\", expressions=args)\n\n    return build_formatted_time(exp.StrToTime)(args, dialect)\n\n\nclass OracleParser(parser.Parser):\n    IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW\n\n    WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}\n    VALUES_FOLLOWED_BY_PAREN = False\n    SUPPORTS_NTH_VALUE_FROM_MODIFIER = True\n    SUPPORTS_PARTITION_SELECTION = True\n\n    ID_VAR_TOKENS = parser.Parser.ID_VAR_TOKENS | {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n    ALIAS_TOKENS = ID_VAR_TOKENS\n\n    # These clauses can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column\n    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n\n    VERSION_PHRASES = {\n        **parser.Parser.VERSION_PHRASES,\n        (\"AS\", \"OF\", \"SCN\"): \"SCN\",\n        (\"AS\", \"OF\", \"TIMESTAMP\"): \"TIMESTAMP\",\n    }\n\n    FUNCTIONS = {\n        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n        \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n        \"TO_CHAR\": build_timetostr_or_tochar,\n        \"TO_TIMESTAMP\": _build_to_timestamp,\n        \"TO_DATE\": build_formatted_time(exp.StrToDate),\n        \"TRUNC\": lambda args, dialect: build_trunc(\n            args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit=\"DD\"\n        ),\n    }\n\n    NO_PAREN_FUNCTION_PARSERS = {\n        **parser.Parser.NO_PAREN_FUNCTION_PARSERS,\n        \"NEXT\": lambda self: self._parse_next_value_for(),\n        \"PRIOR\": lambda self: self.expression(exp.Prior(this=self._parse_bitwise())),\n        \"SYSDATE\": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),\n        \"DBMS_RANDOM\": lambda self: self._parse_dbms_random(),\n    }\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIMESTAMP: exp.Localtimestamp,\n        TokenType.SYSTIMESTAMP: exp.Systimestamp,\n    }\n\n    FUNCTION_PARSERS = {\n        **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != \"CONVERT\"},\n        \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n['SELECT CAST(x AS NUMBER), CAST(y AS VARCHAR2(10)) FROM t']\n[\"SELECT JSON_VALUE(doc, '$.a' RETURNING VARCHAR2(10)) FROM t\"]\n        \"format_json\": False,\n    }\n\n\nclass JSONSchema(Expression):\n    arg_types = {\"expressions\": True}\n\n\nclass JSONValue(Expression):\n    arg_types = {\n        \"this\": True,\n        \"path\": True,\n        \"returning\": False,\n        \"on_condition\": False,\n    }\n\n\nclass JSONValueArray(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": False}\n\n\n</output>",
+      "extra": {
+        "raw_output": "oracle.py\nfrom __future__ import annotations\n\nimport typing as t\n\nfrom sqlglot import exp, parser\nfrom sqlglot.dialects.dialect import build_formatted_time, build_timetostr_or_tochar, build_trunc\nfrom sqlglot.helper import ensure_list, seq_get\nfrom sqlglot.parser import IsPredicatePrecedence, OPTIONS_TYPE, build_coalesce\nfrom sqlglot.tokens import TokenType\n\nif t.TYPE_CHECKING:\n    from sqlglot._typing import E\n    from sqlglot.dialects.dialect import Dialect\n\n\ndef _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:\n    if len(args) == 1:\n        return exp.Anonymous(this=\"TO_TIMESTAMP\", expressions=args)\n\n    return build_formatted_time(exp.StrToTime)(args, dialect)\n\n\nclass OracleParser(parser.Parser):\n    IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW\n\n    WINDOW_BEFORE_PAREN_TOKENS = {TokenType.OVER, TokenType.KEEP}\n    VALUES_FOLLOWED_BY_PAREN = False\n    SUPPORTS_NTH_VALUE_FROM_MODIFIER = True\n    SUPPORTS_PARTITION_SELECTION = True\n\n    ID_VAR_TOKENS = parser.Parser.ID_VAR_TOKENS | {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n    ALIAS_TOKENS = ID_VAR_TOKENS\n\n    # These clauses can't follow GROUP BY, so e.g. `GROUP BY sample` refers to a column\n    QUERY_MODIFIER_TOKENS = parser.Parser.QUERY_MODIFIER_TOKENS - {\n        TokenType.MATCH_RECOGNIZE,\n        TokenType.TABLE_SAMPLE,\n    }\n\n    VERSION_PHRASES = {\n        **parser.Parser.VERSION_PHRASES,\n        (\"AS\", \"OF\", \"SCN\"): \"SCN\",\n        (\"AS\", \"OF\", \"TIMESTAMP\"): \"TIMESTAMP\",\n    }\n\n    FUNCTIONS = {\n        **{k: v for k, v in parser.Parser.FUNCTIONS.items() if k != \"TO_BOOLEAN\"},\n        \"CONVERT\": exp.ConvertToCharset.from_arg_list,\n        \"L2_DISTANCE\": exp.EuclideanDistance.from_arg_list,\n        \"NVL\": lambda args: build_coalesce(args, is_nvl=True),\n        \"SQUARE\": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),\n        \"TO_CHAR\": build_timetostr_or_tochar,\n        \"TO_TIMESTAMP\": _build_to_timestamp,\n        \"TO_DATE\": build_formatted_time(exp.StrToDate),\n        \"TRUNC\": lambda args, dialect: build_trunc(\n            args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit=\"DD\"\n        ),\n    }\n\n    NO_PAREN_FUNCTION_PARSERS = {\n        **parser.Parser.NO_PAREN_FUNCTION_PARSERS,\n        \"NEXT\": lambda self: self._parse_next_value_for(),\n        \"PRIOR\": lambda self: self.expression(exp.Prior(this=self._parse_bitwise())),\n        \"SYSDATE\": lambda self: self.expression(exp.CurrentTimestamp(sysdate=True)),\n        \"DBMS_RANDOM\": lambda self: self._parse_dbms_random(),\n    }\n\n    NO_PAREN_FUNCTIONS = {\n        **parser.Parser.NO_PAREN_FUNCTIONS,\n        TokenType.LOCALTIMESTAMP: exp.Localtimestamp,\n        TokenType.SYSTIMESTAMP: exp.Systimestamp,\n    }\n\n    FUNCTION_PARSERS = {\n        **{k: v for k, v in parser.Parser.FUNCTION_PARSERS.items() if k != \"CONVERT\"},\n        \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n['SELECT CAST(x AS NUMBER), CAST(y AS VARCHAR2(10)) FROM t']\n[\"SELECT JSON_VALUE(doc, '$.a' RETURNING VARCHAR2(10)) FROM t\"]\n        \"format_json\": False,\n    }\n\n\nclass JSONSchema(Expression):\n    arg_types = {\"expressions\": True}\n\n\nclass JSONValue(Expression):\n    arg_types = {\n        \"this\": True,\n        \"path\": True,\n        \"returning\": False,\n        \"on_condition\": False,\n    }\n\n\nclass JSONValueArray(Expression, Func):\n    arg_types = {\"this\": True, \"expression\": False}\n\n\n",
+        "returncode": 0,
+        "timestamp": 1794789608.040267,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_011zGXS2vzqyHxSsXcBRBXaq",
+      "role": "tool"
+    },
+    {
+      "content": "`CAST(x AS NUMBER)` already round-trips in Oracle, so the type handling is there. The fix should be to register a `JSON_VALUE` function parser in the Oracle parser, the same way Exasol, Trino and MySQL do. Let me add that and check the output.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && sed -n 80,95p sqlglot/parsers/oracle.py\"}",
+            "name": "bash"
+          },
+          "id": "toolu_014Qu7M2CZ1EuzYhBwZA9CYT",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSwggKEAgTGAI4AUIIdGhpbmtpbmcSDGc/MC9fhTKQgEDZfRoME9Yy0ESzthHO2dlGIjD0cTkodb4jLlXQ1P47lTVKdAOOMmhfg7hQ1juCj0iMOJnV3btFIuLjk7XDtaEqq4wq3webXaKwKNWQICfo3xRqkWk1kjP/N9LBF78x9ddA8do6o3D+TplObSeoplrWVyWD1bivwwUUFFcODXzIff4lJ+gui3H0/2urDunwMrOHpqUgOUJrDUmpS0zGtiaUDe4HPNBExa0XeVb5hwIhF0y2BjbApihfoB7HDE7l/3hE/fTsYW792yFD+95iLdCdQWJS7hwSEln7miG59U8EKd0hIk4314OwmAftyn79Cz/+9R9XiBi4V8sLpPWHz5BMrWD1vPLrMkk3zqwUPUCaOQ78YpAocFDlDh4cgxQ0bYdUHxJLxtPiaBHm0Ek9cw9orbtUVoPsnkc7zkwktbPNV16+iIBUJ1waIPC8APd6Mwxm1zC8FKmeFlO9Ley1UlviRHFrzuWVADLcjzYZWt1YSK2K7tlWdc9gevR0j1i3I2bYMZYIq/hg04XzKmmSsxbOapEsQZH39AyQbXR23FfVNqEy1eS0e8SS2Tz2dm4HOG9omEfspSbRUjfendniWiJyFPyQRmzsvarBbXPjQ3kOH92I1pnT0gEVcwnHHS3Q+a3in2HEHHlQvl+Z86i51+fv+2nBetAae4hlQka0xd3vFZ29/UxHib5rIcYe7BVlUDP25QlxF19jn7VjSRUySLpfsKiwgKn9K89Ksg9uyxvOLa9yPofYPCyr6cDr2AS9HXWWF9QmBMdhK9CXQATxAePQgDnk+rbCmCgZxLS+nbRp1OM1jQejkODuDZy5mntBhQTXjumO4ROuU0578Ck01Z3hQ+mppwN8JSKfuiEAuR5ud54UcGD61AVezAXn2EbIHoZt5wiXvBT8X73RdBycH5D+E4TIF0SEhygUDlb4siHEx4hXvVqYMeMedFbKbCP8gy8zynh+mkwd2PORUomThAhR1tTp2Yq4GYNv/USd4Km0u00bA+hWAoru5Ytl7IZazCeetrRvuuMVmVdobM1cPog+RN5ekb2BK+I7shas4TzcwOVvFO0XjyPJrskgrJbL8yt/D5yDVgaNm5+58H7kIE8E41pPDk3DDH1qpFaJ/CO3fXV/I7bv3Yhzvk/r6HBm70mLxDbtRpDk4J8o13TEhXP64Ml/tZfGskFukV217Wkl+1sH2zY1Yd7lk7nWC2cxq+ZZHn0dqYOau7CwkzBx5l8nx99kAYm5gHq0Yvlkww7pQTflnDlXuZY/gnfHF3Pm9XPDDLbK0GZlApo4/GNOYltheybAkGERPzz4frTFj3cYZGYw2bq1NXisQeWHr6iCXmGue9HsNAbBQ2J3A2M/piV/XKbuaTczvRJaQnntUixwUrx0uDXm7uKJE4IVXG3GYqJpnMB0GAE="
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQSwggKEAgTGAI4AUIIdGhpbmtpbmcSDGc/MC9fhTKQgEDZfRoME9Yy0ESzthHO2dlGIjD0cTkodb4jLlXQ1P47lTVKdAOOMmhfg7hQ1juCj0iMOJnV3btFIuLjk7XDtaEqq4wq3webXaKwKNWQICfo3xRqkWk1kjP/N9LBF78x9ddA8do6o3D+TplObSeoplrWVyWD1bivwwUUFFcODXzIff4lJ+gui3H0/2urDunwMrOHpqUgOUJrDUmpS0zGtiaUDe4HPNBExa0XeVb5hwIhF0y2BjbApihfoB7HDE7l/3hE/fTsYW792yFD+95iLdCdQWJS7hwSEln7miG59U8EKd0hIk4314OwmAftyn79Cz/+9R9XiBi4V8sLpPWHz5BMrWD1vPLrMkk3zqwUPUCaOQ78YpAocFDlDh4cgxQ0bYdUHxJLxtPiaBHm0Ek9cw9orbtUVoPsnkc7zkwktbPNV16+iIBUJ1waIPC8APd6Mwxm1zC8FKmeFlO9Ley1UlviRHFrzuWVADLcjzYZWt1YSK2K7tlWdc9gevR0j1i3I2bYMZYIq/hg04XzKmmSsxbOapEsQZH39AyQbXR23FfVNqEy1eS0e8SS2Tz2dm4HOG9omEfspSbRUjfendniWiJyFPyQRmzsvarBbXPjQ3kOH92I1pnT0gEVcwnHHS3Q+a3in2HEHHlQvl+Z86i51+fv+2nBetAae4hlQka0xd3vFZ29/UxHib5rIcYe7BVlUDP25QlxF19jn7VjSRUySLpfsKiwgKn9K89Ksg9uyxvOLa9yPofYPCyr6cDr2AS9HXWWF9QmBMdhK9CXQATxAePQgDnk+rbCmCgZxLS+nbRp1OM1jQejkODuDZy5mntBhQTXjumO4ROuU0578Ck01Z3hQ+mppwN8JSKfuiEAuR5ud54UcGD61AVezAXn2EbIHoZt5wiXvBT8X73RdBycH5D+E4TIF0SEhygUDlb4siHEx4hXvVqYMeMedFbKbCP8gy8zynh+mkwd2PORUomThAhR1tTp2Yq4GYNv/USd4Km0u00bA+hWAoru5Ytl7IZazCeetrRvuuMVmVdobM1cPog+RN5ekb2BK+I7shas4TzcwOVvFO0XjyPJrskgrJbL8yt/D5yDVgaNm5+58H7kIE8E41pPDk3DDH1qpFaJ/CO3fXV/I7bv3Yhzvk/r6HBm70mLxDbtRpDk4J8o13TEhXP64Ml/tZfGskFukV217Wkl+1sH2zY1Yd7lk7nWC2cxq+ZZHn0dqYOau7CwkzBx5l8nx99kAYm5gHq0Yvlkww7pQTflnDlXuZY/gnfHF3Pm9XPDDLbK0GZlApo4/GNOYltheybAkGERPzz4frTFj3cYZGYw2bq1NXisQeWHr6iCXmGue9HsNAbBQ2J3A2M/piV/XKbuaTczvRJaQnntUixwUrx0uDXm7uKJE4IVXG3GYqJpnMB0GAE="
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n 80,95p sqlglot/parsers/oracle.py",
+            "tool_call_id": "toolu_014Qu7M2CZ1EuzYhBwZA9CYT"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-006dff72-53ea-44f2-8350-efbc09e6f8e0",
+          "created": 1794789610,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "`CAST(x AS NUMBER)` already round-trips in Oracle, so the type handling is there. The fix should be to register a `JSON_VALUE` function parser in the Oracle parser, the same way Exasol, Trino and MySQL do. Let me add that and check the output.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && sed -n 80,95p sqlglot/parsers/oracle.py\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_014Qu7M2CZ1EuzYhBwZA9CYT",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQSwggKEAgTGAI4AUIIdGhpbmtpbmcSDGc/MC9fhTKQgEDZfRoME9Yy0ESzthHO2dlGIjD0cTkodb4jLlXQ1P47lTVKdAOOMmhfg7hQ1juCj0iMOJnV3btFIuLjk7XDtaEqq4wq3webXaKwKNWQICfo3xRqkWk1kjP/N9LBF78x9ddA8do6o3D+TplObSeoplrWVyWD1bivwwUUFFcODXzIff4lJ+gui3H0/2urDunwMrOHpqUgOUJrDUmpS0zGtiaUDe4HPNBExa0XeVb5hwIhF0y2BjbApihfoB7HDE7l/3hE/fTsYW792yFD+95iLdCdQWJS7hwSEln7miG59U8EKd0hIk4314OwmAftyn79Cz/+9R9XiBi4V8sLpPWHz5BMrWD1vPLrMkk3zqwUPUCaOQ78YpAocFDlDh4cgxQ0bYdUHxJLxtPiaBHm0Ek9cw9orbtUVoPsnkc7zkwktbPNV16+iIBUJ1waIPC8APd6Mwxm1zC8FKmeFlO9Ley1UlviRHFrzuWVADLcjzYZWt1YSK2K7tlWdc9gevR0j1i3I2bYMZYIq/hg04XzKmmSsxbOapEsQZH39AyQbXR23FfVNqEy1eS0e8SS2Tz2dm4HOG9omEfspSbRUjfendniWiJyFPyQRmzsvarBbXPjQ3kOH92I1pnT0gEVcwnHHS3Q+a3in2HEHHlQvl+Z86i51+fv+2nBetAae4hlQka0xd3vFZ29/UxHib5rIcYe7BVlUDP25QlxF19jn7VjSRUySLpfsKiwgKn9K89Ksg9uyxvOLa9yPofYPCyr6cDr2AS9HXWWF9QmBMdhK9CXQATxAePQgDnk+rbCmCgZxLS+nbRp1OM1jQejkODuDZy5mntBhQTXjumO4ROuU0578Ck01Z3hQ+mppwN8JSKfuiEAuR5ud54UcGD61AVezAXn2EbIHoZt5wiXvBT8X73RdBycH5D+E4TIF0SEhygUDlb4siHEx4hXvVqYMeMedFbKbCP8gy8zynh+mkwd2PORUomThAhR1tTp2Yq4GYNv/USd4Km0u00bA+hWAoru5Ytl7IZazCeetrRvuuMVmVdobM1cPog+RN5ekb2BK+I7shas4TzcwOVvFO0XjyPJrskgrJbL8yt/D5yDVgaNm5+58H7kIE8E41pPDk3DDH1qpFaJ/CO3fXV/I7bv3Yhzvk/r6HBm70mLxDbtRpDk4J8o13TEhXP64Ml/tZfGskFukV217Wkl+1sH2zY1Yd7lk7nWC2cxq+ZZHn0dqYOau7CwkzBx5l8nx99kAYm5gHq0Yvlkww7pQTflnDlXuZY/gnfHF3Pm9XPDDLbK0GZlApo4/GNOYltheybAkGERPzz4frTFj3cYZGYw2bq1NXisQeWHr6iCXmGue9HsNAbBQ2J3A2M/piV/XKbuaTczvRJaQnntUixwUrx0uDXm7uKJE4IVXG3GYqJpnMB0GAE="
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQSwggKEAgTGAI4AUIIdGhpbmtpbmcSDGc/MC9fhTKQgEDZfRoME9Yy0ESzthHO2dlGIjD0cTkodb4jLlXQ1P47lTVKdAOOMmhfg7hQ1juCj0iMOJnV3btFIuLjk7XDtaEqq4wq3webXaKwKNWQICfo3xRqkWk1kjP/N9LBF78x9ddA8do6o3D+TplObSeoplrWVyWD1bivwwUUFFcODXzIff4lJ+gui3H0/2urDunwMrOHpqUgOUJrDUmpS0zGtiaUDe4HPNBExa0XeVb5hwIhF0y2BjbApihfoB7HDE7l/3hE/fTsYW792yFD+95iLdCdQWJS7hwSEln7miG59U8EKd0hIk4314OwmAftyn79Cz/+9R9XiBi4V8sLpPWHz5BMrWD1vPLrMkk3zqwUPUCaOQ78YpAocFDlDh4cgxQ0bYdUHxJLxtPiaBHm0Ek9cw9orbtUVoPsnkc7zkwktbPNV16+iIBUJ1waIPC8APd6Mwxm1zC8FKmeFlO9Ley1UlviRHFrzuWVADLcjzYZWt1YSK2K7tlWdc9gevR0j1i3I2bYMZYIq/hg04XzKmmSsxbOapEsQZH39AyQbXR23FfVNqEy1eS0e8SS2Tz2dm4HOG9omEfspSbRUjfendniWiJyFPyQRmzsvarBbXPjQ3kOH92I1pnT0gEVcwnHHS3Q+a3in2HEHHlQvl+Z86i51+fv+2nBetAae4hlQka0xd3vFZ29/UxHib5rIcYe7BVlUDP25QlxF19jn7VjSRUySLpfsKiwgKn9K89Ksg9uyxvOLa9yPofYPCyr6cDr2AS9HXWWF9QmBMdhK9CXQATxAePQgDnk+rbCmCgZxLS+nbRp1OM1jQejkODuDZy5mntBhQTXjumO4ROuU0578Ck01Z3hQ+mppwN8JSKfuiEAuR5ud54UcGD61AVezAXn2EbIHoZt5wiXvBT8X73RdBycH5D+E4TIF0SEhygUDlb4siHEx4hXvVqYMeMedFbKbCP8gy8zynh+mkwd2PORUomThAhR1tTp2Yq4GYNv/USd4Km0u00bA+hWAoru5Ytl7IZazCeetrRvuuMVmVdobM1cPog+RN5ekb2BK+I7shas4TzcwOVvFO0XjyPJrskgrJbL8yt/D5yDVgaNm5+58H7kIE8E41pPDk3DDH1qpFaJ/CO3fXV/I7bv3Yhzvk/r6HBm70mLxDbtRpDk4J8o13TEhXP64Ml/tZfGskFukV217Wkl+1sH2zY1Yd7lk7nWC2cxq+ZZHn0dqYOau7CwkzBx5l8nx99kAYm5gHq0Yvlkww7pQTflnDlXuZY/gnfHF3Pm9XPDDLbK0GZlApo4/GNOYltheybAkGERPzz4frTFj3cYZGYw2bq1NXisQeWHr6iCXmGue9HsNAbBQ2J3A2M/piV/XKbuaTczvRJaQnntUixwUrx0uDXm7uKJE4IVXG3GYqJpnMB0GAE="
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 332,
+            "prompt_tokens": 10610,
+            "total_tokens": 10942,
+            "completion_tokens_details": {
+              "reasoning_tokens": 163,
+              "text_tokens": 169
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 2369,
+              "cached_tokens": 8239,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 2369,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 2369,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 2369,
+            "cache_read_input_tokens": 8239,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000544715,
+        "timestamp": 1794789610.134969
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n        \"LISTAGG\": lambda self: self._parse_string_agg(),\n        \"TO_NUMBER\": lambda self: self._parse_to_number(),\n    }\n\n    PROPERTY_PARSERS = {\n        **parser.Parser.PROPERTY_PARSERS,\n        \"GLOBAL\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"GLOBAL\"))\n        ),\n        \"PRIVATE\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"PRIVATE\"))\n        ),\n</output>",
+      "extra": {
+        "raw_output": "        \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n        \"LISTAGG\": lambda self: self._parse_string_agg(),\n        \"TO_NUMBER\": lambda self: self._parse_to_number(),\n    }\n\n    PROPERTY_PARSERS = {\n        **parser.Parser.PROPERTY_PARSERS,\n        \"GLOBAL\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"GLOBAL\"))\n        ),\n        \"PRIVATE\": lambda self: (\n            self._match_text_seq(\"TEMPORARY\")\n            and self.expression(exp.TemporaryProperty(this=\"PRIVATE\"))\n        ),\n",
+        "returncode": 0,
+        "timestamp": 1794789610.448916,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_014Qu7M2CZ1EuzYhBwZA9CYT",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python - <<'EOF'\\nimport re\\np='sqlglot/parsers/oracle.py'\\ns=open(p).read()\\ns=s.replace('''        \\\"JSON_EXISTS\\\": lambda self: self._parse_json_exists(),\\n''','''        \\\"JSON_EXISTS\\\": lambda self: self._parse_json_exists(),\\n        \\\"JSON_VALUE\\\": lambda self: self._parse_json_value(),\\n''',1)\\nopen(p,'w').write(s)\\nEOF\\npython -c \\\"\\nimport sqlglot\\nfor q in [\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a') FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING VARCHAR2(10) ERROR ON EMPTY) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING VARCHAR2(10) DEFAULT 'x' ON ERROR) FROM t\\\\\\\"]:\\n    try: print(sqlglot.transpile(q, read='oracle', write='oracle')[0])\\n    except Exception as e: print('ERR', e)\\nprint(sqlglot.transpile(\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\\\\\", read='oracle', write='postgres'))\\n\\\" 2>&1 | grep -v version\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01DQJqkdQwd71AfAfP85TAGu",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python - <<'EOF'\nimport re\np='sqlglot/parsers/oracle.py'\ns=open(p).read()\ns=s.replace('''        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n''','''        \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n''',1)\nopen(p,'w').write(s)\nEOF\npython -c \"\nimport sqlglot\nfor q in [\\\"SELECT JSON_VALUE(doc, '\\$.a' RETURNING NUMBER) FROM t\\\", \\\"SELECT JSON_VALUE(doc, '\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\", \\\"SELECT JSON_VALUE(doc, '\\$.a') FROM t\\\", \\\"SELECT JSON_VALUE(doc, '\\$.a' RETURNING VARCHAR2(10) ERROR ON EMPTY) FROM t\\\", \\\"SELECT JSON_VALUE(doc, '\\$.a' RETURNING VARCHAR2(10) DEFAULT 'x' ON ERROR) FROM t\\\"]:\n    try: print(sqlglot.transpile(q, read='oracle', write='oracle')[0])\n    except Exception as e: print('ERR', e)\nprint(sqlglot.transpile(\\\"SELECT JSON_VALUE(doc, '\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\", read='oracle', write='postgres'))\n\" 2>&1 | grep -v version",
+            "tool_call_id": "toolu_01DQJqkdQwd71AfAfP85TAGu"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-85fa8b04-16a1-4e48-b830-7065f0223dc6",
+          "created": 1794789612,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python - <<'EOF'\\nimport re\\np='sqlglot/parsers/oracle.py'\\ns=open(p).read()\\ns=s.replace('''        \\\"JSON_EXISTS\\\": lambda self: self._parse_json_exists(),\\n''','''        \\\"JSON_EXISTS\\\": lambda self: self._parse_json_exists(),\\n        \\\"JSON_VALUE\\\": lambda self: self._parse_json_value(),\\n''',1)\\nopen(p,'w').write(s)\\nEOF\\npython -c \\\"\\nimport sqlglot\\nfor q in [\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a') FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING VARCHAR2(10) ERROR ON EMPTY) FROM t\\\\\\\", \\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING VARCHAR2(10) DEFAULT 'x' ON ERROR) FROM t\\\\\\\"]:\\n    try: print(sqlglot.transpile(q, read='oracle', write='oracle')[0])\\n    except Exception as e: print('ERR', e)\\nprint(sqlglot.transpile(\\\\\\\"SELECT JSON_VALUE(doc, '\\\\$.a' RETURNING NUMBER NULL ON ERROR) FROM t\\\\\\\", read='oracle', write='postgres'))\\n\\\" 2>&1 | grep -v version\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01DQJqkdQwd71AfAfP85TAGu",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 608,
+            "prompt_tokens": 11267,
+            "total_tokens": 11875,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 608
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 657,
+              "cached_tokens": 10608,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 657,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 657,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 657,
+            "cache_read_input_tokens": 10608,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000492405,
+        "timestamp": 1794789612.871538
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\nSELECT JSON_VALUE(doc, '$.a' RETURNING NUMBER) FROM t\nSELECT JSON_VALUE(doc, '$.a' RETURNING NUMBER NULL ON ERROR) FROM t\nSELECT JSON_VALUE(doc, '$.a') FROM t\nSELECT JSON_VALUE(doc, '$.a' RETURNING VARCHAR2(10) ERROR ON EMPTY) FROM t\nSELECT JSON_VALUE(doc, '$.a' RETURNING VARCHAR2(10) DEFAULT 'x' ON ERROR) FROM t\n[\"SELECT JSON_VALUE(doc, 'a' RETURNING DECIMAL NULL ON ERROR) FROM t\"]\n</output>",
+      "extra": {
+        "raw_output": "SELECT JSON_VALUE(doc, '$.a' RETURNING NUMBER) FROM t\nSELECT JSON_VALUE(doc, '$.a' RETURNING NUMBER NULL ON ERROR) FROM t\nSELECT JSON_VALUE(doc, '$.a') FROM t\nSELECT JSON_VALUE(doc, '$.a' RETURNING VARCHAR2(10) ERROR ON EMPTY) FROM t\nSELECT JSON_VALUE(doc, '$.a' RETURNING VARCHAR2(10) DEFAULT 'x' ON ERROR) FROM t\n[\"SELECT JSON_VALUE(doc, 'a' RETURNING DECIMAL NULL ON ERROR) FROM t\"]\n",
+        "returncode": 0,
+        "timestamp": 1794789614.0717635,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01DQJqkdQwd71AfAfP85TAGu",
+      "role": "tool"
+    },
+    {
+      "content": "All the cases from the PR now round-trip in Oracle, and the plain form still works. Next I'll run the Oracle and related dialect test files to check for regressions.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && python -m pytest tests/dialects/test_oracle.py tests/dialects/test_mysql.py tests/dialects/test_postgres.py tests/dialects/test_trino.py -q 2>&1 | tail -5\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01R2xJKi8YU6stH7xgtyYran",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQSqQcKEAgTGAI4AUIIdGhpbmtpbmcSDHSyEiaMjvqY/b2N7BoMUkJhURyaDoI/kG0vIjAOIphfXiytdok4t8DUd3TsO9LUiP4QXQoYYxJUJS+jA1MduCzElCwjT/WLB4b8HOMqxgZNR3gpvn2B3B60lk1O6Ij5bxP7XsrAyXEv2lFnsRPu/EGKbvabQ9/POzlqDJKJunO67qEMA+eNZEbjkMm3uk9jN0+okc5MNuvBdRA0aIhCtchEs0F7ytiANgWTkJ42BAt2Q9FZ+12re4XrgBCAS6gs2VVY1XMFsTPUl+6T8e5yMglL6k5jYFeADvk82NlbVqys8a69Mrmrn+V41qed+DhsTU3tDG79GJpI1X63SgrHsaao2BFAKHYV2MZAvRQoir548NszNn0s2XnXjGml9P0fDJzsobcDisS3Klrg5jbLIoHv+Ficy4LCe5v3UOuEfM1xlVhD8xDsWWlYv7L9CBKHu4mLKxguZQaq+B9lUbv2VlJEV+8mvnRueR+8Sp6VeMv9COnw2fauB/V8mtZMX5Z+gXLlg9Z4SIntYzepKDZObU8A0UEyutNymkXLyDDcdmb/4MvC9NQgCcVfh60XaOAdHGbbE3lkkie9FlewkM4uuDlRc6wN0qGJqCcXl7KJOTIqo+NwIE9+axn4KOj2hnBibjgcXQ2jYKscU5fgMehthJ+Mn5Qw+crziIXFY5ELNFBBjKOqyGzPojit4xbZGXmkgPjcxVZABZ8QpYGHiPLedK93d7MdSYmdZZG2fOL1Mtf0NmnFEA630II5iVC5YiAJfE4/dcIvDaiZKlLQdHag39ouTxbHfivcHjLsFxE3v8yKHHYUZTrA+We6v6By07EmLfJL1m3sS8MMAIiSKwuMoYTmC2NSeIll/mCCCifD2D7sa+pUfl4kbpARcThXZdJeUHt+sQGxUhw3o1s2oLj0cg/WRLf50Ft53DYvRSQQe9m8okzAMSeZsqokOW1nhnf2ZFyYLXCQ32a48ouA8vye6srGF9ZE02Xa2/zRGoS6/EOTCYuPMPVe6M3TT8OXTF2jHicqyRQhp0qvo93aOKpcSjodUExQzivRtTRz3xfLPC07ghBho8cSHPdlII9YFmw7PUVKwmVjUYKU2MR2tKFq4s0Kr+FQXdJjCOO6Wa6aFK4SQhg+mLvXsn6Ypy2uhHW0C1RiJsCCvD9ukJ0G+q3lD//chIQSrhoJingVBkQYGbPuT5SKoQ+4CBtfU2zWp945xieVChiiGAE="
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQSqQcKEAgTGAI4AUIIdGhpbmtpbmcSDHSyEiaMjvqY/b2N7BoMUkJhURyaDoI/kG0vIjAOIphfXiytdok4t8DUd3TsO9LUiP4QXQoYYxJUJS+jA1MduCzElCwjT/WLB4b8HOMqxgZNR3gpvn2B3B60lk1O6Ij5bxP7XsrAyXEv2lFnsRPu/EGKbvabQ9/POzlqDJKJunO67qEMA+eNZEbjkMm3uk9jN0+okc5MNuvBdRA0aIhCtchEs0F7ytiANgWTkJ42BAt2Q9FZ+12re4XrgBCAS6gs2VVY1XMFsTPUl+6T8e5yMglL6k5jYFeADvk82NlbVqys8a69Mrmrn+V41qed+DhsTU3tDG79GJpI1X63SgrHsaao2BFAKHYV2MZAvRQoir548NszNn0s2XnXjGml9P0fDJzsobcDisS3Klrg5jbLIoHv+Ficy4LCe5v3UOuEfM1xlVhD8xDsWWlYv7L9CBKHu4mLKxguZQaq+B9lUbv2VlJEV+8mvnRueR+8Sp6VeMv9COnw2fauB/V8mtZMX5Z+gXLlg9Z4SIntYzepKDZObU8A0UEyutNymkXLyDDcdmb/4MvC9NQgCcVfh60XaOAdHGbbE3lkkie9FlewkM4uuDlRc6wN0qGJqCcXl7KJOTIqo+NwIE9+axn4KOj2hnBibjgcXQ2jYKscU5fgMehthJ+Mn5Qw+crziIXFY5ELNFBBjKOqyGzPojit4xbZGXmkgPjcxVZABZ8QpYGHiPLedK93d7MdSYmdZZG2fOL1Mtf0NmnFEA630II5iVC5YiAJfE4/dcIvDaiZKlLQdHag39ouTxbHfivcHjLsFxE3v8yKHHYUZTrA+We6v6By07EmLfJL1m3sS8MMAIiSKwuMoYTmC2NSeIll/mCCCifD2D7sa+pUfl4kbpARcThXZdJeUHt+sQGxUhw3o1s2oLj0cg/WRLf50Ft53DYvRSQQe9m8okzAMSeZsqokOW1nhnf2ZFyYLXCQ32a48ouA8vye6srGF9ZE02Xa2/zRGoS6/EOTCYuPMPVe6M3TT8OXTF2jHicqyRQhp0qvo93aOKpcSjodUExQzivRtTRz3xfLPC07ghBho8cSHPdlII9YFmw7PUVKwmVjUYKU2MR2tKFq4s0Kr+FQXdJjCOO6Wa6aFK4SQhg+mLvXsn6Ypy2uhHW0C1RiJsCCvD9ukJ0G+q3lD//chIQSrhoJingVBkQYGbPuT5SKoQ+4CBtfU2zWp945xieVChiiGAE="
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && python -m pytest tests/dialects/test_oracle.py tests/dialects/test_mysql.py tests/dialects/test_postgres.py tests/dialects/test_trino.py -q 2>&1 | tail -5",
+            "tool_call_id": "toolu_01R2xJKi8YU6stH7xgtyYran"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-c4b1a7af-0efc-43de-8218-fba19b435c17",
+          "created": 1794789615,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "All the cases from the PR now round-trip in Oracle, and the plain form still works. Next I'll run the Oracle and related dialect test files to check for regressions.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && python -m pytest tests/dialects/test_oracle.py tests/dialects/test_mysql.py tests/dialects/test_postgres.py tests/dialects/test_trino.py -q 2>&1 | tail -5\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01R2xJKi8YU6stH7xgtyYran",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQSqQcKEAgTGAI4AUIIdGhpbmtpbmcSDHSyEiaMjvqY/b2N7BoMUkJhURyaDoI/kG0vIjAOIphfXiytdok4t8DUd3TsO9LUiP4QXQoYYxJUJS+jA1MduCzElCwjT/WLB4b8HOMqxgZNR3gpvn2B3B60lk1O6Ij5bxP7XsrAyXEv2lFnsRPu/EGKbvabQ9/POzlqDJKJunO67qEMA+eNZEbjkMm3uk9jN0+okc5MNuvBdRA0aIhCtchEs0F7ytiANgWTkJ42BAt2Q9FZ+12re4XrgBCAS6gs2VVY1XMFsTPUl+6T8e5yMglL6k5jYFeADvk82NlbVqys8a69Mrmrn+V41qed+DhsTU3tDG79GJpI1X63SgrHsaao2BFAKHYV2MZAvRQoir548NszNn0s2XnXjGml9P0fDJzsobcDisS3Klrg5jbLIoHv+Ficy4LCe5v3UOuEfM1xlVhD8xDsWWlYv7L9CBKHu4mLKxguZQaq+B9lUbv2VlJEV+8mvnRueR+8Sp6VeMv9COnw2fauB/V8mtZMX5Z+gXLlg9Z4SIntYzepKDZObU8A0UEyutNymkXLyDDcdmb/4MvC9NQgCcVfh60XaOAdHGbbE3lkkie9FlewkM4uuDlRc6wN0qGJqCcXl7KJOTIqo+NwIE9+axn4KOj2hnBibjgcXQ2jYKscU5fgMehthJ+Mn5Qw+crziIXFY5ELNFBBjKOqyGzPojit4xbZGXmkgPjcxVZABZ8QpYGHiPLedK93d7MdSYmdZZG2fOL1Mtf0NmnFEA630II5iVC5YiAJfE4/dcIvDaiZKlLQdHag39ouTxbHfivcHjLsFxE3v8yKHHYUZTrA+We6v6By07EmLfJL1m3sS8MMAIiSKwuMoYTmC2NSeIll/mCCCifD2D7sa+pUfl4kbpARcThXZdJeUHt+sQGxUhw3o1s2oLj0cg/WRLf50Ft53DYvRSQQe9m8okzAMSeZsqokOW1nhnf2ZFyYLXCQ32a48ouA8vye6srGF9ZE02Xa2/zRGoS6/EOTCYuPMPVe6M3TT8OXTF2jHicqyRQhp0qvo93aOKpcSjodUExQzivRtTRz3xfLPC07ghBho8cSHPdlII9YFmw7PUVKwmVjUYKU2MR2tKFq4s0Kr+FQXdJjCOO6Wa6aFK4SQhg+mLvXsn6Ypy2uhHW0C1RiJsCCvD9ukJ0G+q3lD//chIQSrhoJingVBkQYGbPuT5SKoQ+4CBtfU2zWp945xieVChiiGAE="
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQSqQcKEAgTGAI4AUIIdGhpbmtpbmcSDHSyEiaMjvqY/b2N7BoMUkJhURyaDoI/kG0vIjAOIphfXiytdok4t8DUd3TsO9LUiP4QXQoYYxJUJS+jA1MduCzElCwjT/WLB4b8HOMqxgZNR3gpvn2B3B60lk1O6Ij5bxP7XsrAyXEv2lFnsRPu/EGKbvabQ9/POzlqDJKJunO67qEMA+eNZEbjkMm3uk9jN0+okc5MNuvBdRA0aIhCtchEs0F7ytiANgWTkJ42BAt2Q9FZ+12re4XrgBCAS6gs2VVY1XMFsTPUl+6T8e5yMglL6k5jYFeADvk82NlbVqys8a69Mrmrn+V41qed+DhsTU3tDG79GJpI1X63SgrHsaao2BFAKHYV2MZAvRQoir548NszNn0s2XnXjGml9P0fDJzsobcDisS3Klrg5jbLIoHv+Ficy4LCe5v3UOuEfM1xlVhD8xDsWWlYv7L9CBKHu4mLKxguZQaq+B9lUbv2VlJEV+8mvnRueR+8Sp6VeMv9COnw2fauB/V8mtZMX5Z+gXLlg9Z4SIntYzepKDZObU8A0UEyutNymkXLyDDcdmb/4MvC9NQgCcVfh60XaOAdHGbbE3lkkie9FlewkM4uuDlRc6wN0qGJqCcXl7KJOTIqo+NwIE9+axn4KOj2hnBibjgcXQ2jYKscU5fgMehthJ+Mn5Qw+crziIXFY5ELNFBBjKOqyGzPojit4xbZGXmkgPjcxVZABZ8QpYGHiPLedK93d7MdSYmdZZG2fOL1Mtf0NmnFEA630II5iVC5YiAJfE4/dcIvDaiZKlLQdHag39ouTxbHfivcHjLsFxE3v8yKHHYUZTrA+We6v6By07EmLfJL1m3sS8MMAIiSKwuMoYTmC2NSeIll/mCCCifD2D7sa+pUfl4kbpARcThXZdJeUHt+sQGxUhw3o1s2oLj0cg/WRLf50Ft53DYvRSQQe9m8okzAMSeZsqokOW1nhnf2ZFyYLXCQ32a48ouA8vye6srGF9ZE02Xa2/zRGoS6/EOTCYuPMPVe6M3TT8OXTF2jHicqyRQhp0qvo93aOKpcSjodUExQzivRtTRz3xfLPC07ghBho8cSHPdlII9YFmw7PUVKwmVjUYKU2MR2tKFq4s0Kr+FQXdJjCOO6Wa6aFK4SQhg+mLvXsn6Ypy2uhHW0C1RiJsCCvD9ukJ0G+q3lD//chIQSrhoJingVBkQYGbPuT5SKoQ+4CBtfU2zWp945xieVChiiGAE="
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 251,
+            "prompt_tokens": 12168,
+            "total_tokens": 12419,
+            "completion_tokens_details": {
+              "reasoning_tokens": 72,
+              "text_tokens": 179
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 901,
+              "cached_tokens": 11265,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 901,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 901,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 901,
+            "cache_read_input_tokens": 11265,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.000350975,
+        "timestamp": 1794789615.5155215
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\n............................... [ 19%]\n...................... [ 33%]\n............................................... [ 64%]\n........................................................                                                  [100%]\n156 passed, 1667 subtests passed in 2.70s\n</output>",
+      "extra": {
+        "raw_output": "............................... [ 19%]\n...................... [ 33%]\n............................................... [ 64%]\n........................................................                                                  [100%]\n156 passed, 1667 subtests passed in 2.70s\n",
+        "returncode": 0,
+        "timestamp": 1794789619.318653,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01R2xJKi8YU6stH7xgtyYran",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01BKPgN4efcpHWyRMJ4iA25j",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt && cat patch.txt",
+            "tool_call_id": "toolu_01BKPgN4efcpHWyRMJ4iA25j"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-29b1cdc9-e032-42a3-bc50-b14b4f3af95e",
+          "created": 1794789620,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && git diff -- sqlglot/parsers/oracle.py > patch.txt && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01BKPgN4efcpHWyRMJ4iA25j",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 86,
+            "prompt_tokens": 12508,
+            "total_tokens": 12594,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 86
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 340,
+              "cached_tokens": 12166,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 340,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 340,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 340,
+            "cache_read_input_tokens": 12166,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00020736,
+        "timestamp": 1794789620.2080822
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex d055ee3..db0e34d 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -79,6 +79,7 @@ class OracleParser(parser.Parser):\n         \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n         \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n         \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n+        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n         \"LISTAGG\": lambda self: self._parse_string_agg(),\n         \"TO_NUMBER\": lambda self: self._parse_to_number(),\n     }\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex d055ee3..db0e34d 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -79,6 +79,7 @@ class OracleParser(parser.Parser):\n         \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n         \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n         \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n+        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n         \"LISTAGG\": lambda self: self._parse_string_agg(),\n         \"TO_NUMBER\": lambda self: self._parse_to_number(),\n     }\n",
+        "returncode": 0,
+        "timestamp": 1794789620.4378464,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01BKPgN4efcpHWyRMJ4iA25j",
+      "role": "tool"
+    },
+    {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 0,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"cd /testbed && cat patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01Qb71EY8madbnENvBDx1ZRm",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": null
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat patch.txt",
+            "tool_call_id": "toolu_01Qb71EY8madbnENvBDx1ZRm"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-dabdf6cb-5044-4464-aed0-13a63cc37e4e",
+          "created": 1794789621,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"cd /testbed && cat patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01Qb71EY8madbnENvBDx1ZRm",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 59,
+            "prompt_tokens": 12929,
+            "total_tokens": 12988,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 59
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 421,
+              "cached_tokens": 12506,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 421,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 421,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 421,
+            "cache_read_input_tokens": 12506,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00020738499999999998,
+        "timestamp": 1794789621.2122123
+      }
+    },
+    {
+      "content": "<returncode>0</returncode>\n<output>\ndiff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex d055ee3..db0e34d 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -79,6 +79,7 @@ class OracleParser(parser.Parser):\n         \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n         \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n         \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n+        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n         \"LISTAGG\": lambda self: self._parse_string_agg(),\n         \"TO_NUMBER\": lambda self: self._parse_to_number(),\n     }\n</output>",
+      "extra": {
+        "raw_output": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex d055ee3..db0e34d 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -79,6 +79,7 @@ class OracleParser(parser.Parser):\n         \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n         \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n         \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n+        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n         \"LISTAGG\": lambda self: self._parse_string_agg(),\n         \"TO_NUMBER\": lambda self: self._parse_to_number(),\n     }\n",
+        "returncode": 0,
+        "timestamp": 1794789621.452677,
+        "exception_info": ""
+      },
+      "tool_call_id": "toolu_01Qb71EY8madbnENvBDx1ZRm",
+      "role": "tool"
+    },
+    {
+      "role": "user",
+      "content": "Tool call error:\n\n<error>\nNo tool calls found in the response. Every response MUST include at least one tool call.\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).",
+      "extra": {
+        "interrupt_type": "FormatError",
+        "cost": 0.00032522,
+        "response": {
+          "id": "chatcmpl-4a601ce5-501f-4632-b160-747572c400b8",
+          "created": 1794789622,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "The Oracle dialect now parses `JSON_VALUE` with a `RETURNING` clause and the `ON ERROR` / `ON EMPTY` clauses. Both PR examples round-trip unchanged, and the plain `JSON_VALUE(doc, '$.a')` form still works.\n\nThe fix is one line in `sqlglot/parsers/oracle.py`: I registered `JSON_VALUE` in the Oracle parser's `FUNCTION_PARSERS` using the existing `_parse_json_value()` helper, the same way the MySQL, Trino and Exasol parsers do. Oracle previously fell back to generic function parsing, which couldn't handle `RETURNING`.\n\nThe Oracle, MySQL, Postgres and Trino dialect test files pass (156 tests). I did not add new test cases. The patch is at `patch.txt` and is not committed.",
+                "role": "assistant",
+                "tool_calls": null,
+                "function_call": null,
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": null
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 293,
+            "prompt_tokens": 13323,
+            "total_tokens": 13616,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "text_tokens": 293
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 394,
+              "cached_tokens": 12927,
+              "image_tokens": null,
+              "text_tokens": 2,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 394,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 394,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 394,
+            "cache_read_input_tokens": 12927,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        }
+      }
+    },
+    {
+      "content": "The patch is verified: it only touches `sqlglot/parsers/oracle.py` and adds the `JSON_VALUE` function parser. Submitting now.",
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "index": 2,
+          "caller": {
+            "type": "direct"
+          },
+          "function": {
+            "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat /testbed/patch.txt\"}",
+            "name": "bash"
+          },
+          "id": "toolu_01JDbriM6ExeFS28SP8QFVM2",
+          "type": "function"
+        }
+      ],
+      "function_call": null,
+      "reasoning_content": "",
+      "thinking_blocks": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "CAQS+QYKEAgTGAI4AUIIdGhpbmtpbmcSDDyWJt9brld3qKV0+RoMRuqQtUlMDrhgavvGIjCkVBq39Q6WsaRva5RrP4tW1+tzvjM4gj/19OeHm/+NNG0VCz8nEpfTxjJ+C5lQpo0qlgZHsq3eGQwlQ4NnvczItior0360bpHa+RLfDcTUtSQj6Gt+E5Cgw+Ewo81XEckUvpV3ptWX/md7P+tZbdJ+rGxP9MpzVSTviT5PDnrRsxC9fS8Cq/NKh7WPlIRGsmUhwVuMVKHXsUw62/9IspGsIX9cIOJNdC6PLHg6rk+ir1RhKEZRtuqW6laqCpBhnc5nM3cgzAX0NqxF6hcTdbUahLsQ9A0epwVmmxaSr/m5M0B9bu5DeNDRmirImAk4/RVBE/+y0MiaP+jqWWzPK+VxfK4fD0AKthepbEAezRSKdwXqC6uzrnYXxZ+RfHTL69WErQQykXFhYfnsrOX9yJWUjk84D9/syTnHqrzH8YZwhkqqZTM12y9wvhi/qvQsaDG5lqN1dNNmhQQHFO2udReq4kvJtblnOSryzbcOQfbpSf4+KuuNkffYuaxPkfWaUxevuu7YEoU/2RR+G5Bg3WPOACdFxLmxQw8TiWMj3T+0oX8BckxVF2/eO6VntVpa3RzzMFcCdeSbkORI5FzFD0dFLOCS9dR3QO1QKaqdJhbeOFINw+Bfsf8pc1HvhpNo228JQnu13Tq53RT+K0fqeb4/2l7J7R9l5XjtUzYqiC4difYAAIwJ/yhGBlrJ6PTmfTBdYz32X+6Yqq0Nwoc9NvulBd5WOhXJZub0hGJYoReOpEBwsbaFoNqhUVeAFzogtNQtgYqqh7lVsjOHXQ8CuqZD0yJW44tgGk3HC6Ksk0Mej/eGMtoX+VRw97/gqr81JkgeGLoZWSWGHc1cDNaC3kLOy3xyRsr/ylQRN6mfPS/dEHHE6Rz7gDt7xkVHgRnIkMGCjOkOo7AGXKNxnlnZ7BucCLWzlj+Qxmy2if72YSVccwLnaSyTjgiticgkVcn8OmR1TGYzOfuSaRi6BwXXt9oFGyRN1o3aMk9ImXVemUI773rM9isTvUtoE5U2oGovBRfhwo68KxTJ0zzTumMBucMvB54csIhazQPk3yGH0gtlhmpH/qnLJiICAcht7IhALl3tdlPlNS2G0PjUYIk78zFccAdmqCgsQ/RXGAE="
+        }
+      ],
+      "provider_specific_fields": {
+        "citations": null,
+        "thinking_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQS+QYKEAgTGAI4AUIIdGhpbmtpbmcSDDyWJt9brld3qKV0+RoMRuqQtUlMDrhgavvGIjCkVBq39Q6WsaRva5RrP4tW1+tzvjM4gj/19OeHm/+NNG0VCz8nEpfTxjJ+C5lQpo0qlgZHsq3eGQwlQ4NnvczItior0360bpHa+RLfDcTUtSQj6Gt+E5Cgw+Ewo81XEckUvpV3ptWX/md7P+tZbdJ+rGxP9MpzVSTviT5PDnrRsxC9fS8Cq/NKh7WPlIRGsmUhwVuMVKHXsUw62/9IspGsIX9cIOJNdC6PLHg6rk+ir1RhKEZRtuqW6laqCpBhnc5nM3cgzAX0NqxF6hcTdbUahLsQ9A0epwVmmxaSr/m5M0B9bu5DeNDRmirImAk4/RVBE/+y0MiaP+jqWWzPK+VxfK4fD0AKthepbEAezRSKdwXqC6uzrnYXxZ+RfHTL69WErQQykXFhYfnsrOX9yJWUjk84D9/syTnHqrzH8YZwhkqqZTM12y9wvhi/qvQsaDG5lqN1dNNmhQQHFO2udReq4kvJtblnOSryzbcOQfbpSf4+KuuNkffYuaxPkfWaUxevuu7YEoU/2RR+G5Bg3WPOACdFxLmxQw8TiWMj3T+0oX8BckxVF2/eO6VntVpa3RzzMFcCdeSbkORI5FzFD0dFLOCS9dR3QO1QKaqdJhbeOFINw+Bfsf8pc1HvhpNo228JQnu13Tq53RT+K0fqeb4/2l7J7R9l5XjtUzYqiC4difYAAIwJ/yhGBlrJ6PTmfTBdYz32X+6Yqq0Nwoc9NvulBd5WOhXJZub0hGJYoReOpEBwsbaFoNqhUVeAFzogtNQtgYqqh7lVsjOHXQ8CuqZD0yJW44tgGk3HC6Ksk0Mej/eGMtoX+VRw97/gqr81JkgeGLoZWSWGHc1cDNaC3kLOy3xyRsr/ylQRN6mfPS/dEHHE6Rz7gDt7xkVHgRnIkMGCjOkOo7AGXKNxnlnZ7BucCLWzlj+Qxmy2if72YSVccwLnaSyTjgiticgkVcn8OmR1TGYzOfuSaRi6BwXXt9oFGyRN1o3aMk9ImXVemUI773rM9isTvUtoE5U2oGovBRfhwo68KxTJ0zzTumMBucMvB54csIhazQPk3yGH0gtlhmpH/qnLJiICAcht7IhALl3tdlPlNS2G0PjUYIk78zFccAdmqCgsQ/RXGAE="
+          }
+        ]
+      },
+      "extra": {
+        "actions": [
+          {
+            "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat /testbed/patch.txt",
+            "tool_call_id": "toolu_01JDbriM6ExeFS28SP8QFVM2"
+          }
+        ],
+        "response": {
+          "id": "chatcmpl-e8605fe4-55b6-4fe8-9262-2e1622587d1c",
+          "created": 1794789624,
+          "model": "claude-haiku-5-5",
+          "object": "chat.completion",
+          "choices": [
+            {
+              "finish_reason": "tool_calls",
+              "index": 0,
+              "message": {
+                "content": "The patch is verified: it only touches `sqlglot/parsers/oracle.py` and adds the `JSON_VALUE` function parser. Submitting now.",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 2,
+                    "caller": {
+                      "type": "direct"
+                    },
+                    "function": {
+                      "arguments": "{\"command\": \"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat /testbed/patch.txt\"}",
+                      "name": "bash"
+                    },
+                    "id": "toolu_01JDbriM6ExeFS28SP8QFVM2",
+                    "type": "function"
+                  }
+                ],
+                "function_call": null,
+                "reasoning_content": "",
+                "thinking_blocks": [
+                  {
+                    "type": "thinking",
+                    "thinking": "",
+                    "signature": "CAQS+QYKEAgTGAI4AUIIdGhpbmtpbmcSDDyWJt9brld3qKV0+RoMRuqQtUlMDrhgavvGIjCkVBq39Q6WsaRva5RrP4tW1+tzvjM4gj/19OeHm/+NNG0VCz8nEpfTxjJ+C5lQpo0qlgZHsq3eGQwlQ4NnvczItior0360bpHa+RLfDcTUtSQj6Gt+E5Cgw+Ewo81XEckUvpV3ptWX/md7P+tZbdJ+rGxP9MpzVSTviT5PDnrRsxC9fS8Cq/NKh7WPlIRGsmUhwVuMVKHXsUw62/9IspGsIX9cIOJNdC6PLHg6rk+ir1RhKEZRtuqW6laqCpBhnc5nM3cgzAX0NqxF6hcTdbUahLsQ9A0epwVmmxaSr/m5M0B9bu5DeNDRmirImAk4/RVBE/+y0MiaP+jqWWzPK+VxfK4fD0AKthepbEAezRSKdwXqC6uzrnYXxZ+RfHTL69WErQQykXFhYfnsrOX9yJWUjk84D9/syTnHqrzH8YZwhkqqZTM12y9wvhi/qvQsaDG5lqN1dNNmhQQHFO2udReq4kvJtblnOSryzbcOQfbpSf4+KuuNkffYuaxPkfWaUxevuu7YEoU/2RR+G5Bg3WPOACdFxLmxQw8TiWMj3T+0oX8BckxVF2/eO6VntVpa3RzzMFcCdeSbkORI5FzFD0dFLOCS9dR3QO1QKaqdJhbeOFINw+Bfsf8pc1HvhpNo228JQnu13Tq53RT+K0fqeb4/2l7J7R9l5XjtUzYqiC4difYAAIwJ/yhGBlrJ6PTmfTBdYz32X+6Yqq0Nwoc9NvulBd5WOhXJZub0hGJYoReOpEBwsbaFoNqhUVeAFzogtNQtgYqqh7lVsjOHXQ8CuqZD0yJW44tgGk3HC6Ksk0Mej/eGMtoX+VRw97/gqr81JkgeGLoZWSWGHc1cDNaC3kLOy3xyRsr/ylQRN6mfPS/dEHHE6Rz7gDt7xkVHgRnIkMGCjOkOo7AGXKNxnlnZ7BucCLWzlj+Qxmy2if72YSVccwLnaSyTjgiticgkVcn8OmR1TGYzOfuSaRi6BwXXt9oFGyRN1o3aMk9ImXVemUI773rM9isTvUtoE5U2oGovBRfhwo68KxTJ0zzTumMBucMvB54csIhazQPk3yGH0gtlhmpH/qnLJiICAcht7IhALl3tdlPlNS2G0PjUYIk78zFccAdmqCgsQ/RXGAE="
+                  }
+                ],
+                "provider_specific_fields": {
+                  "citations": null,
+                  "thinking_blocks": [
+                    {
+                      "type": "thinking",
+                      "thinking": "",
+                      "signature": "CAQS+QYKEAgTGAI4AUIIdGhpbmtpbmcSDDyWJt9brld3qKV0+RoMRuqQtUlMDrhgavvGIjCkVBq39Q6WsaRva5RrP4tW1+tzvjM4gj/19OeHm/+NNG0VCz8nEpfTxjJ+C5lQpo0qlgZHsq3eGQwlQ4NnvczItior0360bpHa+RLfDcTUtSQj6Gt+E5Cgw+Ewo81XEckUvpV3ptWX/md7P+tZbdJ+rGxP9MpzVSTviT5PDnrRsxC9fS8Cq/NKh7WPlIRGsmUhwVuMVKHXsUw62/9IspGsIX9cIOJNdC6PLHg6rk+ir1RhKEZRtuqW6laqCpBhnc5nM3cgzAX0NqxF6hcTdbUahLsQ9A0epwVmmxaSr/m5M0B9bu5DeNDRmirImAk4/RVBE/+y0MiaP+jqWWzPK+VxfK4fD0AKthepbEAezRSKdwXqC6uzrnYXxZ+RfHTL69WErQQykXFhYfnsrOX9yJWUjk84D9/syTnHqrzH8YZwhkqqZTM12y9wvhi/qvQsaDG5lqN1dNNmhQQHFO2udReq4kvJtblnOSryzbcOQfbpSf4+KuuNkffYuaxPkfWaUxevuu7YEoU/2RR+G5Bg3WPOACdFxLmxQw8TiWMj3T+0oX8BckxVF2/eO6VntVpa3RzzMFcCdeSbkORI5FzFD0dFLOCS9dR3QO1QKaqdJhbeOFINw+Bfsf8pc1HvhpNo228JQnu13Tq53RT+K0fqeb4/2l7J7R9l5XjtUzYqiC4difYAAIwJ/yhGBlrJ6PTmfTBdYz32X+6Yqq0Nwoc9NvulBd5WOhXJZub0hGJYoReOpEBwsbaFoNqhUVeAFzogtNQtgYqqh7lVsjOHXQ8CuqZD0yJW44tgGk3HC6Ksk0Mej/eGMtoX+VRw97/gqr81JkgeGLoZWSWGHc1cDNaC3kLOy3xyRsr/ylQRN6mfPS/dEHHE6Rz7gDt7xkVHgRnIkMGCjOkOo7AGXKNxnlnZ7BucCLWzlj+Qxmy2if72YSVccwLnaSyTjgiticgkVcn8OmR1TGYzOfuSaRi6BwXXt9oFGyRN1o3aMk9ImXVemUI773rM9isTvUtoE5U2oGovBRfhwo68KxTJ0zzTumMBucMvB54csIhazQPk3yGH0gtlhmpH/qnLJiICAcht7IhALl3tdlPlNS2G0PjUYIk78zFccAdmqCgsQ/RXGAE="
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 182,
+            "prompt_tokens": 13497,
+            "total_tokens": 13679,
+            "completion_tokens_details": {
+              "reasoning_tokens": 37,
+              "text_tokens": 145
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": 172,
+              "cached_tokens": 13321,
+              "image_tokens": null,
+              "text_tokens": 4,
+              "video_tokens": null,
+              "initial_prompt_tokens": null,
+              "cache_creation_tokens": 172,
+              "cache_creation_token_details": {
+                "ephemeral_5m_input_tokens": 172,
+                "ephemeral_30m_input_tokens": null,
+                "ephemeral_1h_input_tokens": 0,
+                "ephemeral_12h_input_tokens": null
+              }
+            },
+            "cache_creation_input_tokens": 172,
+            "cache_read_input_tokens": 13321,
+            "iterations": null,
+            "inference_geo": "global",
+            "speed": "standard",
+            "service_tier": "standard"
+          }
+        },
+        "cost": 0.00024611,
+        "timestamp": 1794789624.2959244
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex d055ee3..db0e34d 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -79,6 +79,7 @@ class OracleParser(parser.Parser):\n         \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n         \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n         \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n+        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n         \"LISTAGG\": lambda self: self._parse_string_agg(),\n         \"TO_NUMBER\": lambda self: self._parse_to_number(),\n     }\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py\nindex d055ee3..db0e34d 100644\n--- a/sqlglot/parsers/oracle.py\n+++ b/sqlglot/parsers/oracle.py\n@@ -79,6 +79,7 @@ class OracleParser(parser.Parser):\n         \"JSON_ARRAY\": lambda self: self._parse_oracle_json_array(),\n         \"JSON_ARRAYAGG\": lambda self: self._parse_oracle_json_arrayagg(),\n         \"JSON_EXISTS\": lambda self: self._parse_json_exists(),\n+        \"JSON_VALUE\": lambda self: self._parse_json_value(),\n         \"LISTAGG\": lambda self: self._parse_string_agg(),\n         \"TO_NUMBER\": lambda self: self._parse_to_number(),\n     }\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1",
+  "instance_id": "sqlglot__pr8762"
+}
