@@ -5,7 +5,7 @@ What it does, in order
   1. Pre-checks (git, CPU, memory, disk, Docker, task images, hidden material, API key presence).
   2. One minimal access check per model (plain + bash-tool request); its cost counts against the budget.
   3. Starts a resource monitor and one mini-swe-agent batch process per model at (nearly) the same time.
-  4. Grades finished instances one at a time (global grading concurrency 1) while agents run.
+  4. Grades finished instances in a bounded asynchronous pool while agents run.
   5. Retries infrastructure errors only (new attempt directory each time), within the budget.
   6. Writes status.json continuously, and summary.json + report.md at the end.
 
@@ -27,13 +27,13 @@ Pipeline test without API calls (scripted agent, not a model):
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,13 +81,14 @@ class Round:
         for spec in args.condition:
             name, model = spec.split("=", 1)
             self.conds[name] = {"model": model, "provider": model.split("/", 1)[0] if "/" in model else "none",
-                                "budget": args.provider_budget}
-        for spec in args.budget or []:  # per-condition override, e.g. sonnet=6
+                                "budget": getattr(args, "provider_budget", 1.5)}
+        for spec in getattr(args, "budget", None) or []:  # per-condition override, e.g. sonnet=6
             name, usd = spec.split("=", 1)
             self.conds[name]["budget"] = float(usd)
         self.spent_check: dict[str, float] = {}       # condition -> USD spent on access checks
         self.attempts: dict[str, list[dict]] = {c: [] for c in self.conds}
-        self.grading_now: str | None = None
+        self.grading = {}
+        self.grade_pool = ThreadPoolExecutor(max_workers=args.eval_jobs)
         self.t0 = time.time()
 
     # ---------------------------------------------------------------- paths / state
@@ -227,7 +228,7 @@ class Round:
                     last = max([p.stat().st_mtime for p in (final, live, d / "started.json") if p.exists()], default=None)
                     if score:
                         phase = "graded"
-                    elif self.grading_now == f"{cond}/{att['n']}/{iid}":
+                    elif (cond, att['n'], iid) in self.grading:
                         phase = "grading"
                     elif iid in preds:
                         phase = "awaiting_grade"
@@ -243,6 +244,13 @@ class Round:
                         "agent_start_utc": iso(t_start), "agent_end_utc": iso(t_end), "last_update_utc": iso(last),
                         "agent_seconds": round((t_end or time.time()) - t_start, 1) if t_start else None,
                         "api_calls": info.get("model_stats", {}).get("api_calls"),
+                        "runtime_protocol": info.get("runtime_protocol"),
+                        "timing": info.get("timing"),
+                        "model_query_seconds": round(info.get("timing", {}).get("model_query_seconds", 0), 2)
+                            if "timing" in info else None,
+                        "tool_seconds": round(info.get("timing", {}).get("tool_seconds", 0), 2)
+                            if "timing" in info else None,
+                        "command_timeouts": info.get("timing", {}).get("command_timeouts"),
                         "cost_usd": info.get("model_stats", {}).get("instance_cost"),
                         "exit_status": info.get("exit_status") if final.exists() else None,
                         "submitted_patch": bool((preds.get(iid, {}).get("model_patch") or "").strip()) if iid in preds else None,
@@ -262,28 +270,50 @@ class Round:
                   "spent_usd": {c: round(self.provider_spent(c), 6) for c in self.conds},
                   "budget_per_provider_usd": {c: v["budget"] for c, v in self.conds.items()},
                   "rows": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]}
-        tmp = self.run_root / f"status.json.{threading.get_ident()}.tmp"
+        tmp = self.run_root / "status.json.tmp"
         tmp.write_text(json.dumps(status, indent=1))
         tmp.replace(self.run_root / "status.json")
         return rows
 
-    def grade_pending(self) -> int:
-        graded = 0
+    def grade_pending(self, schedule: bool = True) -> int:
+        # Only the coordinator owns this map; worker threads write separate result directories.
+        for key, future in list(self.grading.items()):
+            if not future.done():
+                continue
+            cond, n, iid = key
+            try:
+                row = future.result()
+                log(f"graded {cond} attempt{n} {iid}: category={row['category']} eval_s={row['eval_seconds']}")
+            except Exception as exc:
+                out = self.result_dir(cond, n) / iid
+                out.mkdir(parents=True, exist_ok=True)
+                (out / "score.json").write_text(json.dumps({
+                    "category": ev.INFRA_ERROR, "resolved": False, "score": 0,
+                    "is_model_failure": False, "infra_error": f"grader exception: {type(exc).__name__}: {exc}"}))
+                log(f"grading failed {key}: {type(exc).__name__}")
+            del self.grading[key]
+        if not schedule:
+            return 0
+        submitted = 0
         for cond in self.conds:
             for att in self.attempts[cond]:
                 run_dir, res_dir = self.attempt_dir(cond, att["n"]), self.result_dir(cond, att["n"])
                 preds = read_json(run_dir / "preds.json") or {}
                 for iid in att["instances"]:
-                    if iid in preds and not (res_dir / iid / "score.json").exists():
-                        self.grading_now = f"{cond}/{att['n']}/{iid}"
-                        self.write_status()
-                        row = sr.grade_instance(run_dir, iid, preds, res_dir, ROOT / "hidden",
-                                                workers=self.a.eval_workers, timeout=self.a.eval_timeout)
-                        self.grading_now = None
-                        graded += 1
-                        log(f"graded {cond} attempt{att['n']} {iid}: exit={row['exit_status']} category={row['category']} "
-                            f"calls={row['api_calls']} cost=${row['cost_usd']} eval_s={row['eval_seconds']}")
-        return graded
+                    if len(self.grading) >= self.a.eval_jobs:
+                        return submitted
+                    key = (cond, att['n'], iid)
+                    if iid in preds and key not in self.grading and not (res_dir / iid / "score.json").exists():
+                        # Predictions and final trajectory are written separately by upstream.
+                        if not (run_dir / iid / f"{iid}.traj.json").exists():
+                            if att["proc"].poll() is None:
+                                continue
+                        self.grading[key] = self.grade_pool.submit(
+                            sr.grade_instance, run_dir, iid, preds, res_dir, ROOT / "hidden",
+                            workers=self.a.eval_workers, timeout=self.a.eval_timeout,
+                            cpus=self.a.eval_cpus, memory=self.a.eval_memory)
+                        submitted += 1
+        return submitted
 
     def wait_and_grade(self) -> None:
         while True:
@@ -298,10 +328,9 @@ class Round:
                             log(f"{cond} attempt{att['n']} process exited rc={att['proc'].returncode}")
             graded = self.grade_pending()
             self.write_status()
-            if not running and not graded:
+            if not running and not graded and not self.grading:
                 break
-            if not graded:
-                time.sleep(self.a.poll_seconds)
+            time.sleep(self.a.poll_seconds)
 
     # ---------------------------------------------------------------- 6. summary
     def summarize(self) -> None:
@@ -381,11 +410,15 @@ class Round:
                 "cost_usd_final_attempts": round(sum(r["cost_usd"] or 0 for r in fr), 6),
                 "agent_seconds": round(sum(r["agent_seconds"] or 0 for r in fr), 1),
                 "eval_seconds": round(sum(r["eval_seconds"] or 0 for r in fr), 1),
+                "model_query_seconds": round(sum(r["model_query_seconds"] or 0 for r in fr), 2),
+                "tool_seconds": round(sum(r["tool_seconds"] or 0 for r in fr), 2),
+                "command_timeouts": sum(r["command_timeouts"] or 0 for r in fr),
             }
         (self.run_root / "summary.json").write_text(json.dumps(summary, indent=1))
 
         cols = ["condition", "instance_id", "attempt", "exit_status", "submitted_patch", "category", "resolved", "f2p",
-                "p2p_not_passed", "api_calls", "cost_usd", "agent_seconds", "eval_seconds"]
+                "p2p_not_passed", "api_calls", "cost_usd", "agent_seconds", "model_query_seconds",
+                "tool_seconds", "command_timeouts", "eval_seconds"]
         md = [f"# Round {self.a.run_id}", "",
               f"Finished {summary['finished']}; wall time {summary['wall_seconds']} s; total API cost "
               f"${summary['total_spent_usd']:.4f} (per provider: {summary['spent_usd']}).", "",
@@ -435,17 +468,7 @@ class Round:
                 self.summarize()
                 (self.run_root / "DONE").write_text(now() + "\n")
                 return 4
-        # status.json keeps refreshing while the main thread is blocked in a grading run
-        stop_status = threading.Event()
-
-        def status_loop() -> None:
-            while not stop_status.wait(self.a.poll_seconds):
-                try:
-                    self.write_status()
-                except Exception as e:  # never let the status writer break the round
-                    log(f"status refresh failed: {type(e).__name__}: {e}")
-
-        threading.Thread(target=status_loop, daemon=True).start()
+        # Async grading leaves the coordinator free to refresh status each poll.
         monitor = subprocess.Popen([sys.executable, str(ROOT / "bench" / "monitor.py"), "--out",
                                     str(self.run_root / "monitor.jsonl"), "--interval", "5"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -476,8 +499,9 @@ class Round:
                 for att in self.attempts[cond]:
                     if att["proc"].poll() is None:
                         os.killpg(att["proc"].pid, signal.SIGTERM)
+            self.grade_pool.shutdown(wait=True)
+            self.grade_pending(schedule=False)
             monitor.terminate()
-            stop_status.set()
             self.write_status()
             self.summarize()
         (self.run_root / "DONE").write_text(now() + "\n")
@@ -495,12 +519,18 @@ def main() -> None:
     ap.add_argument("--agent-cpus", default="1", help="CPU cap of each agent container")
     ap.add_argument("--agent-memory", default="3g")
     ap.add_argument("--eval-workers", type=int, default=1, help="pytest workers used by the grader")
+    ap.add_argument("--eval-jobs", type=int, default=1, help="concurrent scoring containers (independent of pytest workers)")
+    ap.add_argument("--eval-cpus", default="1", help="CPU cap per scoring container")
+    ap.add_argument("--eval-memory", default="3g", help="Memory cap per scoring container")
     ap.add_argument("--eval-timeout", type=int, default=ev.DEFAULT_TIMEOUT)
     ap.add_argument("--step-limit", type=int, default=40)
     ap.add_argument("--wall-time", type=int, default=900)
     ap.add_argument("--poll-seconds", type=float, default=10)
     ap.add_argument("--scripted-config", type=Path, help="pipeline test: scripted agent config, no API calls")
-    sys.exit(Round(ap.parse_args()).run())
+    args = ap.parse_args()
+    if args.eval_jobs < 1 or args.eval_workers < 1 or args.agent_workers < 1 or args.poll_seconds <= 0:
+        ap.error("worker counts and poll interval must be positive")
+    sys.exit(Round(args).run())
 
 
 if __name__ == "__main__":

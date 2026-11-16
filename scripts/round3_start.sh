@@ -59,6 +59,7 @@ setsid nohup .venv/bin/python bench/round.py --run-id "$RUN_ID" \
   --condition luna=openai/gpt-6-luna --condition haiku=anthropic/claude-haiku-5-5 \
   --condition sonnet=anthropic/claude-sonnet-5-5 --budget luna=1 --budget haiku=1 --budget sonnet=6 \
   --provider-budget 1 --agent-workers 2 --agent-cpus 1 --eval-workers 2 \
+  --eval-jobs 1 --eval-cpus 2 --eval-memory 4g \
   --step-limit 40 --wall-time 900 \
   > "$LOG_DIR/orchestrator.log" 2>&1 < /dev/null &
 echo "$!" > "$LOG_DIR/orchestrator.pid"

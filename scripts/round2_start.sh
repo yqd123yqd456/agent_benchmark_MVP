@@ -49,7 +49,7 @@ docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' | grep sqlglot-bench
 
 echo "== reference patch check on this machine (must be resolved; no API calls)"
 for iid in "${INSTANCES[@]}"; do
-  python3 eval/evaluate.py --instance-id "$iid" --reference --out-dir "$LOG_DIR/reference_check/$iid" | tee "$LOG_DIR/reference_$iid.json"
+  python3 eval/evaluate.py --instance-id "$iid" --reference --workers 1 --cpus 1 --memory 3g --out-dir "$LOG_DIR/reference_check/$iid" | tee "$LOG_DIR/reference_$iid.json"
   grep -q '"resolved": true' "$LOG_DIR/reference_$iid.json" || { echo "reference check failed for $iid; nothing started"; exit 4; }
 done
 
@@ -58,6 +58,7 @@ setsid nohup .venv/bin/python bench/round.py --run-id "$RUN_ID" \
   --instances "${INSTANCES[@]}" \
   --condition luna=openai/gpt-6-luna --condition haiku=anthropic/claude-haiku-5-5 \
   --provider-budget 1.5 --agent-workers 2 --agent-cpus 1 --eval-workers 1 \
+  --eval-jobs 1 --eval-cpus 1 --eval-memory 3g \
   --step-limit 40 --wall-time 900 \
   > "$LOG_DIR/orchestrator.log" 2>&1 < /dev/null &
 echo "$!" > "$LOG_DIR/orchestrator.pid"
