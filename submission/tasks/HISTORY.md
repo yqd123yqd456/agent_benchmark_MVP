@@ -15,8 +15,8 @@ under `docs/` and the git history. The manifest itself is generated from
 | Round 4 composites (16 built, 14 kept) | 3–8 consecutive merged PRs as one task | Windows of consecutive PRs (`tasks/rounds/r4_composite_selection.md`). Chosen to lower the pass rate further. | One pilot run per model (and a second replicate started later). |
 | Composite audit | Grader 1.4; admission rule tightened | `docs/r4_composite_audit.md` | `w6987_6991` got supplementary hidden tests (task version 2) after an omission variant was accepted. `w9026_9024` was retired and replaced by `w9020_9024`. `w8031_8018` stayed excluded. |
 | Round 5 hard singles (23 validated) | Filtered hard single-PR tasks from the remaining pool | Size and type filters (`tasks/rounds/r5_hardsingle_selection.md`, ledger in `r5_hardsingle_ledger.json`). Prompts drafted by AI, not reviewed by a human. | Luna 20/23, Haiku 23/23, gpt-5.4-mini 5/23 (grader 1.4). |
-| Clean easy/mid, batch A (20 tasks) | 8 easy, 12 mid single-PR tasks on branch `claude/clean50-a` | Seeded selection with a size rule (`tasks/rounds/clean50_a.json`). | None: no model run recorded. |
-| Clean easy/mid, batch B | Being built by another work thread | Not available to this audit. | None yet. |
+| Clean easy/mid, batch A (20 tasks) | 8 easy, 12 mid single-PR tasks | Seeded selection with a size rule (`tasks/rounds/clean50_a.json`). | Luna 18/20, Haiku 20/20, gpt-5.4-mini 9/20 on Actions; 15 of them also run locally before. |
+| Clean easy/mid, batch B (20 built, 8 selected) | Easy and mid single-PR tasks on scope, type inference, optimizer rules, expression API | Seeded selection (`tasks/rounds/clean50_b_selection.md`). The first 8 in the batch's listed order fill the last 8 slots. | Run on Actions; the 8 selected: Luna 8/8, Haiku 8/8, gpt-5.4-mini 4/8. |
 
 ## Adjustments made after seeing results (disclosure)
 
@@ -50,15 +50,19 @@ under `docs/` and the git history. The manifest itself is generated from
    selected composite task: `pr6671`, `pr6728`, `pr6814`, `pr7796`, `pr8202`, `pr8674`, `pr8682`,
    `pr8694`. The manifest lists each pair, and the result summary reports the rates without them.
 
-Result: 92 complete tasks selected (72 with scores, 20 clean batch-A tasks without a model run),
-5 excluded. 8 slots are pending. The set is **not frozen**.
+6. The last 8 slots take the first 8 tasks of clean batch B in the order of
+   `tasks/rounds/clean50_b.txt`; the other 12 batch-B tasks are complete but outside the set.
+7. Where a task × model has several eligible runs, the earliest is used
+   (`submission/configs/final_protocol.json`).
+
+Result: 100 complete tasks, all scored for the three models (300 records); 12 complete tasks in
+reserve and 3 excluded.
 
 ## Known weaknesses of the selected tasks
 
-- The 72 scored tasks were run by models before this manifest existed, so none of them is a
-  held-out task. The five early tasks were also used to debug the grader and the agent prompt, and
-  their prompts were written with the hidden tests in view. The 20 batch-A tasks have no recorded
-  model run.
+- All tasks were run by models before the set was fixed, so none of them is a held-out task. The
+  five early tasks were also used to debug the grader and the agent prompt, and their prompts were
+  written with the hidden tests in view.
 - `pr8026`: the hidden test file does not import on the start state, so all 85 FAIL_TO_PASS tests
   move together and the partial score carries no information for this task.
 - 33 selected tasks were validated with one base run instead of two (two reference runs each):

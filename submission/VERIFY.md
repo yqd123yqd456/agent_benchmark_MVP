@@ -19,7 +19,7 @@ Why an isolated daemon: the Codespace's own daemon already held images with the 
 there would not have been a build from scratch and would have replaced that thread's tags. The
 grader only uses `docker run`, `docker cp` and `docker exec`, so no bind mount depends on the daemon
 location. The buildx builder of the isolated daemon uses the `docker` driver, so the
-"No output specified with docker-container driver" problem recorded in `SMOKE.md` did not occur.
+"No output specified with docker-container driver" problem seen earlier on a Windows host did not occur.
 
 The delivery branch moved while this ran (the scored set grew). None of the later commits changed
 `eval/`, `tasks/build_task.py`, `scripts/reproduce_one.sh`, `environment/` or the `hidden/`

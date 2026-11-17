@@ -1,6 +1,6 @@
 # A SQLGlot benchmark for coding agents
 
-**Review draft — 16 November 2026. Selected set: 100 tasks, with 300 model outcomes.**
+**16 November 2026. Selected set: 100 tasks, with 300 model outcomes.**
 
 I built this benchmark around two questions: can an agent reliably handle representative maintenance work, and how does its performance change when a repair requires more complex or multiple changes? The design combines **Normal tasks for behavioral coverage** with **Challenge tasks for probing agent capability**, using the same task interface and automatic evaluator.
 
@@ -64,10 +64,8 @@ The main limitations are adaptive task selection, overlapping PRs, uneven hidden
 
 My next priorities are to strengthen boundary tests, review ambiguous specifications, audit more alternative solutions, and calibrate a stronger model on a fixed stratified subset. Repeated runs should measure variability without selecting the best outcome. Scaling can reuse immutable images, checkpoint each task/model pair, and recover grading from saved patches instead of repeating model calls.
 
-The 100-task results are assembled for this review; final packaging must still synchronize the selected manifest, run records, and artifacts. The wider batch-B Actions workflow need not finish for these eight completed tasks to be reported.
-
 ## AI assistance and reproducibility
 
-Claude Code assisted with research, implementation, prompt drafting, experiments, audits, and reporting. I directed the design, scope, budgets, and review. AI-generated materials have not all received independent human review.
+Claude Code and Codex assisted with research, implementation, prompt drafting, experiments, audits, and reporting. I directed the design, scope, budgets, and review. AI-generated materials have not all received independent human review.
 
-The submission includes Docker definitions, pinned dependencies, task materials, generation/grading/benchmark scripts, configurations, and raw results. Linux or WSL2 is the supported build path. Development chat logs are separate from evaluated-agent trajectories; some cloud/web conversation exports and the final upload still need completion.
+The repository includes Docker definitions, pinned dependencies, task materials, generation/grading/benchmark scripts, configurations, and raw results. Linux or WSL2 is the supported build path. Development chat logs are separate from evaluated-agent trajectories.

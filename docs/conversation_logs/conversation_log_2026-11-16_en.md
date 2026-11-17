@@ -19,7 +19,7 @@ Can you read everything inside agent_benchmark_MVP?
 
 ### [C-002] 2026-11-15T23:37:18Z — Claude
 
-Yes. I found the folder (under `OneDrive\Documents\Interview Prep\mirendil_take_home\`), have access to it, and the read test passed. So far, though, I've only listed the directory structure and haven't opened the files one by one.
+Yes. I found the folder (under `<workspace>\`), have access to it, and the read test passed. So far, though, I've only listed the directory structure and haven't opened the files one by one.
 
 - **Size**: 1705 files, about 31 MB, and it is a Git repository.
 - **Top-level directories**: `bench`, `dataset`, `docs`, `environment`, `eval`, `hidden`, `logs`, `research`, `results`, `runs`, `scripts`, `tasks`, `validation`, plus `README.md` and two requirements files.
@@ -28,7 +28,7 @@ Yes. I found the folder (under `OneDrive\Documents\Interview Prep\mirendil_take_
 Two things to note:
 
 - I can't read the 5 `.tar` archives directly as text; they need to be unpacked before I can see what's inside.
-- Next to it there is also an `Interview Prep\tmp\agent_benchmark_MVP_review` folder, which I haven't touched; let me know if you meant to include it.
+- Next to it there is also an `<projects>\tmp\agent_benchmark_MVP_review` folder, which I haven't touched; let me know if you meant to include it.
 
 This session will switch to that folder after this turn. What would you like me to do — read through everything and give an overall walkthrough, or look at a specific part?
 
@@ -115,7 +115,7 @@ I'll be notified automatically when grading finishes, and then I'll generate the
 <task-notification>
 <task-id>bs7zs9z1l</task-id>
 <tool-use-id>toolu_013pF4F54ry5oSAxzaU1eVun</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bs7zs9z1l.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bs7zs9z1l.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for the round to finish, then show the orchestrator log tail" completed (exit code 0)</summary>
 </task-notification>
@@ -478,7 +478,7 @@ There is still 1 agent run and 6 patches awaiting grading; grading is serial, ab
 <task-notification>
 <task-id>bdczfv0pm</task-id>
 <tool-use-id>toolu_01NVPTEavDNRE9AQ1L5pevPm</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bdczfv0pm.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bdczfv0pm.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for both hard-tier shards to finish, then show their logs" completed (exit code 0)</summary>
 </task-notification>
@@ -732,7 +732,7 @@ The background monitor is still attached. As soon as the reference check ends I'
 <task-notification>
 <task-id>bv9921iy4</task-id>
 <tool-use-id>toolu_01LpJSoZfaV8cLWDyqM8B8Wq</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bv9921iy4.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bv9921iy4.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for the reference patch checks to finish and the orchestrator to start" completed (exit code 0)</summary>
 </task-notification>
@@ -876,7 +876,7 @@ The agents should finish around 03:07, and grading should be fully done by **03:
 <task-notification>
 <task-id>b1gkn81ay</task-id>
 <tool-use-id>toolu_01BX9EhqPkNCkXCQbxQqd78G</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\b1gkn81ay.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\b1gkn81ay.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for round 4 to finish all grading, then show the orchestrator log" completed (exit code 0)</summary>
 </task-notification>
@@ -1053,7 +1053,7 @@ scripts/round3_start_shard.sh hard-codes the models as Luna and Haiku. Make a va
 4. Per machine: wall-clock time, measured maximum concurrency, total cost, number of API retries, whether rate limiting was hit.
 5. A note that each task was run only once, so variation within the same model can't be seen; 35 development tasks can't be used to estimate the resolve rate of the formal task set.
 6. Commit and push the raw trajectories, patches, grading JSON, logs, lists and script variant to the working branch (if the Codespace can't push, relay through the local machine). Run a credential scan before committing. Also copy the results into a separate subdirectory under
-   C:\Users\Yangq\OneDrive\Documents\Interview Prep\mirendil_take_home
+   <workspace>
 
 For recoverable errors, diagnose and fix; if a credential, model access or an action that must be done in person is missing, report the specific missing item and continue with the parts that can be completed independently. Do not start the formal 100-task batch run.
 </pasted_content id="ab04">
@@ -1243,7 +1243,7 @@ This round runs with a single queue, and grading takes about 10 minutes longer t
 <task-notification>
 <task-id>bfm83e2ef</task-id>
 <tool-use-id>toolu_01SUXyKmgPEYQLZHrbkfap2p</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bfm83e2ef.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bfm83e2ef.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for both relaunched shards to finish, then show their logs" completed (exit code 0)</summary>
 </task-notification>
@@ -1274,11 +1274,11 @@ The first machine has pushed (`5f33037`). The second ran into a problem during r
 
 ### [C-105] 2026-11-16T04:17:11Z — Claude
 
-Everything is pushed, and the remote is now at `9b45c3f`. Finally, pulling to the local machine and copying into a separate subdirectory under `mirendil_take_home`:
+Everything is pushed, and the remote is now at `9b45c3f`. Finally, pulling to the local machine and copying into a separate subdirectory under `<workspace>`:
 
 ### [C-106] 2026-11-16T04:17:53Z — Claude
 
-All 35 tasks have finished: gpt-5.4-mini solved **12/35**. It passed all 5 easy tasks, but only 1 of the 15 hard single-PR tasks. The artifacts are pushed to `claude/amazing-hawking-eppntg` (`9b45c3f`) and also copied locally to `mirendil_take_home/mini54_20261116/`.
+All 35 tasks have finished: gpt-5.4-mini solved **12/35**. It passed all 5 easy tasks, but only 1 of the 15 hard single-PR tasks. The artifacts are pushed to `claude/amazing-hawking-eppntg` (`9b45c3f`) and also copied locally to `<workspace>/mini54_20261116/`.
 
 **Comparison with earlier results, by group**
 
@@ -1789,7 +1789,7 @@ When it ends I'll be notified, then I'll summarize the second batch, look at 884
 <task-notification>
 <task-id>bohtop7p5</task-id>
 <tool-use-id>toolu_011Ve1aZZxDEHQZBEfNtSLYJ</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bohtop7p5.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bohtop7p5.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for the second batch (10 tasks) to finish, then show its logs" completed (exit code 0)</summary>
 </task-notification>
@@ -1866,7 +1866,7 @@ All 15 combinations are fully obtained: each has a trajectory, patch, grading JS
 Archived. The answers to the 5 extra clean50-A tasks from that GitHub Actions run, 15 in total across the three models, are all saved:
 
 - **Repository**: new branch `claude/clean50-a-extra5`, commit `7abac4b`, based on `claude/clean50-a-actions`.
-- **Local**: `mirendil_take_home/clean50a_extra5_gha_20261116/`, one folder per artifact, plus `README.md` and `SOURCE.txt`.
+- **Local**: `<workspace>/clean50a_extra5_gha_20261116/`, one folder per artifact, plus `README.md` and `SOURCE.txt`.
 
 **Source**
 
@@ -2060,7 +2060,7 @@ I. Take over and verify
 1. First check the current machine, GitHub login, workflow permissions, the latest remote commits, and the Actions runs currently in progress, to avoid launching the same experiment twice.
 2. Check the existing worktrees. Codex has already created one:
    branch codex/actions-dev20
-   local directory mirendil_take_home/actions_dev20
+   local directory <workspace>/actions_dev20
    based on f4a6d00 at the time, with the real run for this round not yet launched.
    This is historical state; do not assume it is still unchanged. Preserve existing uncommitted changes, use a separate worktree, and do not reset or overwrite other processes.
 3. Reuse the existing bench-matrix workflow, scripts/actions_*.py/sh,
@@ -2371,7 +2371,7 @@ If a PR already exists for this branch, push any new commits and report the exis
 
 Repository: yqd123yqd456/agent_benchmark_MVP
 Branch: claude/amazing-hawking-eppntg
-Working directory: C:\Users\Yangq\OneDrive\Documents\Interview Prep\mirendil_take_home\agent_benchmark_MVP
+Working directory: <workspace>\agent_benchmark_MVP
 </create-pr-command>
 
 ### [B-023] 2026-11-16T02:24:43Z — Claude
@@ -3329,7 +3329,7 @@ The first version of the delivery organization is complete and pushed, but the p
 
 ## Workspace and packaging
 
-- **Workspace**: `mirendil_take_home/agent_benchmark_MVP_submission`, branch `claude/submission-prep`, commit `e6d0685`, pushed to origin, not merged into any other branch.
+- **Workspace**: `<workspace>/agent_benchmark_MVP_submission`, branch `claude/submission-prep`, commit `e6d0685`, pushed to origin, not merged into any other branch.
 - **Package files** (in `dist/`, not committed):
 
 | File | Size | Description |

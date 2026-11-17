@@ -19,7 +19,7 @@ Total entries: 273
 
 ### [C-002] 2026-11-15T23:37:18Z — Claude
 
-可以。我找到了这个文件夹（在 `OneDrive\Documents\Interview Prep\mirendil_take_home\` 下面），并已获得访问权限，读取测试也通过了。不过目前我只列了目录结构，还没有逐个打开文件内容。
+可以。我找到了这个文件夹（在 `<workspace>\` 下面），并已获得访问权限，读取测试也通过了。不过目前我只列了目录结构，还没有逐个打开文件内容。
 
 - **规模**：共 1705 个文件，约 31 MB，是一个 Git 仓库。
 - **顶层目录**：`bench`、`dataset`、`docs`、`environment`、`eval`、`hidden`、`logs`、`research`、`results`、`runs`、`scripts`、`tasks`、`validation`，外加 `README.md` 和两个 requirements 文件。
@@ -28,7 +28,7 @@ Total entries: 273
 有两点需要说明：
 
 - 5 个 `.tar` 归档我不能直接当文本读，需要先解包才能看里面的内容。
-- 旁边还有一个 `Interview Prep\tmp\agent_benchmark_MVP_review` 文件夹，我没有动它；如果你指的也包括它，告诉我一声。
+- 旁边还有一个 `<projects>\tmp\agent_benchmark_MVP_review` 文件夹，我没有动它；如果你指的也包括它，告诉我一声。
 
 这个会话在本轮结束后会切换到该文件夹。你想让我做什么——通读后给个整体梳理，还是看某个具体部分？
 
@@ -115,7 +115,7 @@ Haiku 复测已在后台运行（`r3_haiku_runtime_v2_20261115_235111`，两题�
 <task-notification>
 <task-id>bs7zs9z1l</task-id>
 <tool-use-id>toolu_013pF4F54ry5oSAxzaU1eVun</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bs7zs9z1l.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bs7zs9z1l.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for the round to finish, then show the orchestrator log tail" completed (exit code 0)</summary>
 </task-notification>
@@ -478,7 +478,7 @@ Both running now. Starting the monitor.
 <task-notification>
 <task-id>bdczfv0pm</task-id>
 <tool-use-id>toolu_01NVPTEavDNRE9AQ1L5pevPm</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bdczfv0pm.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bdczfv0pm.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for both hard-tier shards to finish, then show their logs" completed (exit code 0)</summary>
 </task-notification>
@@ -732,7 +732,7 @@ Round 4 已在 `musical-spork` 上启动，RUN_ID 是 `r4_hardsingle_20261116_02
 <task-notification>
 <task-id>bv9921iy4</task-id>
 <tool-use-id>toolu_01LpJSoZfaV8cLWDyqM8B8Wq</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bv9921iy4.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bv9921iy4.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for the reference patch checks to finish and the orchestrator to start" completed (exit code 0)</summary>
 </task-notification>
@@ -876,7 +876,7 @@ WITH cte AS (SELECT y.b AS b, 1 AS c FROM y AS y) SELECT q.c AS c FROM (cte AS q
 <task-notification>
 <task-id>b1gkn81ay</task-id>
 <tool-use-id>toolu_01BX9EhqPkNCkXCQbxQqd78G</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\b1gkn81ay.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\e42fcda49e5cb82e\f9433f29-8de2-49c0-b616-568c36391b83\tasks\b1gkn81ay.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for round 4 to finish all grading, then show the orchestrator log" completed (exit code 0)</summary>
 </task-notification>
@@ -1053,7 +1053,7 @@ scripts/round3_start_shard.sh 把模型写死为 Luna 和 Haiku。做一个只�
 4. 每台的墙钟时间、实测最大并发、总费用、API 重试次数、是否遇到限速。
 5. 说明：每题只跑一次，看不出同一模型的波动；35 道开发题不能用来估计正式题集的解决率。
 6. 原始轨迹、补丁、评分 JSON、日志、清单和脚本变体提交并推送到工作分支（Codespace 推不了就经本机转）。提交前做凭证扫描。结果同时复制到
-   C:\Users\Yangq\OneDrive\Documents\Interview Prep\mirendil_take_home
+   <workspace>
    下的独立子目录。
 
 遇到可恢复的错误就诊断修复；缺少凭证、模型访问权限或必须本人操作时，报告具体缺项，并继续能独立完成的部分。不启动正式 100 题批量运行。
@@ -1244,7 +1244,7 @@ Both launched. Starting background monitors (they wait for the reference checks 
 <task-notification>
 <task-id>bfm83e2ef</task-id>
 <tool-use-id>toolu_01SUXyKmgPEYQLZHrbkfap2p</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bfm83e2ef.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bfm83e2ef.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for both relaunched shards to finish, then show their logs" completed (exit code 0)</summary>
 </task-notification>
@@ -1275,11 +1275,11 @@ Now commit and push from each Codespace, with a credential scan that only accept
 
 ### [C-105] 2026-11-16T04:17:11Z — Claude
 
-已全部推送，远端现在是 `9b45c3f`。最后拉到本机，复制到 `mirendil_take_home` 下一个独立子目录：
+已全部推送，远端现在是 `9b45c3f`。最后拉到本机，复制到 `<workspace>` 下一个独立子目录：
 
 ### [C-106] 2026-11-16T04:17:53Z — Claude
 
-35 道题全部跑完：gpt-5.4-mini 解决了 **12/35**。易题 5/5 全过，难单题只过了 1/15。产物已推送到 `claude/amazing-hawking-eppntg`（`9b45c3f`），也复制到了本机的 `mirendil_take_home/mini54_20261116/`。
+35 道题全部跑完：gpt-5.4-mini 解决了 **12/35**。易题 5/5 全过，难单题只过了 1/15。产物已推送到 `claude/amazing-hawking-eppntg`（`9b45c3f`），也复制到了本机的 `<workspace>/mini54_20261116/`。
 
 **按分组和之前结果对比**
 
@@ -1790,7 +1790,7 @@ Luna 每道 30–90 秒，剩下 3 道跑完再加上评分，预计 **05:50 UTC
 <task-notification>
 <task-id>bohtop7p5</task-id>
 <tool-use-id>toolu_011Ve1aZZxDEHQZBEfNtSLYJ</tool-use-id>
-<output-file>C:\Users\Yangq\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bohtop7p5.output</output-file>
+<output-file><home>\AppData\Local\Temp\claude\f96b437e97e0e1f7\f9433f29-8de2-49c0-b616-568c36391b83\tasks\bohtop7p5.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait for the second batch (10 tasks) to finish, then show its logs" completed (exit code 0)</summary>
 </task-notification>
@@ -1867,7 +1867,7 @@ Luna 每道 30–90 秒，剩下 3 道跑完再加上评分，预计 **05:50 UTC
 归档好了。GitHub Actions 那次运行多出来的 5 道 clean50-A 题，三个模型的 15 份答案都已存档：
 
 - **仓库**：新分支 `claude/clean50-a-extra5`，提交 `7abac4b`，基于 `claude/clean50-a-actions`。
-- **本机**：`mirendil_take_home/clean50a_extra5_gha_20261116/`，一个 artifact 一个文件夹，外加 `README.md` 和 `SOURCE.txt`。
+- **本机**：`<workspace>/clean50a_extra5_gha_20261116/`，一个 artifact 一个文件夹，外加 `README.md` 和 `SOURCE.txt`。
 
 **来源**
 
@@ -2061,7 +2061,7 @@ claude/amazing-hawking-eppntg
 1. 先检查当前机器、GitHub 登录、workflow 权限、远端最新提交和正在运行的 Actions，避免重复启动同一实验。
 2. 检查已有 worktree。Codex 已创建过：
    分支 codex/actions-dev20
-   本机目录 mirendil_take_home/actions_dev20
+   本机目录 <workspace>/actions_dev20
    当时基于 f4a6d00，尚未启动本轮真实运行。
    这是历史状态，不要假设它仍未变化。保留现有未提交修改，使用独立 worktree，不 reset 或覆盖其他进程。
 3. 复用已有 bench-matrix workflow、scripts/actions_*.py/sh、
@@ -2372,7 +2372,7 @@ If a PR already exists for this branch, push any new commits and report the exis
 
 Repository: yqd123yqd456/agent_benchmark_MVP
 Branch: claude/amazing-hawking-eppntg
-Working directory: C:\Users\Yangq\OneDrive\Documents\Interview Prep\mirendil_take_home\agent_benchmark_MVP
+Working directory: <workspace>\agent_benchmark_MVP
 </create-pr-command>
 
 ### [B-023] 2026-11-16T02:24:43Z — Claude
@@ -3330,7 +3330,7 @@ Now the README and acceptance table.
 
 ## 工作区与打包
 
-- **工作区**：`mirendil_take_home/agent_benchmark_MVP_submission`，分支 `claude/submission-prep`，commit `e6d0685`，已推送到 origin，未合并到任何其他分支。
+- **工作区**：`<workspace>/agent_benchmark_MVP_submission`，分支 `claude/submission-prep`，commit `e6d0685`，已推送到 origin，未合并到任何其他分支。
 - **打包文件**（在 `dist/`，不入库）：
 
 | 文件 | 大小 | 说明 |

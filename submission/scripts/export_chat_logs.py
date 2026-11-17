@@ -16,7 +16,7 @@ Nothing is summarised or rewritten. The default output is dist/ (not tracked by 
 contain local paths and personal context, so they are shipped in the delivery archive rather than
 pushed to the public repository.
 
-Usage: python submission/scripts/export_chat_logs.py [--out dist/ai_chat_logs] [--match mirendil agent_benchmark_MVP]
+Usage: python submission/scripts/export_chat_logs.py [--out dist/ai_chat_logs] [--match agent_benchmark_MVP]
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def export(src: Path, dst: Path, tool: str, index: list[dict]) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "dist" / "ai_chat_logs"))
-    ap.add_argument("--match", nargs="+", default=["mirendil", "agent_benchmark_MVP", "agent-benchmark-MVP"])
+    ap.add_argument("--match", nargs="+", default=["agent_benchmark_MVP", "agent-benchmark-MVP"])
     args = ap.parse_args()
     out, index = Path(args.out), []
     keys = [m.lower() for m in args.match]

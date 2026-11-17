@@ -24,7 +24,7 @@ Agent time includes model calls and agent-issued shell commands, including tests
 - Two model processes each used two agent workers; the maximum overlap was four from both task intervals and container samples. Each agent container had a 1 CPU / 3 GiB cap and no network. Evaluation was serialized with one pytest worker.
 - Per-task limits were 40 model calls and a 900-second agent time limit. Per-provider soft budget was USD 1.50, including access checks and retries. Limits are checked before calls and can overshoot on an in-flight call.
 
-Windows SSH required `-4`. The remote checkout could not authenticate `git fetch` over HTTPS, so the authenticated local clone supplied a Git bundle through `gh codespace cp --expand -- -4`; no GitHub token was forwarded. A queue waited for both reference validations before launching the orchestrator. Exact preparation and launch scripts are archived locally under `mirendil_take_home/sources/`.
+Windows SSH required `-4`. The remote checkout could not authenticate `git fetch` over HTTPS, so the authenticated local clone supplied a Git bundle through `gh codespace cp --expand -- -4`; no GitHub token was forwarded. A queue waited for both reference validations before launching the orchestrator. Exact preparation and launch scripts are archived locally under `<workspace>/sources/`.
 
 ## Launch fixes and observations
 

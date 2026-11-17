@@ -86,7 +86,7 @@ Copy to the local archive folder (run inside a local clone of the repository):
 git pull origin claude/amazing-hawking-eppntg
 ```
 ```powershell
-$RUN = (Get-Content logs\rounds\LATEST).Trim(); $DST = "C:\Users\Yangq\OneDrive\Documents\Interview Prep\mirendil_take_home\round2_$RUN"; New-Item -ItemType Directory -Force $DST | Out-Null; Copy-Item -Recurse runs\$RUN, results\$RUN, logs\rounds\$RUN, docs\round2_runbook.md, bench\configs\sqlglot.yaml $DST
+$RUN = (Get-Content logs\rounds\LATEST).Trim(); $DST = "<workspace>\round2_$RUN"; New-Item -ItemType Directory -Force $DST | Out-Null; Copy-Item -Recurse runs\$RUN, results\$RUN, logs\rounds\$RUN, docs\round2_runbook.md, bench\configs\sqlglot.yaml $DST
 ```
 The actual Windows connection used `gh codespace ssh ... -- -4` successfully. Remote Git HTTPS
 authentication was unavailable, so code was synchronized through a local Git bundle instead of

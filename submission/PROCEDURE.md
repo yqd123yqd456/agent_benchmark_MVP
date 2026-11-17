@@ -37,7 +37,7 @@ Prerequisites: Linux x86_64 or WSL2, Docker, Python ≥ 3.10, git.
 | Step | Where | Recorded result |
 |---|---|---|
 | 3.1 Category and score in [0, 1] from per-test results | `grade()` in `eval/evaluate.py`: `resolved` = all FAIL_TO_PASS and PASS_TO_PASS tests pass and no other test fails; score = share of FAIL_TO_PASS tests passing, 0 on any regression | Grader version 1.4 |
-| 3.2 Unit tests of the rule | `python -m unittest eval/test_grade.py` | 6 cases |
+| 3.2 Unit tests of the rule | `cd eval && python -m unittest test_grade` | 6 cases |
 | 3.3 Bring older records to the final grader | `python submission/scripts/collect_records.py` (offline re-grade from stored per-test results) | 121 records re-graded, 0 changed category |
 
 ## 4. Benchmarking
