@@ -1,7 +1,7 @@
 # 项目概览：sqlglot coding-agent benchmark
 
 日期：2026-11-20。这份文档给第一次看这个仓库的人用，一页讲清题目、运行方式和目前的结果。
-想讨论的问题和改进方向在 [`discussion_infra.md`](discussion_infra.md)。
+想讨论的问题和改进方向在 [`open_questions.md`](open_questions.md)。
 
 ## 这是什么
 
@@ -42,7 +42,7 @@ flowchart LR
   H --> I[汇总报告]
 ```
 
-- **调度**：GitHub Actions 的托管 runner，由 manifest 驱动（[`bench-matrix.yml`](../.github/workflows/bench-matrix.yml)）。
+- **调度**：GitHub Actions 的托管 runner，由 manifest 驱动（[`bench-matrix.yml`](../../.github/workflows/bench-matrix.yml)）。
   一个分片处理 1–3 道题，分片内严格串行，分片之间并行（上限 40）。支持断点续跑。
 - **分片内的顺序**：准备环境一次；每道题构建一次镜像并用参考补丁验证判分器；然后每个模型在新容器里跑，
   跑完在另一个新容器里判分。
@@ -66,7 +66,7 @@ flowchart LR
 模型 id：`anthropic/claude-haiku-5-5`、`openai/gpt-6-luna`、`openai/gpt-5.4-mini`、`anthropic/claude-sonnet-5-5`。
 
 前两行的 GPT-5.4 mini 是后来在 Codespaces 上单独跑的一轮（判分器 1.4，其余模型是 1.3），
-见 [`mini54_report.md`](mini54_report.md)。
+见 [`mini54_report.md`](../mini54_report.md)。
 
 估算费用：`dev20` 1.82 美元，`r5_hardsingle` 2.47 美元，`r4c` 3.81 美元（三个模型合计）。
 
@@ -90,8 +90,8 @@ flowchart LR
 
 ## 各轮的详细报告
 
-- 组合题的题目清单和结果：[`r4_composite_results.md`](r4_composite_results.md)，审计：[`r4_composite_audit.md`](r4_composite_audit.md)
-- 23 道难单 PR 题：[`summary.md`](../results/r5_hardsingle_gha_20261116_044739/_summary/summary.md)
-- 20 道开发题：[`summary.md`](../results/dev20_gha_20261116/_summary/summary.md)
-- 运行时的改动（命令监督、分阶段计时、异步判分）：[`runtime_v2.md`](runtime_v2.md)
-- 判分器和题目质量的审查：[`grading_review.md`](grading_review.md)
+- 组合题的题目清单和结果：[`r4_composite_results.md`](../r4_composite_results.md)，审计：[`r4_composite_audit.md`](../r4_composite_audit.md)
+- 23 道难单 PR 题：[`summary.md`](../../results/r5_hardsingle_gha_20261116_044739/_summary/summary.md)
+- 20 道开发题：[`summary.md`](../../results/dev20_gha_20261116/_summary/summary.md)
+- 运行时的改动（命令监督、分阶段计时、异步判分）：[`runtime_v2.md`](../runtime_v2.md)
+- 判分器和题目质量的审查：[`grading_review.md`](../grading_review.md)

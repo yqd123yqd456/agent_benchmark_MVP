@@ -4,9 +4,9 @@ A benchmark of real bug-fix tasks mined from merged pull requests of
 [tobymao/sqlglot](https://github.com/tobymao/sqlglot), run with
 [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) and graded automatically in Docker.
 
-**Current overview (2026-11-20, Chinese):** [`docs/project_overview.md`](docs/project_overview.md)
-covers the task definition, the run pipeline and the results of all rounds so far;
-[`docs/discussion_infra.md`](docs/discussion_infra.md) lists open questions and areas of improvement.
+**Current overview (2026-11-20, Chinese):** [`docs/discussion/`](docs/discussion/README.md) holds a
+one-page project overview (task definition, run pipeline, results of all rounds so far), a walk-through
+of the run infrastructure with its known gaps, a list of open questions, and likely interview questions.
 The status paragraph below describes the first validation stage only.
 
 **Status (2026-11-15):** small-scale validation only. Five development tasks are built and

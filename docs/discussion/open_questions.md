@@ -9,7 +9,7 @@
 
 - 每个模型每道题只有一次运行。组合题上 Luna 是 8/14，95% 区间 33–79%；Haiku 是 13/14，区间 69–99%。
 - 同一模型的单次结果会变。GPT-5.4 mini 有一轮被中止后整轮重跑，其中 pr7263 和 pr7631 第一次是
-  `functional_fail`，重跑后是 `resolved`，两次都是正常提交（[`mini54_report.md`](mini54_report.md)）。
+  `functional_fail`，重跑后是 `resolved`，两次都是正常提交（[`mini54_report.md`](../mini54_report.md)）。
 - 汇总里没有按题配对的模型比较，也没有重复运行之间的方差。
 
 想问：
@@ -63,6 +63,8 @@
 - 分片内严格串行，agent 容器和判分容器不同时运行。并行度完全靠分片数（上限 40）。
 - 每个分片都从头准备：装宿主依赖、克隆 sqlglot、构建基础镜像、构建任务镜像。没有镜像仓库，
   分片之间不共享镜像（`scripts/actions_shard.py` 的 `cmd_env` 和 `ensure_task`）。
+- 这部分固定开销每个分片约 100 秒，其中构建镜像不到 30 秒。所以问题主要不在耗时，在一致性和对外部服务的依赖。
+  各层的实现细节见 [`infra_implementation.md`](infra_implementation.md)。
 - 镜像一致性靠内容校验：比对基础镜像的依赖清单和隐藏材料的哈希。不同机器上构建出来的镜像 ID 不相同。
 - 每个分片在跑模型之前，每道题先用参考补丁完整判分一次，确认这台机器上判分器是对的。
 
@@ -102,7 +104,7 @@
 
 ## 7. 题目质量的已知缺口
 
-现状（细节见 [`grading_review.md`](grading_review.md) 和 [`r4_composite_audit.md`](r4_composite_audit.md)）：
+现状（细节见 [`grading_review.md`](../grading_review.md) 和 [`r4_composite_audit.md`](../r4_composite_audit.md)）：
 
 - 23 道难单 PR 题的提示是 AI 根据提交信息、参考补丁和测试起草的，没有人工审过。
 - 最早五道题里有四道，提示逐条公开了全部隐藏断言。只识别这些输入的特判补丁理论上能通过，没有实际构造过。
