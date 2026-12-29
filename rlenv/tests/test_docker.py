@@ -148,3 +148,44 @@ class EnvOnDocker(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ADAPTER_RUN = os.getenv("RLENV_ADAPTER_RUN")
+
+
+@unittest.skipUnless(HARNESS_RUN and ADAPTER_RUN, "set RLENV_HARNESS_RUN and RLENV_ADAPTER_RUN (two finished harness runs)")
+class HarnessThroughEnv(unittest.TestCase):
+    """The harness run that goes through SQLGlotEnv (rlenv/harness_env.yaml) must equal the plain harness run."""
+
+    def paths(self, run):
+        return ROOT / "runs" / run / "a" / "attempt1", ROOT / "results" / run / "a" / "attempt1" / TASK
+
+    def test_same_patch_tests_score_and_observations(self):
+        (run_a, res_a), (run_b, res_b) = self.paths(HARNESS_RUN), self.paths(ADAPTER_RUN)
+        pa, pb = (json.loads((r / "preds.json").read_text())[TASK]["model_patch"] for r in (run_a, run_b))
+        self.assertTrue(pb.strip())
+        self.assertEqual(pa, pb, "submitted patch differs")
+        self.assertEqual(json.loads((res_a / "test_results.json").read_text()), json.loads((res_b / "test_results.json").read_text()))
+        sa, sb = (json.loads((r / "score.json").read_text()) for r in (res_a, res_b))
+        keys = ("category", "resolved", "score", "f2p_passed", "p2p_not_passed", "patch_files_dropped")
+        self.assertEqual([sa[k] for k in keys], [sb[k] for k in keys])
+        ta, tb = (json.loads((r / TASK / f"{TASK}.traj.json").read_text()) for r in (run_a, run_b))
+        self.assertIn("rlenv.harness_adapter.HarnessEnvironment", json.dumps(tb["info"]["config"]))
+        self.assertNotIn("rlenv", json.dumps(ta["info"]["config"]))
+        obs = lambda t: [(int(m["extra"]["returncode"]), m["content"]) for m in t["messages"]   # noqa: E731
+                         if isinstance(m.get("extra"), dict) and "returncode" in m["extra"]]
+        oa, ob = obs(ta), obs(tb)
+        self.assertEqual([c for c, _ in oa], [c for c, _ in ob])
+        self.assertEqual(oa[1:], ob[1:])        # command 0 prints network error text; its return code is compared above
+        self.assertEqual(ta["info"]["exit_status"], tb["info"]["exit_status"])
+
+    def test_episode_was_recorded_by_the_environment(self):
+        files = sorted((ROOT / "runs" / ADAPTER_RUN / "rlenv_episodes").glob(f"{TASK}__*.jsonl"))
+        self.assertEqual(len(files), 1)
+        lines = tj.read_jsonl(files[0])
+        self.assertEqual(tj.validate(lines), [])
+        steps = [l for l in lines if l["type"] == "step"]
+        self.assertEqual(len(steps), len(scripted_commands()))
+        self.assertTrue(steps[-1]["terminated"])
+        self.assertEqual(lines[-1]["stop_reason"], "submitted")
+        self.assertEqual(rlenv_containers(), [])

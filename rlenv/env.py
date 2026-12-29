@@ -119,12 +119,14 @@ class SQLGlotEnv:
     def __init__(self, reward_type: str = "graded_score", max_steps: int = 40, wall_time: float = 900,
                  command_timeout: float = 180, lam: float = 1.0, cpus: str = "1", memory: str = "3g",
                  eval_workers: int = 2, eval_cpus: str | None = "2", eval_memory: str | None = "4g",
-                 eval_timeout: int = ev.DEFAULT_TIMEOUT, work_dir: str | Path | None = None, seed: int | None = None):
+                 eval_timeout: int = ev.DEFAULT_TIMEOUT, work_dir: str | Path | None = None, seed: int | None = None,
+                 container_seconds: int | None = None):
         if reward_type not in rw.REWARD_TYPES:
             raise ValueError(f"unknown reward type {reward_type!r}; choose one of {rw.REWARD_TYPES}")
         self.reward_type, self.lam = reward_type, lam
         self.max_steps, self.wall_time, self.command_timeout = max_steps, wall_time, command_timeout
         self.cpus, self.memory = cpus, memory
+        self.container_seconds = container_seconds if container_seconds is not None else int(wall_time + 3600)
         self.eval = {"workers": eval_workers, "cpus": eval_cpus, "memory": eval_memory, "timeout": eval_timeout}
         self.work_dir = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix="rlenv_"))
         self.tasks = load_tasks()
@@ -156,7 +158,7 @@ class SQLGlotEnv:
         env_args = [a for k, v in CONTAINER_ENV.items() for a in ("-e", f"{k}={v}")]
         p = subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "none", "--cpus", str(self.cpus),
                             "--memory", self.memory, "--pids-limit", "1024", "-w", "/testbed", *env_args, task["image"],
-                            "sleep", str(int(self.wall_time + 3600))], capture_output=True, text=True)
+                            "sleep", str(self.container_seconds)], capture_output=True, text=True)
         if p.returncode != 0:
             raise RuntimeError(f"could not start the task container for {task_id}: {p.stderr.strip()[-400:]}")
         self.container, self.task_id, self.done = name, task_id, False
@@ -169,32 +171,49 @@ class SQLGlotEnv:
         self.episode = tj.Episode(task_id=task_id, reward_type=self.reward_type, info=info, observation=prompt)
         return obs, info
 
-    def _exec(self, command: str) -> tuple[str, int, float]:
+    def _exec(self, command: str, supervised: bool = True, timeout: float | None = None) -> tuple[str, int, float, str]:
+        """Run one command in the task container. Returns (output, return code, seconds, exception text).
+
+        supervised=False runs `command` as given, with `timeout` as the host-side deadline; it is for a
+        caller that has already wrapped the command in the supervisor (rlenv.harness_adapter).
+        """
         t = time.time()
         env_args = [a for k, v in CONTAINER_ENV.items() for a in ("-e", f"{k}={v}")]
-        cmd = ["docker", "exec", "-w", "/testbed", *env_args, self.container, "bash", "-c",
-               supervised_command(command, self.command_timeout)]
+        inner = supervised_command(command, self.command_timeout) if supervised else command
+        deadline = self.command_timeout + 15 if supervised else (timeout or self.command_timeout)
+        cmd = ["docker", "exec", "-w", "/testbed", *env_args, self.container, "bash", "-c", inner]
+        exc = ""
         try:
-            p = subprocess.run(cmd, capture_output=True, timeout=self.command_timeout + 15)
-            out, code = (p.stdout + p.stderr).decode("utf-8", errors="replace"), p.returncode
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=deadline)
+            out, code = p.stdout.decode("utf-8", errors="replace"), p.returncode
         except subprocess.TimeoutExpired as e:
-            out = ((e.stdout or b"") + (e.stderr or b"")).decode("utf-8", errors="replace") + "\n[host deadline reached]"
-            code = 124
-        return out, code, time.time() - t
+            out = (e.stdout or b"").decode("utf-8", errors="replace")
+            if supervised:
+                out, code = out + "\n[host deadline reached]", 124
+            else:   # same shape as mini-swe-agent's DockerEnvironment on a host-side timeout
+                code, exc = -1, f"An error occurred while executing the command: {e}"
+        return out, code, time.time() - t, exc
 
-    def step(self, action: str) -> tuple[dict, float | None, bool, bool, dict]:
+    def step(self, action: str, *, supervised: bool = True, timeout: float | None = None,
+             grade: bool = True) -> tuple[dict, float | None, bool, bool, dict]:
+        """Run one shell command. With grade=False a submission ends the episode without grading
+        (reward None); the caller grades `last_patch` itself (used by the harness adapter)."""
         if self.done or not self.container:
             raise RuntimeError("the episode is over; call reset()")
         if time.time() - self.t0 >= self.wall_time:
             return self._truncate("wall_time", action)
-        output, code, seconds = self._exec(action)
+        output, code, seconds, exc = self._exec(action, supervised, timeout)
         self.steps += 1
         text = render_observation(output, code)
-        obs = {"text": text, "output": output, "returncode": code, "task_id": self.task_id}
+        obs = {"text": text, "output": output, "returncode": code, "task_id": self.task_id, "exception_info": exc}
         patch = submission_of(output, code)
         if patch is not None:
             self.last_patch = patch
-            reward, info = self.evaluate(patch)
+            if grade:
+                reward, info = self.evaluate(patch)
+            else:
+                reward, info = None, {"graded": False, "patch_bytes": len(patch),
+                                      "note": "submitted; graded by the caller with the benchmark grader"}
             info["stop_reason"] = "submitted"
             self.episode.add_step(action, text, code, reward, True, False, seconds)
             self._finish(info)
@@ -214,6 +233,11 @@ class SQLGlotEnv:
                 "rewards": {t: (0.0 if t != "requirement" or rw.requirements_of(self.task_id) else None) for t in rw.REWARD_TYPES}}
         self._finish(info)
         return obs, 0.0, False, True, info
+
+    def end_episode(self, reason: str = "ended_by_caller") -> None:
+        """End an unfinished episode without a submission (e.g. the caller's own step or cost limit)."""
+        if not self.done and self.episode is not None:
+            self._finish({"stop_reason": reason, "category": "no_submission", "resolved": False, "graded": False})
 
     def _finish(self, info: dict) -> None:
         self.done = True

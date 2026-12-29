@@ -10,6 +10,7 @@ on:
   push:
     paths:
       - "rlenv/**"
+      - "bench/round.py"
       - ".github/workflows/rlenv-check.yml"
 
 permissions:
@@ -45,10 +46,20 @@ jobs:
             --agent-workers 1 --agent-cpus 1 --agent-memory 3g \
             --eval-jobs 1 --eval-workers 2 --eval-cpus 2 --eval-memory 4g --step-limit 40 --wall-time 900
           cat runs/rlenv_parity/report.md
+      - name: The same harness run, with every command going through SQLGlotEnv (rlenv/harness_env.yaml)
+        env:
+          RLENV_EPISODE_DIR: ${{ github.workspace }}/runs/rlenv_adapter/rlenv_episodes
+        run: |
+          PYTHONPATH="$PWD" .venv/bin/python bench/round.py --run-id rlenv_adapter --instances sqlglot__pr9088 \
+            --condition a=scripted --scripted-config bench/configs/scripted_fix_pr9088.yaml --extra-config rlenv/harness_env.yaml \
+            --agent-workers 1 --agent-cpus 1 --agent-memory 3g \
+            --eval-jobs 1 --eval-workers 2 --eval-cpus 2 --eval-memory 4g --step-limit 40 --wall-time 900
+          cat runs/rlenv_adapter/report.md; tail -5 runs/rlenv_adapter/a/attempt1/agent.stdout.log
       - name: Environment checks on Docker, including parity with the harness run
         env:
           RUN_DOCKER_TESTS: "1"
           RLENV_HARNESS_RUN: rlenv_parity
+          RLENV_ADAPTER_RUN: rlenv_adapter
           RLENV_TEST_OUT: rlenv_test_out
         run: .venv/bin/python -m unittest rlenv.tests.test_docker -v
       - name: Convert the 300 stored final runs to the JSONL format
