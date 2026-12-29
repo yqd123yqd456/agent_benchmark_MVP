@@ -90,7 +90,24 @@ What the 300 stored benchmark runs say about these rewards
 - **Stored repeats carry little relative signal.** 71 of 77 task × model pairs that were run twice
   get the same `binary` reward both times, mostly from saturation of the stronger models.
 
-This analysis describes the reward signal under fixed policies. No policy was trained.
+**Multi-rollout experiment.** 8 rollouts of gpt-5.4-mini on each of the 14 composites, run through
+the environment (112 runs, all graded, about $18 of API cost). A group is the 8 rollouts of one
+task; a group whose rewards are all equal gives a group-relative method such as GRPO nothing to rank.
+
+| Reward | Groups with variance (of 14) | Mean within-group std | Runs with reward > 0 (of 112) |
+|---|---:|---:|---:|
+| `binary` | 0 | 0 | 0 |
+| `graded_score` | 11 | 0.085 | 24 |
+| `partial` | 13 | 0.131 | 57 |
+
+No rollout resolved its task, so the outcome reward carries no signal in any group, while
+`graded_score` separates rollouts in 11 of 14 from the same runs. Of the 57 runs that `partial`
+rewards, 33 break existing behaviour. The signal is coarse: about two distinct reward values per
+group.
+
+![within-task reward spread](analysis/reward/out/rollout_groups.png)
+
+These analyses describe the reward signal under fixed policies. No policy was trained.
 
 ## Split and sampling
 
@@ -179,7 +196,7 @@ The full procedure, from mining candidate PRs to the tables, is in
 | `hidden/<id>/` | Hidden tests, reference patch, test lists, validation runs |
 | `eval/` | Grader, grader self-check, unit tests |
 | `rlenv/` | RL environment: episode API, rewards, trajectories, split, sampling, harness adapter |
-| `analysis/reward/` | Offline reward analysis and its report |
+| `analysis/reward/` | Reward analysis (stored runs and multi-rollout experiment) and its report |
 | `bench/` | mini-swe-agent configuration, round runner, command supervisor, monitor |
 | `scripts/`, `.github/workflows/` | Image builds, round launchers, sharded GitHub Actions matrix and aggregation |
 | `runs/`, `results/`, `logs/` | Raw evidence: trajectories, patches, per-test results, logs |
@@ -188,9 +205,8 @@ The full procedure, from mining candidate PRs to the tables, is in
 
 ## Next steps
 
-- **Multi-rollout experiment.** 8 rollouts of gpt-5.4-mini on each of the 14 composites through the
-  environment, to measure within-group reward variance per reward (the quantity a group-relative
-  method such as GRPO depends on). In progress.
+- **More rollout groups.** The multi-rollout experiment covers one model and the 14 composites.
+  Next: the 28 single-PR tasks with two or more target tests, and a second policy.
 - **Trainer integration.** The environment has not been connected to a training loop; no policy
   update has been run on it.
 - **Throughput.** Grading takes 20–110 s per episode and parallelism is checked with four

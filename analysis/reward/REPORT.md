@@ -1,8 +1,9 @@
 # Reward design: what the stored results say
 
 Offline analysis of the 300 final benchmark records (100 tasks x GPT-5.4 mini, GPT-6 Luna, Claude
-Haiku 5.5) and of the 77 task x model pairs that were run twice. No model and no container was run
-for this analysis; every number is recomputed from the stored grader output by
+Haiku 5.5) and of the 77 task x model pairs that were run twice (findings 1 to 4), followed by a
+multi-rollout experiment run for this question (findings 5 to 7). Findings 1 to 4 use stored results
+only; every number is recomputed from the stored grader output by
 `python analysis/reward/analyze.py` (tables: `out/tables.md`, per record: `out/rewards_per_record.csv`).
 
 It answers a narrow question: **for a fixed policy, how sparse is each reward and does it
@@ -100,19 +101,70 @@ Luna, 32 Haiku). A group whose runs get the same reward gives no relative signal
   runs resolved); for mini half of the constant groups are "both failed".
 - No group gains variance from `graded_score`. One mini group (`pr7394`) gains variance under
   `partial`, and only because one of its two runs passed the target test while regressing.
-- Two runs per group, different batches and machines, and no composite task: this is a preview of
-  what a multi-rollout experiment would measure, not a substitute for it.
+- Two runs per group, different batches and machines, and no composite task: this is why the
+  multi-rollout experiment below was run.
 
-## What this means for the multi-rollout experiment
+## Multi-rollout experiment: 8 rollouts per composite task
 
-1. Use GPT-5.4 mini as the policy. Luna and Haiku are too close to the ceiling for their groups to
-   have variance on these tasks.
-2. Put the composite tasks at the centre. They are the only tasks where the rewards differ by
-   construction, and they have no repeated runs yet.
-3. Among single-PR tasks, prefer the 28 with two or more target tests; on the other 58 every reward
-   is the same function.
-4. Report `graded_score` and a regression-aware `requirement` reward as the candidates; keep plain
-   `partial` as the cautionary baseline.
+Round `r6_rollouts_gha_20261229_054939`: the 14 composite tasks x 8 independent rollouts of GPT-5.4
+mini = 112 runs, every episode run through `rlenv.SQLGlotEnv` (prompt, limits and grader of the
+composite pilot). All 112 runs have a valid grader result; there was no infrastructure failure and
+no budget stop. Estimated API cost $17.62. The environment wrote 112 episode files (3,830 steps, all
+valid). Numbers below come from `python analysis/reward/rollouts.py` (`out/rollouts.md`, per run:
+`out/rollouts_per_run.csv`).
+
+![within-task spread](out/rollout_groups.png)
+
+A group is the 8 rollouts of one task. A group in which all 8 rewards are equal gives a
+group-relative method (GRPO and similar) nothing to rank.
+
+| Reward | Groups with variance (of 14) | Mean within-group std | Runs with reward > 0 (of 112) | Cost per group with variance |
+|---|---|---|---|---|
+| `binary` | 0 | 0 | 0 | - |
+| `graded_score` | 11 | 0.085 | 24 | $1.60 |
+| `requirement`, 0 on regression | 9 | 0.103 | 22 | $1.96 |
+| `partial` | 13 | 0.131 | 57 | $1.36 |
+| `regression_aware` | 14 | 0.439 | 24 (55 negative) | $1.26 |
+
+### 5. Under the outcome reward the whole experiment carries no signal
+
+No rollout resolved its task (0 of 112), so `binary` is 0 everywhere and all 14 groups are constant.
+For this policy on these tasks, an outcome-only reward would have spent the full budget without one
+informative group. `graded_score` gives variance in 11 of 14 groups from the same runs.
+
+### 6. Most of the extra signal in `partial` comes from patches that break something
+
+56 of the 112 runs regress existing behaviour. `partial` is positive in 57 runs, `graded_score` in 24:
+the 33 runs in between pass some target tests while breaking others. One run (`w6987_6991`, rollout 3)
+passes all 4 target tests and regresses; `partial` pays it 1.0. The two groups that `partial` has and
+`graded_score` lacks (`w6650_6671`, `w8667_8674`) consist only of regressing or empty patches.
+
+`regression_aware` has variance in every group, but its spread is mostly the penalty: it separates
+regressing from non-regressing runs by a full point and target-test progress by fractions. Whether
+that is the ranking one wants depends on how the penalty is weighted against progress; this
+experiment does not settle it.
+
+### 7. The signal that is there is coarse
+
+Under `graded_score` a group has 2.1 distinct reward values on average and 3 groups have one. The
+largest spread is on `w6728_6679` (0 to 0.8). Three groups have no variance under `graded_score`:
+`w6807_6814` (no target test passed in any rollout), `w6650_6671` and `w8667_8674`.
+
+16 of the 112 runs end with an empty patch after repeated output-format errors, not after an attempt
+at the task. They count as reward 0 like any other failure; a training setup would want to treat
+them separately.
+
+### Comparison with the earlier single run
+
+The earlier single run per task (composite pilot, six weeks before) resolved 1 of these 14 tasks and
+had a mean `graded_score` of 0.185; the 112 rollouts resolve none and average 0.068. Per task, the
+earlier result lies within the range of the 8 rollouts except for `w6728_6679` (5 of 5 earlier, at
+most 4 of 5 now).
+The two rounds differ in date and in execution path (the earlier one ran the harness directly, this
+one through the environment), and no control ran the old path on the same day. Run-to-run variance,
+a change on the provider's side and the execution path cannot be separated from these data. The
+path itself is checked for equal commands, patches and per-test results on scripted and replayed
+runs (`rlenv/README.md`).
 
 ## Limits
 
@@ -123,5 +175,7 @@ Luna, 32 Haiku). A group whose runs get the same reward gives no relative signal
 - Target tests are test methods. One method can hold many assertions, so "1 of 1" hides partial
   progress inside the method.
 - All tasks were seen during development; there is no held-out split.
+- The multi-rollout round covers one model and the 14 composite tasks only: 8 rollouts per group, no
+  single-PR task, no second model.
 - Sparsity and variance of a reward under a fixed policy are properties of the signal. Whether a
-  denser signal is a better training signal is not tested here.
+  denser signal is a better training signal is not tested here; no policy was trained.

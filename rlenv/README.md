@@ -100,5 +100,6 @@ The Docker checks run in `.github/workflows/rlenv-check.yml` on every push that 
 
 ## Not included
 
-Per-step (shaped) rewards, snapshot/restore of an episode, vectorised environments, any policy
-training, and any new model run. Windows without WSL cannot build the task images.
+Per-step (shaped) rewards, snapshot/restore of an episode, vectorised environments and any policy
+training. The one model experiment run through this environment is the multi-rollout round
+(14 composite tasks x 8 rollouts, `analysis/reward/REPORT.md`). Windows without WSL cannot build the task images.
