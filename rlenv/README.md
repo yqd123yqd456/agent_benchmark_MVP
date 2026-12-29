@@ -23,7 +23,7 @@ env.close()
 | `reset(task_id=None, tier=None)` | starts a fresh, network-less container from the task image; returns the task text |
 | `step(action)` | runs one shell command (180 s deadline); returns `obs, reward, terminated, truncated, info` |
 | `evaluate(patch, task_id=None)` | grades a patch with the benchmark grader in a fresh container; returns `(reward, info)` |
-| `sample_task(tier=None, kind=None)` | seeded draw from the 100 tasks (`normal` / `hard` / `composite`) |
+| `sample_task(tier, kind, split=, mode=)` | seeded draw; `split`: `train` / `held_out`; `mode`: `uniform`, `stratified`, `difficulty` (experimental) |
 | `export_trajectory(path)` | writes the episode as JSONL |
 | `close()` | removes the container |
 
@@ -44,6 +44,27 @@ python -m rlenv.trajectory --out trajectories          # the 300 final records
 python -m rlenv.trajectory --out trajectories --all    # all 439 stored records
 ```
 
+## Training / held-out split and sampling
+
+`rlenv/splits/policy_split_v1.json` (rule and seed in `rlenv/split.py`) freezes 69 training and 31
+held-out tasks, stratified by tier. Tasks that share an upstream PR are on the same side: a composite
+task and the single-PR task made from one of its member PRs are never split. "Held out" means held
+out from policy training. All 100 tasks were used while the benchmark was developed, so this is not
+an unseen test set.
+
+`sample_task(mode="difficulty")` weights tasks by p(1-p) of their recorded solve rate
+(`rlenv/sampling.py`). It is experimental: most tasks have 3 to 6 stored runs, and the rates describe
+the three benchmark models, not a new policy. It is refused on anything but `split="train"`, so
+held-out outcomes cannot steer sampling.
+
+## Running the benchmark harness through the environment
+
+`rlenv/harness_env.yaml` makes mini-swe-agent use `rlenv.harness_adapter.HarnessEnvironment`: the
+harness keeps its model client, prompt, limits and grading, while container start, every command and
+the submission rule go through `SQLGlotEnv.reset()` / `step()`. Each episode is also written as JSONL
+when `RLENV_EPISODE_DIR` is set. A round manifest enables it with
+`"agent_extra_configs": ["rlenv/harness_env.yaml"]` (see `tasks/rounds/r6_composite_rollouts.json`).
+
 ## Differences from the benchmark harness
 
 - The harness counts model calls, and one call may contain several commands. The environment counts
@@ -59,10 +80,23 @@ python -m unittest rlenv.tests.test_rewards rlenv.tests.test_offline     # no Do
 ```
 
 The Docker checks run in `.github/workflows/rlenv-check.yml` on every push that touches `rlenv/`:
-the harness's scripted agent and the same commands through `SQLGlotEnv` must give the same
-submitted patch, the same per-test results, the same score and the same observations; plus empty
-submission, failed submit, command deadline, step limit and the reference patch. All on
-`sqlglot__pr9088` only.
+
+- `sqlglot__pr9088`: the harness's scripted agent, the same commands through `SQLGlotEnv`, and the
+  harness run routed through `SQLGlotEnv` must all give the same submitted patch, per-test results,
+  score and observations; plus empty submission, failed submit, command deadline, step limit and the
+  reference patch.
+- Replay of three stored model runs, one per tier (`sqlglot__pr8025`, `sqlglot__pr8574`,
+  `sqlglot__w6987_6991`): their commands go through `SQLGlotEnv` and must reproduce the stored patch
+  and the stored per-test results.
+- Four environments in parallel: no episode sees another's files, results are independent, and
+  `reset()` / `close()` leave no container behind.
+
+## Known limits
+
+- Grading takes 20 to 110 seconds per episode (a full test run in a fresh container). It bounds the
+  throughput of any training loop built on this environment.
+- Parallelism was checked with four environments on one 4-CPU machine, not at training scale.
+- Parity was checked on four tasks, not on all 100.
 
 ## Not included
 
