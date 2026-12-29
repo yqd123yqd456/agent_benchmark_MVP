@@ -1,0 +1,107 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 7e38801..71bd5b4 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -247,9 +247,6 @@ class PythonExecutor:
+         projections = self.generate_tuple(step.projections)
+ 
+         for reader in table_iter:
+-            if len(sink) >= step.limit:
+-                break
+-
+             if condition and not context.eval(condition):
+                 continue
+ 
+@@ -258,7 +255,7 @@ class PythonExecutor:
+             else:
+                 sink.append(reader.row)
+ 
+-        return sink
++        return self._apply_limit_offset(sink, step)
+ 
+     def static(self):
+         return self.context({}), [RowReader(())]
+@@ -467,8 +464,6 @@ class PythonExecutor:
+                     add_row()
+                     group = key
+                     start = end - 2
+-                if len(table.rows) >= step.limit:
+-                    break
+                 if i == length - 1:
+                     context.set_range(start, end - 1)
+                     add_row()
+@@ -480,7 +475,7 @@ class PythonExecutor:
+ 
+         if step.projections or step.condition:
+             return self.scan(step, context)
+-        return context
++        return self.context({step.name: self._apply_limit_offset(table, step)})
+ 
+     def sort(self, step, context):
+         projections = self.generate_tuple(step.projections)
+@@ -498,10 +493,7 @@ class PythonExecutor:
+         )
+         sort_ctx.sort(self.generate_tuple(step.key))
+ 
+-        if not math.isinf(step.limit):
+-            sort_ctx.table.rows = sort_ctx.table.rows[0 : step.limit]
+-
+-        rows = sort_ctx.table.rows
++        rows = self._apply_limit_offset(sort_ctx.table, step).rows
+ 
+         if projection_columns:
+             rows = [row[len(context.columns) : len(all_columns)] for row in rows]
+@@ -509,6 +501,14 @@ class PythonExecutor:
+         output = Table(projection_columns or context.columns, rows=rows)
+         return self.context({step.name: output})
+ 
++    def _apply_limit_offset(self, table, step):
++        offset = getattr(step, "offset", 0) or 0
++        limit = step.limit
++        rows = table.rows[offset:]
++        if not math.isinf(limit):
++            rows = rows[:limit]
++        return Table(table.columns, rows=rows, column_range=table.column_range)
++
+     def set_operation(self, step, context):
+         left = context.tables[step.left]
+         right = context.tables[step.right]
+@@ -538,10 +538,7 @@ class PythonExecutor:
+         else:
+             sink.rows = left.rows + right.rows
+ 
+-        if not math.isinf(step.limit):
+-            sink.rows = sink.rows[0 : step.limit]
+-
+-        return self.context({step.name: sink})
++        return self.context({step.name: self._apply_limit_offset(sink, step)})
+ 
+ 
+ class Python(Dialect):
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index 59e1639..f36cbee 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -237,10 +237,14 @@ class Step:
+             step = distinct
+ 
+         limit: exp.Limit | None = expression.args.get("limit")
++        offset: exp.Offset | None = expression.args.get("offset")
+ 
+         if limit is not None:
+             step.limit = int(limit.text("expression"))
+ 
++        if offset is not None:
++            step.offset = int(offset.text("expression"))
++
+         return step
+ 
+     def __init__(self) -> None:
+@@ -249,6 +253,7 @@ class Step:
+         self.dependents: set[Step] = set()
+         self.projections: Sequence[exp.Expr] = []
+         self.limit: float = math.inf
++        self.offset: int = 0
+         self.condition: exp.Expr | None = None
+ 
+     def add_dependency(self, dependency: Step) -> None:

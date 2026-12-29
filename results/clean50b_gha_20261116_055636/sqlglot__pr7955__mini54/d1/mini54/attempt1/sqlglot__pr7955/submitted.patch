@@ -1,0 +1,48 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 2bb5e82..4aa92e9 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -373,12 +373,38 @@ class PythonExecutor:
+ 
+         sink = self.table(left.columns)
+ 
+-        if issubclass(step.op, exp.Intersect):
+-            sink.rows = list(set(left.rows).intersection(set(right.rows)))
++        if issubclass(step.op, exp.Union):
++            if step.distinct:
++                seen = set()
++                sink.rows = []
++                for row in left.rows + right.rows:
++                    if row not in seen:
++                        seen.add(row)
++                        sink.rows.append(row)
++            else:
++                sink.rows = left.rows + right.rows
++        elif issubclass(step.op, exp.Intersect):
++            right_counts = collections.Counter(right.rows)
++            sink.rows = []
++            if step.distinct:
++                seen = set()
++                for row in left.rows:
++                    if right_counts[row] and row not in seen:
++                        sink.rows.append(row)
++                        seen.add(row)
++            else:
++                for row in left.rows:
++                    if right_counts[row]:
++                        sink.rows.append(row)
++                        right_counts[row] -= 1
+         elif issubclass(step.op, exp.Except):
+-            sink.rows = list(set(left.rows).difference(set(right.rows)))
+-        elif issubclass(step.op, exp.Union) and step.distinct:
+-            sink.rows = list(set(left.rows).union(set(right.rows)))
++            right_counts = collections.Counter(right.rows)
++            sink.rows = []
++            for row in left.rows:
++                if right_counts[row]:
++                    right_counts[row] -= 1
++                else:
++                    sink.rows.append(row)
+         else:
+             sink.rows = left.rows + right.rows
+ 

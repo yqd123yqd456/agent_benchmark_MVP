@@ -2,25 +2,25 @@
 
 clean50 batch B: 20 single-PR development tasks x Luna / Haiku / GPT-5.4 mini = 60 runs. Development tasks, not a held-out benchmark. One run per model and task.
 
-Generated 2026-11-16T06:07:39Z; manifest `tasks/rounds/clean50_b_actions.json`; code ['ba731a4481f80b4bf030002fbd5a82ecf2584671']; grader ['1.4'].
+Generated 2026-12-29T00:38:12Z; manifest `tasks/rounds/clean50_b_actions.json`; code ['ba731a4481f80b4bf030002fbd5a82ecf2584671']; grader ['1.4'].
 
 ## Completeness (not the workflow colour)
 
 - Expected: 20 tasks x 3 conditions = 60 combinations (60 unique in the assignment)
-- With a record: 54; with a valid model score: **54**
+- With a record: 60; with a valid model score: **60**
 - Budget stops: none
 - Infrastructure failures: none
-- Missing: ['sqlglot__pr7656__haiku', 'sqlglot__pr9043__luna', 'sqlglot__pr9043__haiku', 'sqlglot__pr7955__mini54', 'sqlglot__pr8219__mini54', 'sqlglot__pr8221__luna']
-- Needs rerun: ['sqlglot__pr7656__haiku', 'sqlglot__pr9043__luna', 'sqlglot__pr9043__haiku', 'sqlglot__pr7955__mini54', 'sqlglot__pr8219__mini54', 'sqlglot__pr8221__luna']; duplicate valid results: none
-- Complete: **no**
+- Missing: none
+- Needs rerun: none; duplicate valid results: none
+- Complete: **yes**
 
 ## Per model
 
 | condition | model | expected | valid_scores | resolved | model_failure | mean_score_over_valid | budget_exceeded | infra_error | missing | ended_by_step_or_time_limit | exit_statuses | api_retry_log_lines | api_cost_usd_estimate | prompt_tokens | completion_tokens | agent_seconds | eval_seconds |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| luna | openai/gpt-6-luna | 20 | 18 | 18 | 0 | 1.0 | 0 | 0 | 2 | 0 | {'None': 2, 'Submitted': 18} | 0 | 0.116981 | 3326148 | 91264 | 1804.6 | 465.7 |
-| haiku | anthropic/claude-haiku-5-5 | 20 | 18 | 18 | 0 | 1.0 | 0 | 0 | 2 | 0 | {'None': 2, 'Submitted': 18} | 0 | 0.106118 | 2261782 | 100771 | 1401.6 | 466.1 |
-| mini54 | openai/gpt-5.4-mini | 20 | 18 | 8 | 10 | 0.4444 | 0 | 0 | 2 | 0 | {'None': 2, 'RepeatedFormatError': 2, 'Submitted': 16} | 0 | 0.749142 | 3064974 | 67403 | 776.1 | 458.0 |
+| luna | openai/gpt-6-luna | 20 | 20 | 19 | 1 | 0.95 | 0 | 0 | 0 | 0 | {'Submitted': 20} | 0 | 0.136579 | 3941945 | 105346 | 2136.5 | 556.6 |
+| haiku | anthropic/claude-haiku-5-5 | 20 | 20 | 20 | 0 | 1.0 | 0 | 0 | 0 | 0 | {'Submitted': 20} | 0 | 0.14099 | 3308476 | 131852 | 1775.0 | 550.4 |
+| mini54 | openai/gpt-5.4-mini | 20 | 20 | 9 | 11 | 0.45 | 0 | 0 | 0 | 0 | {'RepeatedFormatError': 2, 'Submitted': 18} | 0 | 0.815575 | 3296599 | 73272 | 874.8 | 516.0 |
 
 Infrastructure errors, budget stops and missing runs are not model failures. Estimates from litellm's price table and the token usage reported by the providers, including per-run access checks and every attempt. Not a provider invoice.
 
@@ -30,7 +30,7 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 
 | tier | luna | haiku | mini54 |
 |---|---|---|---|
-| - | 18/18 | 18/18 | 8/18 |
+| - | 19/20 | 20/20 | 9/20 |
 
 ## Per task and model
 
@@ -46,7 +46,7 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 | sqlglot__pr7405 |  | - | 1 | haiku | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 8 | 0.003906 | 68617 | 3607 | 40.6 | 16.72 | 23.8 | 22.2 | d1 | completed |
 | sqlglot__pr7405 |  | - | 1 | mini54 | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 6 | 0.012424 | 28310 | 1176 | 17.0 | 11.99 | 4.94 | 23.4 | d1 | completed |
 | sqlglot__pr7656 |  | - | 5 | luna | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 28 | 0.018109 | 739235 | 11489 | 168.8 | 149.24 | 19.01 | 26.8 | d1 | completed |
-| sqlglot__pr7656 |  | - | 5 | haiku | missing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sqlglot__pr7656 |  | - | 5 | haiku | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 17 | 0.012685 | 321068 | 11743 | 97.0 | 55.23 | 41.7 | 26.3 | d1 | completed |
 | sqlglot__pr7656 |  | - | 5 | mini54 | model_failure | functional_fail | 0.0 | 0/1 | 0 | 0 | Submitted | 1 | 20 | 0.077994 | 362106 | 6924 | 67.2 | 56.57 | 9.85 | 27.3 | d1 | completed |
 | sqlglot__pr7665 |  | - | 12 | luna | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 11 | 0.006623 | 145588 | 6009 | 83.0 | 74.97 | 7.94 | 36.6 | d1 | completed |
 | sqlglot__pr7665 |  | - | 12 | haiku | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 4 | 0.002187 | 25629 | 1753 | 12.5 | 9.17 | 3.35 | 36.5 | d1 | completed |
@@ -65,7 +65,7 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 | sqlglot__pr7791 |  | - | 3 | mini54 | model_failure | empty_patch | 0.0 | 0/1 |  | 0 | RepeatedFormatError | 1 | 18 | 0.052272 | 192598 | 5709 | 53.4 | 47.08 | 6.12 |  | d1 | completed |
 | sqlglot__pr7955 |  | - | 15 | luna | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 11 | 0.00415 | 84385 | 3791 | 116.3 | 48.93 | 67.27 | 36.6 | d1 | completed |
 | sqlglot__pr7955 |  | - | 15 | haiku | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 7 | 0.002961 | 39146 | 3022 | 83.0 | 18.57 | 64.37 | 36.1 | d1 | completed |
-| sqlglot__pr7955 |  | - | 15 | mini54 | missing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sqlglot__pr7955 |  | - | 15 | mini54 | model_failure | functional_fail | 0.0 | 0/1 | 0 | 0 | Submitted | 1 | 9 | 0.026185 | 79129 | 2465 | 30.5 | 22.47 | 7.95 | 36.0 | d1 | completed |
 | sqlglot__pr8025 |  | - | 7 | luna | resolved | resolved | 1.0 | 2/2 | 0 | 0 | Submitted | 1 | 13 | 0.005811 | 124240 | 5793 | 90.3 | 67.8 | 22.45 | 21.1 | d1 | completed |
 | sqlglot__pr8025 |  | - | 7 | haiku | resolved | resolved | 1.0 | 2/2 | 0 | 0 | Submitted | 1 | 5 | 0.003731 | 44013 | 3674 | 76.2 | 18.45 | 57.73 | 21.7 | d1 | completed |
 | sqlglot__pr8025 |  | - | 7 | mini54 | resolved | resolved | 1.0 | 2/2 | 0 | 0 | Submitted | 1 | 9 | 0.028452 | 60418 | 3668 | 31.2 | 27.21 | 3.98 | 20.9 | d1 | completed |
@@ -77,8 +77,8 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 | sqlglot__pr8158 |  | - | 17 | mini54 | model_failure | functional_fail | 0.0 | 0/1 | 0 | 0 | Submitted | 1 | 13 | 0.041949 | 140832 | 4113 | 42.0 | 33.05 | 8.87 | 33.0 | d1 | completed |
 | sqlglot__pr8219 |  | - | 18 | luna | resolved | resolved | 1.0 | 2/2 | 0 | 0 | Submitted | 1 | 16 | 0.00875 | 274483 | 5726 | 147.4 | 71.85 | 75.41 | 21.7 | d1 | completed |
 | sqlglot__pr8219 |  | - | 18 | haiku | resolved | resolved | 1.0 | 2/2 | 0 | 0 | Submitted | 1 | 14 | 0.013564 | 286521 | 14274 | 148.5 | 70.04 | 78.42 | 21.6 | d1 | completed |
-| sqlglot__pr8219 |  | - | 18 | mini54 | missing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sqlglot__pr8221 |  | - | 19 | luna | missing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sqlglot__pr8219 |  | - | 18 | mini54 | resolved | resolved | 1.0 | 2/2 | 0 | 0 | Submitted | 1 | 12 | 0.040248 | 152496 | 3404 | 68.2 | 28.83 | 39.13 | 22.0 | d1 | completed |
+| sqlglot__pr8221 |  | - | 19 | luna | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 15 | 0.008427 | 246822 | 5915 | 128.5 | 72.87 | 55.49 | 28.9 | d1 | completed |
 | sqlglot__pr8221 |  | - | 19 | haiku | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 29 | 0.019759 | 626761 | 17931 | 155.4 | 91.58 | 63.63 | 29.9 | d1 | completed |
 | sqlglot__pr8221 |  | - | 19 | mini54 | model_failure | functional_fail | 0.0 | 0/1 | 0 | 0 | Submitted | 1 | 23 | 0.070401 | 351342 | 5898 | 80.0 | 58.33 | 21.49 | 29.1 | d1 | completed |
 | sqlglot__pr8247 |  | - | 8 | luna | resolved | resolved | 1.0 | 1/1 | 0 | 0 | Submitted | 1 | 13 | 0.004267 | 108349 | 3465 | 73.2 | 50.51 | 22.45 | 21.6 | d1 | completed |
@@ -93,8 +93,8 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 | sqlglot__pr8879 |  | - | 14 | luna | resolved | resolved | 1.0 | 4/4 | 0 | 0 | Submitted | 1 | 13 | 0.004202 | 97419 | 3854 | 59.5 | 49.73 | 9.68 | 36.4 | d1 | completed |
 | sqlglot__pr8879 |  | - | 14 | haiku | resolved | resolved | 1.0 | 4/4 | 0 | 0 | Submitted | 1 | 9 | 0.002853 | 58717 | 2438 | 46.8 | 15.79 | 30.96 | 36.0 | d1 | completed |
 | sqlglot__pr8879 |  | - | 14 | mini54 | model_failure | fail_and_regression | 0.0 | 2/4 | 15 | 0 | Submitted | 1 | 10 | 0.022044 | 76148 | 1888 | 26.0 | 20.27 | 5.64 | 39.7 | d1 | completed |
-| sqlglot__pr9043 |  | - | 11 | luna | missing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sqlglot__pr9043 |  | - | 11 | haiku | missing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sqlglot__pr9043 |  | - | 11 | luna | model_failure | functional_fail | 0.0 | 0/3 | 0 | 0 | Submitted | 1 | 19 | 0.011171 | 368975 | 8167 | 203.4 | 102.09 | 100.91 | 62.0 | d1 | completed |
+| sqlglot__pr9043 |  | - | 11 | haiku | resolved | resolved | 1.0 | 3/3 | 0 | 0 | Submitted | 1 | 25 | 0.022187 | 725626 | 19338 | 276.4 | 93.23 | 183.0 | 58.0 | d1 | completed |
 | sqlglot__pr9043 |  | - | 11 | mini54 | model_failure | functional_fail | 0.0 | 0/3 | 0 | 0 | Submitted | 1 | 10 | 0.039558 | 130702 | 3446 | 66.2 | 27.18 | 38.95 | 63.4 | d1 | completed |
 
 ## Tasks on which the models differ
@@ -102,14 +102,14 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 - sqlglot__pr7718: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'fail_and_regression'}
 - sqlglot__pr7791: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'empty_patch'}
 - sqlglot__pr7281: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'regression'}
-- sqlglot__pr7656: {'luna': 'resolved', 'haiku': 'missing', 'mini54': 'functional_fail'}
+- sqlglot__pr7656: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'functional_fail'}
 - sqlglot__pr8467: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'functional_fail'}
+- sqlglot__pr9043: {'luna': 'functional_fail', 'haiku': 'resolved', 'mini54': 'functional_fail'}
 - sqlglot__pr7737: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'empty_patch'}
 - sqlglot__pr8879: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'fail_and_regression'}
-- sqlglot__pr7955: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'missing'}
+- sqlglot__pr7955: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'functional_fail'}
 - sqlglot__pr8158: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'functional_fail'}
-- sqlglot__pr8219: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'missing'}
-- sqlglot__pr8221: {'luna': 'missing', 'haiku': 'resolved', 'mini54': 'functional_fail'}
+- sqlglot__pr8221: {'luna': 'resolved', 'haiku': 'resolved', 'mini54': 'functional_fail'}
 
 ## Patches to review by hand
 
@@ -124,10 +124,13 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 - sqlglot__pr7281__luna: resolved here but not by every model
 - sqlglot__pr7656__mini54: category functional_fail
 - sqlglot__pr7656__luna: resolved here but not by every model
+- sqlglot__pr7656__haiku: resolved here but not by every model
 - sqlglot__pr8467__haiku: resolved here but not by every model
 - sqlglot__pr8467__mini54: category functional_fail
 - sqlglot__pr8467__luna: resolved here but not by every model
 - sqlglot__pr9043__mini54: category functional_fail
+- sqlglot__pr9043__luna: category functional_fail
+- sqlglot__pr9043__haiku: resolved here but not by every model
 - sqlglot__pr7737__haiku: resolved here but not by every model
 - sqlglot__pr7737__mini54: category empty_patch; exit status RepeatedFormatError
 - sqlglot__pr7737__luna: resolved here but not by every model
@@ -136,21 +139,21 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 - sqlglot__pr8879__haiku: resolved here but not by every model
 - sqlglot__pr7955__luna: resolved here but not by every model
 - sqlglot__pr7955__haiku: resolved here but not by every model
+- sqlglot__pr7955__mini54: category functional_fail
 - sqlglot__pr8158__mini54: category functional_fail
 - sqlglot__pr8158__luna: resolved here but not by every model
 - sqlglot__pr8158__haiku: resolved here but not by every model
-- sqlglot__pr8219__luna: resolved here but not by every model
-- sqlglot__pr8219__haiku: resolved here but not by every model
 - sqlglot__pr8221__haiku: resolved here but not by every model
 - sqlglot__pr8221__mini54: category functional_fail
+- sqlglot__pr8221__luna: resolved here but not by every model
 
 ## Measured
 
-- Max overlapping shards: 15; max overlapping agents: 17
-- First shard start 2026-11-16T05:58:06Z, last shard end 2026-11-16T06:07:00Z: 534 s
-- Shard time: sum 6424 s, longest 533 s
-- Preparation (sum over shards): environment 582.4 s, base images 387.8 s, task images 39.0 s, reference checks 380.3 s
-- API cost estimate: runs $0.972241, pre-launch model checks $0.000241; sum of run budgets $21.0
+- Max overlapping shards: 20; max overlapping agents: 17
+- First shard start 2026-11-16T05:58:06Z, last shard end 2026-11-16T06:14:16Z: 971 s
+- Shard time: sum 9763 s, longest 969 s
+- Preparation (sum over shards): environment 822.2 s, base images 552.9 s, task images 58.8 s, reference checks 558.6 s
+- API cost estimate: runs $1.093144, pre-launch model checks $0.000241; sum of run budgets $21.0
 - Shard time runs from the start of environment preparation to the shard's last step; runner queueing, checkout and the plan/precheck/aggregate jobs are not included. Overlap is computed from recorded start/end times.
 
 ## Shards
@@ -162,13 +165,18 @@ No size tier is recorded in the task files of this batch; see tasks/rounds/clean
 | d1 | 2 | 1 | 3 | 419 | 4 | 15.3 | 37.6 | 23.1 | 1.9 | 22.3 | 1 | 0 | True | 92.1 |
 | d1 | 3 | 1 | 3 | 432 | 4 | 15.6 | 35.7 | 27.6 | 3.2 | 21.1 | 1 | 0 | True | 88.6 |
 | d1 | 4 | 1 | 3 | 525 | 4 | 15.3 | 36.4 | 21.8 | 1.9 | 23.4 | 1 | 0 | True | 92.1 |
+| d1 | 5 | 1 | 3 | 597 | 4 | 15.6 | 43.7 | 35.1 | 3.8 | 26.5 | 1 | 0 | True | 88.6 |
 | d1 | 6 | 1 | 3 | 369 | 4 | 15.6 | 43.5 | 33.9 | 3.8 | 24.3 | 1 | 0 | True | 88.6 |
 | d1 | 7 | 1 | 3 | 409 | 4 | 15.3 | 35.0 | 21.2 | 1.9 | 21.3 | 1 | 0 | True | 92.1 |
 | d1 | 8 | 1 | 3 | 345 | 4 | 15.3 | 37.4 | 22.1 | 1.9 | 21.9 | 1 | 0 | True | 92.1 |
 | d1 | 9 | 1 | 3 | 475 | 4 | 15.3 | 39.0 | 24.1 | 2.0 | 23.5 | 1 | 0 | True | 92.0 |
 | d1 | 10 | 1 | 3 | 494 | 4 | 15.6 | 39.3 | 30.3 | 3.7 | 26.0 | 1 | 0 | True | 88.6 |
+| d1 | 11 | 1 | 3 | 969 | 4 | 15.6 | 63.0 | 33.2 | 4.3 | 58.9 | 1 | 0 | True | 88.6 |
 | d1 | 12 | 1 | 3 | 412 | 4 | 15.6 | 50.2 | 30.4 | 4.2 | 36.6 | 1 | 0 | True | 88.6 |
 | d1 | 13 | 1 | 3 | 479 | 4 | 15.3 | 37.2 | 23.8 | 1.9 | 21.2 | 1 | 0 | True | 92.1 |
 | d1 | 14 | 1 | 3 | 395 | 4 | 15.3 | 38.0 | 24.2 | 2.0 | 36.3 | 1 | 0 | True | 92.0 |
+| d1 | 15 | 1 | 3 | 543 | 4 | 15.6 | 56.7 | 32.9 | 4.4 | 36.9 | 1 | 0 | True | 88.6 |
 | d1 | 16 | 1 | 3 | 389 | 4 | 15.3 | 35.0 | 23.7 | 2.0 | 22.2 | 1 | 0 | True | 92.1 |
 | d1 | 17 | 1 | 3 | 533 | 4 | 15.6 | 40.8 | 27.9 | 3.5 | 33.9 | 1 | 0 | True | 88.6 |
+| d1 | 18 | 1 | 3 | 609 | 4 | 15.6 | 35.5 | 28.0 | 3.3 | 24.4 | 1 | 0 | True | 88.6 |
+| d1 | 19 | 1 | 3 | 621 | 4 | 15.6 | 40.9 | 35.9 | 4.0 | 31.6 | 1 | 0 | True | 88.6 |

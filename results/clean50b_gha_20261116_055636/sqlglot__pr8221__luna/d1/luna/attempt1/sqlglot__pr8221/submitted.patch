@@ -1,0 +1,37 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index 95055a0..e899eab 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -235,7 +235,10 @@ class PythonExecutor:
+             source = source.name or source.alias
+ 
+         if source is None:
+-            context, table_iter = self.static()
++            if context.tables:
++                table_iter = iter(context.table)
++            else:
++                context, table_iter = self.static()
+         elif source in context:
+             if not step.projections and not step.condition:
+                 return self.context({step.name: context.tables[source]})
+@@ -246,7 +249,8 @@ class PythonExecutor:
+         return self.context({step.name: self._project_and_filter(context, step, table_iter)})
+ 
+     def _project_and_filter(self, context, step, table_iter):
+-        sink = self.table(step.projections if step.projections else context.columns)
++        columns = step.projections or (context.columns if context.tables else ())
++        sink = self.table(columns)
+         condition = self.generate(step.condition)
+         projections = self.generate_tuple(step.projections)
+ 
+@@ -265,7 +269,9 @@ class PythonExecutor:
+         return sink
+ 
+     def static(self):
+-        return self.context({}), [RowReader(())]
++        reader = RowReader(())
++        reader.row = ()
++        return self.context({}), [reader]
+ 
+     def scan_table(self, step):
+         table = self.tables.find(step.source)

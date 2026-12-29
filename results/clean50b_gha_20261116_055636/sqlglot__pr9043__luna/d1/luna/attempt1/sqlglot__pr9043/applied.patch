@@ -1,0 +1,51 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0782816..6a35866 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -760,6 +760,46 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         if isinstance(column, exp.Dot):
+             continue
+ 
++        # A SEMI/ANTI join's RHS is intentionally excluded from the scope's ordinary
++        # source lookup. Inside its ON clause, however, its own output columns take
++        # precedence over a struct column with the same name.
++        if not isinstance(column.this, exp.Star) and isinstance(
++            join := column.find_ancestor(exp.Join, exp.Select), exp.Join
++        ):
++            join_source = join.this
++            source_names = {join_source.alias_or_name}
++            if isinstance(join_source, exp.Table):
++                source_names.add(join_source.name)
++
++            if join.is_semi_or_anti_join and column.table in source_names and len(column.parts) > 1:
++                source_name = join_source.alias_or_name
++                source_columns = list(resolver.get_source_columns(source_name))
++                if column_aliases := join_source.alias_column_names:
++                    source_columns = [
++                        alias or name
++                        for name, alias in itertools.zip_longest(source_columns, column_aliases)
++                    ]
++
++                # An unknown source can still own this qualified reference. Treat an
++                # empty/unknown column list like a match, but retain struct fallback
++                # when the source's known columns don't contain the referenced name.
++                if not source_columns or "*" in source_columns or column.parts[1].name in source_columns:
++                    if len(column.parts) == 2:
++                        if column.table != source_name:
++                            column.set("table", exp.to_identifier(source_name))
++                        continue
++
++                    converted = True
++                    column.replace(
++                        exp.Dot.build(
++                            [
++                                exp.column(column.parts[1], table=source_name),
++                                *column.parts[2:],
++                            ]
++                        )
++                    )
++                    continue
++
+         is_star = isinstance(column.this, exp.Star)
+         column_table: str | exp.Identifier | None = column.table
+         dot_parts = column.meta.pop("dot_parts", [])

@@ -1,0 +1,89 @@
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0782816..5ffdb67 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -763,6 +763,16 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         is_star = isinstance(column.this, exp.Star)
+         column_table: str | exp.Identifier | None = column.table
+         dot_parts = column.meta.pop("dot_parts", [])
++
++        if _is_semi_anti_join_source_column(column, resolver):
++            # The reference is a column of the SEMI/ANTI join's own source, not a struct field
++            # lookup on a column of another source, e.g. `s.payload.k` -> `s.payload` . `k`
++            if len(column.parts) > 2:
++                source, field, *fields = column.parts
++                column.replace(exp.Dot.build([exp.column(field, table=source), *fields]))
++                converted = True
++            continue
++
+         root_resolver: Resolver | None = None
+         if not is_star and column.db and column_table in scope.selected_sources:
+             root, field = column.parts[:2]
+@@ -839,6 +849,40 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         scope.clear_cache()
+ 
+ 
++def _is_semi_anti_join_source_column(column: exp.Column, resolver: Resolver) -> bool:
++    """
++    Whether `column` is a `<alias>.<name>[.<field>...]` reference inside the ON clause of a
++    SEMI/ANTI join, where `<alias>` is the join's own source and that source has a column
++    `<name>` (or its columns are unknown), in which case it must not be treated as a struct
++    field lookup on a column of another source.
++    """
++    if len(column.parts) < 2:
++        return False
++
++    join = column.find_ancestor(exp.Join)
++    if not isinstance(join, exp.Join) or not join.is_semi_or_anti_join:
++        return False
++
++    # The column must be part of the join's ON clause, not e.g. its right-hand source
++    node: exp.Expr = column
++    while node.parent is not None and node.parent is not join:
++        node = node.parent
++    if node.arg_key != "on":
++        return False
++
++    source_name = join.alias_or_name
++    if column.parts[0].name != source_name or source_name not in resolver.scope.sources:
++        return False
++
++    alias = join.this.args.get("alias")
++    if alias and alias.columns:
++        source_columns = [c.name for c in alias.columns]
++    else:
++        source_columns = list(resolver.get_source_columns(source_name))
++
++    return not source_columns or "*" in source_columns or column.parts[1].name in source_columns
++
++
+ def _qualify_positional_column(
+     scope: Scope,
+     resolver: Resolver,
+diff --git a/sqlglot/optimizer/resolver.py b/sqlglot/optimizer/resolver.py
+index e089186..719daa0 100644
+--- a/sqlglot/optimizer/resolver.py
++++ b/sqlglot/optimizer/resolver.py
+@@ -202,6 +202,13 @@ class Resolver:
+ 
+         return columns
+ 
++    def _get_source_node(self, name: str) -> exp.Expr | None:
++        """The node that defines the source `name`, including the RHS of a SEMI/ANTI join."""
++        node, _ = self.scope.selected_sources.get(name) or (None, None)
++        if node is None and name in self.scope.semi_or_anti_join_tables:
++            node = next((n for source, n in self.scope.references if source == name), None)
++        return node
++
+     def get_source_columns(self, name: str, only_visible: bool = False) -> Sequence[str]:
+         """Resolve the source columns for a given source `name`."""
+         cache_key = (name, only_visible)
+@@ -278,7 +285,7 @@ class Resolver:
+                 else:
+                     columns = selectable.named_selects
+ 
+-            node, _ = self.scope.selected_sources.get(name) or (None, None)
++            node = self._get_source_node(name)
+             if isinstance(node, Scope):
+                 column_aliases = node.expression.alias_column_names
+             elif isinstance(node, exp.Expr):

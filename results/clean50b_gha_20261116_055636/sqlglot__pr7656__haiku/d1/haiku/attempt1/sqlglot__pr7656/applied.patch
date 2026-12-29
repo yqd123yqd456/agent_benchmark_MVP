@@ -1,0 +1,73 @@
+diff --git a/sqlglot/typing/__init__.py b/sqlglot/typing/__init__.py
+index 9476730..852b3fe 100644
+--- a/sqlglot/typing/__init__.py
++++ b/sqlglot/typing/__init__.py
+@@ -15,6 +15,26 @@ TIMESTAMP_EXPRESSIONS = {
+     exp.UnixToTime,
+ }
+ 
++
++def _annotate_percentile_disc(self, expression: exp.PercentileDisc) -> exp.PercentileDisc:
++    """PERCENTILE_DISC returns one of the input values.
++
++    In the ordered-set form, `PERCENTILE_DISC(p) WITHIN GROUP (ORDER BY col)`, the type is the
++    type of `col`. Otherwise (e.g. DuckDB's `PERCENTILE_DISC(col, p)`), it's the type of `col`.
++    """
++    parent = expression.parent
++    if (
++        isinstance(parent, exp.WithinGroup)
++        and parent.this is expression
++        and isinstance(order := parent.expression, exp.Order)
++        and len(order.expressions) == 1
++        and isinstance(ordered := order.expressions[0], exp.Ordered)
++    ):
++        return self._set_type(expression, ordered.this.type)
++
++    return self._annotate_by_args(expression, "this")
++
++
+ EXPRESSION_METADATA: ExprMetadataType = {
+     **{
+         expr_type: {"annotator": lambda self, e: self._annotate_binary(e)}
+@@ -107,12 +127,15 @@ EXPRESSION_METADATA: ExprMetadataType = {
+             exp.Cos,
+             exp.Cosh,
+             exp.Cot,
++            exp.CovarPop,
++            exp.CovarSamp,
+             exp.Degrees,
+             exp.Exp,
+             exp.Kurtosis,
+             exp.Ln,
+             exp.Log,
+             exp.Pi,
++            exp.PercentileCont,
+             exp.Pow,
+             exp.Quantile,
+             exp.Radians,
+@@ -356,6 +379,7 @@ EXPRESSION_METADATA: ExprMetadataType = {
+     exp.Literal: {"annotator": lambda self, e: self._annotate_literal(e)},
+     exp.Null: {"returns": exp.DType.NULL},
+     exp.Nullif: {"annotator": lambda self, e: self._annotate_by_args(e, "this", "expression")},
++    exp.PercentileDisc: {"annotator": lambda self, e: _annotate_percentile_disc(self, e)},
+     exp.PropertyEQ: {"annotator": lambda self, e: self._annotate_by_args(e, "expression")},
+     exp.Struct: {"annotator": lambda self, e: self._annotate_struct(e)},
+     exp.Sum: {
+@@ -370,4 +394,5 @@ EXPRESSION_METADATA: ExprMetadataType = {
+     exp.ToMap: {"annotator": lambda self, e: self._annotate_to_map(e)},
+     exp.Unnest: {"annotator": lambda self, e: self._annotate_unnest(e)},
+     exp.Subquery: {"annotator": lambda self, e: self._annotate_subquery(e)},
++    exp.WithinGroup: {"annotator": lambda self, e: self._set_type(e, e.this.type)},
+ }
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index dff7ed2..e71bacf 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -68,6 +68,7 @@ EXPRESSION_METADATA = {
+         "annotator": lambda self, e: self._annotate_by_args(e, "this", "expressions", promote=True)
+     },
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
++    exp.PercentileDisc: {"returns": exp.DType.DOUBLE},
+     exp.Quantile: {"annotator": lambda self, e: self._annotate_by_args(e, "quantile")},
+     exp.RegexpSplit: {"returns": exp.DataType.from_str("ARRAY<STRING>")},
+ }
