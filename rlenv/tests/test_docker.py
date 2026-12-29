@@ -90,13 +90,15 @@ class EnvOnDocker(unittest.TestCase):
         self.assertEqual((hs["category"], hs["f2p_passed"], hs["p2p_not_passed"], hs["patch_files_dropped"]),
                          (info["category"], info["f2p_passed"], info["p2p_not_passed"], info["patch_files_dropped"]))
         traj = json.loads((run / TASK / f"{TASK}.traj.json").read_text())
-        tool_msgs = [m for m in traj["messages"] if m["role"] == "tool"]
+        # observation messages carry the command's return code (their role depends on the model class)
+        tool_msgs = [m for m in traj["messages"] if isinstance(m.get("extra"), dict) and "returncode" in m["extra"]]
         # the submit command has no tool message in the harness; compare the commands before it
         self.assertEqual(len(tool_msgs), len(cmds) - 1)
         for k, m in enumerate(tool_msgs):
             self.assertEqual(int(m["extra"]["returncode"]), seen[k]["returncode"], f"return code of command {k}")
             if k > 0:   # command 0 prints network error text that may vary; its return code is compared above
-                self.assertEqual(m["content"].strip(), seen[k]["text"].strip(), f"observation text of command {k}")
+                content = m["content"] if isinstance(m["content"], str) else "".join(c.get("text", "") for c in m["content"])
+                self.assertEqual(content.strip(), seen[k]["text"].strip(), f"observation text of command {k}")
 
     def test_empty_submission_scores_zero(self):
         env = self.make(reward_type="partial")
