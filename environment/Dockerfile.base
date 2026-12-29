@@ -10,11 +10,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/testbed \
     PAGER=cat
 
+# The requirement files pin the direct dependencies only. The constraint file is the complete package set of
+# the images the tasks were validated on, so later releases of indirect dependencies cannot change the image.
+ARG CONSTRAINTS=expected-freeze.txt
 COPY ${REQUIREMENTS} /tmp/requirements.txt
+COPY ${CONSTRAINTS} /tmp/constraints.txt
 # The optional secret is only needed behind a TLS-intercepting proxy (see scripts/build_base.sh).
 RUN --mount=type=secret,id=cacert,required=false \
     if [ -s /run/secrets/cacert ]; then export PIP_CERT=/run/secrets/cacert; fi; \
-    pip install -r /tmp/requirements.txt && pip freeze > /pip-freeze.txt
+    pip install -r /tmp/requirements.txt -c /tmp/constraints.txt && pip freeze > /pip-freeze.txt
 
 RUN git config --system user.name "bench" \
  && git config --system user.email "bench@example.invalid" \
