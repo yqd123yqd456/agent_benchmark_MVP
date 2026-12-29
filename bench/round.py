@@ -529,7 +529,7 @@ def main() -> None:
     ap.add_argument("--wall-time", type=int, default=900)
     ap.add_argument("--poll-seconds", type=float, default=10)
     ap.add_argument("--scripted-config", type=Path, help="pipeline test: scripted agent config, no API calls")
-    ap.add_argument("--extra-config", type=Path, action="append",
+    ap.add_argument("--extra-config", type=str, action="append",
                     help="additional agent config file merged after the others (repeatable)")
     args = ap.parse_args()
     if args.eval_jobs < 1 or args.eval_workers < 1 or args.agent_workers < 1 or args.poll_seconds <= 0:
