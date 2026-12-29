@@ -189,3 +189,87 @@ class HarnessThroughEnv(unittest.TestCase):
         self.assertTrue(steps[-1]["terminated"])
         self.assertEqual(lines[-1]["stop_reason"], "submitted")
         self.assertEqual(rlenv_containers(), [])
+
+
+REPLAY = [x for x in (os.getenv("RLENV_REPLAY") or "").split(",") if x]   # e.g. "sqlglot__pr8025:haiku,sqlglot__w6987_6991:haiku"
+
+
+@unittest.skipUnless(os.getenv("RUN_DOCKER_TESTS") == "1" and REPLAY, "set RUN_DOCKER_TESTS=1 and RLENV_REPLAY=task:condition,...")
+class ReplayStoredRuns(unittest.TestCase):
+    """Replay the commands of stored benchmark runs through SQLGlotEnv: the submitted patch and the
+    per-test grading must equal what the harness stored. Covers tasks of several tiers without any API call."""
+
+    def test_replay_matches_the_stored_run(self):
+        import csv
+        with open(ROOT / "submission" / "results" / "per_task.csv", encoding="utf-8") as f:
+            rows = {(r["task_id"], r["condition"]): r for r in csv.DictReader(f)}
+        for spec in REPLAY:
+            task_id, cond = spec.split(":")
+            row = rows[(task_id, cond)]
+            with self.subTest(task=task_id, condition=cond):
+                traj = json.loads((ROOT / row["trajectory_file"]).read_text(encoding="utf-8"))
+                cmds = [a.get("command", "") for m in traj["messages"] if m["role"] == "assistant"
+                        for a in ((m.get("extra") or {}).get("actions") or [])]
+                stored_codes = [int(m["extra"]["returncode"]) for m in traj["messages"]
+                                if isinstance(m.get("extra"), dict) and "returncode" in m["extra"]]
+                env = E.SQLGlotEnv(max_steps=len(cmds) + 5, wall_time=3600, work_dir=OUT / "replay")
+                self.addCleanup(env.close)
+                env.reset(task_id)
+                codes = []
+                for cmd in cmds:
+                    obs, reward, terminated, truncated, info = env.step(cmd)
+                    codes.append(obs["returncode"])
+                    if terminated or truncated:
+                        break
+                self.assertTrue(terminated, "the replay did not end with a submission")
+                self.assertEqual(codes[:len(stored_codes)], stored_codes, "return codes differ from the stored run")
+                self.assertEqual(env.last_patch, traj["info"]["submission"], "submitted patch differs from the stored run")
+                stored_score = json.loads((ROOT / row["score_file"]).read_text())
+                stored_tests = json.loads(((ROOT / row["score_file"]).parent / "test_results.json").read_text())
+                env_tests = json.loads((Path(info["grade_dir"]) / "test_results.json").read_text())
+                self.assertEqual(env_tests, stored_tests, "per-test results differ from the stored run")
+                self.assertEqual((info["category"], info["f2p_passed"], info["f2p_total"]),
+                                 (stored_score["category"], stored_score["f2p_passed"], stored_score["f2p_total"]))
+                self.assertEqual(reward, float(row["score"]))
+                self.assertEqual(tj.validate(tj.read_jsonl(env.export_trajectory(OUT / f"replay_{task_id}.jsonl"))), [])
+
+
+@unittest.skipUnless(os.getenv("RUN_DOCKER_TESTS") == "1", "set RUN_DOCKER_TESTS=1 for real Docker checks")
+class ConcurrentEnvironments(unittest.TestCase):
+    """Several environments at the same time: isolated containers, independent results, clean reset and cleanup."""
+    N = 4
+    FIX = scripted_commands()[1].split(" && echo")[0] if os.getenv("RUN_DOCKER_TESTS") == "1" else ""
+
+    def episode(self, i: int) -> dict:
+        env = E.SQLGlotEnv(work_dir=OUT / "concurrent" / str(i))
+        try:
+            env.reset(TASK)
+            first_container = env.container
+            env.step(f"echo env-{i} > /tmp/marker_{i}; sleep 3")
+            seen, *_ = env.step("ls /tmp | grep -c '^marker_'; cat /tmp/marker_*")
+            if i % 2 == 0:
+                env.step(self.FIX)
+            env.step("git diff -- sqlglot > patch.txt")
+            _, reward, terminated, _, info = env.step(E.SUBMIT_COMMAND)
+            # a second episode on the same object must start from a clean container
+            env.reset(TASK)
+            fresh, *_ = env.step("ls /tmp | grep -c '^marker_'; git status --porcelain | wc -l")
+            return {"i": i, "seen": seen["output"], "reward": reward, "terminated": terminated, "category": info["category"],
+                    "episode": env.episode.episode_id, "containers": (first_container, env.container), "fresh": fresh["output"]}
+        finally:
+            env.close()
+
+    def test_parallel_episodes_are_isolated(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.N) as pool:
+            res = list(pool.map(self.episode, range(self.N)))
+        for r in res:
+            self.assertEqual(r["seen"].split(), ["1", f"env-{r['i']}"], "a container saw another episode's file")
+            self.assertTrue(r["terminated"])
+            want = ("resolved", 1.0) if r["i"] % 2 == 0 else ("empty_patch", 0.0)
+            self.assertEqual((r["category"], r["reward"]), want, f"episode {r['i']}")
+            self.assertEqual(r["fresh"].split(), ["0", "0"], "reset() did not give a clean container")
+            self.assertNotEqual(*r["containers"])
+        self.assertEqual(len({c for r in res for c in r["containers"]}), 2 * self.N)
+        self.assertEqual(len({r["episode"] for r in res}), self.N)
+        self.assertEqual(rlenv_containers(), [], "containers left behind")
