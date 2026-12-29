@@ -1,0 +1,62 @@
+diff --git a/sqlglot/dialects/hive.py b/sqlglot/dialects/hive.py
+index 8f03d70..faea480 100644
+--- a/sqlglot/dialects/hive.py
++++ b/sqlglot/dialects/hive.py
+@@ -351,7 +351,7 @@ class Hive(Dialect):
+             "LAST_VALUE": _build_with_ignore_nulls(exp.LastValue),
+             "MAP": parser.build_var_map,
+             "MONTH": lambda args: exp.Month(this=exp.TsOrDsToDate.from_arg_list(args)),
+-            "PERCENTILE_APPROX": exp.ApproxQuantile.from_arg_list,
++            "PERCENTILE_APPROX": lambda args: exp.ApproxQuantile(this=seq_get(args, 0), quantile=seq_get(args, 1), accuracy=seq_get(args, 2)),
+             "REGEXP_EXTRACT": build_regexp_extract(exp.RegexpExtract),
+             "REGEXP_EXTRACT_ALL": build_regexp_extract(exp.RegexpExtractAll),
+             "SEQUENCE": exp.GenerateSeries.from_arg_list,
+diff --git a/sqlglot/dialects/spark2.py b/sqlglot/dialects/spark2.py
+index 5b0903f..4e78b4c 100644
+--- a/sqlglot/dialects/spark2.py
++++ b/sqlglot/dialects/spark2.py
+@@ -139,7 +139,7 @@ class Spark2(Hive):
+         FUNCTIONS = {
+             **Hive.Parser.FUNCTIONS,
+             "AGGREGATE": exp.Reduce.from_arg_list,
+-            "APPROX_PERCENTILE": exp.ApproxQuantile.from_arg_list,
++            "APPROX_PERCENTILE": lambda args: exp.ApproxQuantile(this=seq_get(args, 0), quantile=seq_get(args, 1), accuracy=seq_get(args, 2)),
+             "BOOLEAN": _build_as_cast("boolean"),
+             "DATE": _build_as_cast("date"),
+             "DATE_TRUNC": lambda args: exp.TimestampTrunc(
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..3873507 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -61,6 +61,8 @@ class StarRocks(MySQL):
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
+         }
+ 
++
++
+         def _parse_create(self) -> exp.Create | exp.Command:
+             create = super()._parse_create()
+ 
+@@ -330,6 +332,22 @@ class StarRocks(MySQL):
+             "with",
+         }
+ 
++
++        def properties_sql(self, expression: exp.Properties) -> str:
++            rollups = [e for e in expression.expressions if isinstance(e, exp.Rollup)]
++            if rollups:
++                parts = []
++                for rollup in rollups:
++                    cols = self.expressions(rollup, flat=True)
++                    piece = f"{self.sql(rollup, 'this')}({cols})"
++                    if rollup.args.get('base'):
++                        piece += f" FROM {self.sql(rollup, 'base')}"
++                    if rollup.args.get('properties'):
++                        piece += f" PROPERTIES {self.sql(rollup, 'properties')}"
++                    parts.append(piece)
++                return f"ROLLUP ({', '.join(parts)})"
++            return super().properties_sql(expression)
++
+         def create_sql(self, expression: exp.Create) -> str:
+             # Starrocks' primary key is defined outside of the schema, so we need to move it there
+             schema = expression.this

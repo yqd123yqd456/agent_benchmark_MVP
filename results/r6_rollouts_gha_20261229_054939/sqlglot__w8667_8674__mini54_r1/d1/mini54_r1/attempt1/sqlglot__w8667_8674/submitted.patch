@@ -1,0 +1,95 @@
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index b491504..7681903 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -37,6 +37,7 @@ class Oracle(Dialect):
+         "HH12": "%I",  # alias for HH
+         "HH24": "%H",  # Hour of day (0-23)
+         "IW": "%V",  # Calendar week of year (1-52 or 1-53), as defined by the ISO 8601 standard
++        "IYYY": "%G",  # ISO 8601 week-numbering year
+         "MI": "%M",  # Minute (0-59)
+         "MM": "%m",  # Month (01-12; January = 01)
+         "MON": "%b",  # Abbreviated name of month
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 73821f3..e49e8b0 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3586,7 +3586,10 @@ class Generator:
+ 
+         if alias and self.dialect.UNNEST_COLUMN_ONLY:
+             columns = alias.columns
+-            alias = self.sql(columns[0]) if columns else ""
++            if len(expression.expressions) == 1 and columns:
++                alias = self.sql(columns[0])
++            else:
++                alias = self.sql(alias.this) if alias.this else ""
+         else:
+             alias = self.sql(alias)
+ 
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index c0e35e9..f274c88 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -71,6 +71,7 @@ def qualify_columns(
+ 
+         scope_expression = scope.expression
+         is_select = isinstance(scope_expression, exp.Select)
++        is_pivot_source = isinstance(scope_expression, exp.Pivot)
+ 
+         _separate_pseudocolumns(scope, pseudocolumns)
+ 
+@@ -97,6 +98,10 @@ def qualify_columns(
+             resolver,
+             allow_partial_qualification=allow_partial_qualification,
+         )
++        if is_pivot_source and scope.parent and isinstance(scope.parent.expression, exp.Select):
++            # Keep pivot source qualification from treating both the table alias and pivot alias
++            # as competing scopes for the pivot input columns.
++            scope.clear_column_cache()
+ 
+         # Refresh classification caches: a column just qualified in place may have been cached as external
+         scope.clear_column_cache()
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 7190e40..4b0b5de 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -134,7 +134,7 @@ class StarRocksParser(MySQLParser):
+                     this=exp.to_identifier("unnest"), columns=[exp.to_identifier("unnest")]
+                 )
+                 unnest.set("alias", alias)
+-            elif not alias.args.get("columns"):
++            elif not alias.args.get("columns") and len(unnest.expressions) == 1:
+                 # Starrocks defaults to naming the UNNEST column as "unnest"
+                 # if it's not otherwise specified
+                 alias.set("columns", [exp.to_identifier("unnest")])
+diff --git a/sqlglot/parsers/teradata.py b/sqlglot/parsers/teradata.py
+index e65e888..b9f18db 100644
+--- a/sqlglot/parsers/teradata.py
++++ b/sqlglot/parsers/teradata.py
+@@ -91,9 +91,7 @@ class TeradataParser(parser.Parser):
+         if not wrapped_query:
+             self.raise_error("Expected SELECT statement after LOCKING clause")
+ 
+-        return self.expression(
+-            exp.LockingStatement(this=locking_property, expression=wrapped_query)
+-        )
++        return self.expression(exp.LockingStatement(this=locking_property, expression=wrapped_query))
+ 
+     SET_PARSERS = {
+         **parser.Parser.SET_PARSERS,
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index f5d680e..49a9363 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -629,6 +629,11 @@ def remove_within_group_for_percentiles(expression: exp.Expr) -> exp.Expr:
+     ):
+         quantile = expression.this.this
+         input_value = t.cast(exp.Ordered, expression.find(exp.Ordered)).this
++        if isinstance(expression.parent, exp.Window):
++            expression.parent.set("this", exp.ApproxQuantile(this=input_value, quantile=quantile))
++            expression.this.pop()
++            expression.expression.pop()
++            return expression
+         return expression.replace(exp.ApproxQuantile(this=input_value, quantile=quantile))
+ 
+     return expression

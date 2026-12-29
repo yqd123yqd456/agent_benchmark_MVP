@@ -1,0 +1,70 @@
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 5af8cd9..2236901 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -435,8 +435,8 @@ class ClickHouseGenerator(generator.Generator):
+     def contains_sql(self, expression: exp.Contains) -> str:
+         # ClickHouse has no CONTAINS; the comparison needs parentheses inside another operator
+         result = exp.StrPosition(this=expression.this, substr=expression.expression) > 0
+-        if isinstance(expression.parent, exp.Binary) and not isinstance(
+-            expression.parent, exp.Connector
++        if isinstance(expression.parent, exp.Unary) or (
++            isinstance(expression.parent, exp.Binary) and not isinstance(expression.parent, exp.Connector)
+         ):
+             return self.sql(exp.paren(result, copy=False))
+         return self.sql(result)
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 79c109c..e3aeb80 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -315,7 +315,7 @@ def _timediff_sql(self: DuckDBGenerator, expression: exp.TimeDiff) -> str:
+ 
+     # Although the 2 dialects share similar signatures, BQ seems to inverse
+     # the sign of the result so the start/end time operands are flipped
+-    return self.func("DATE_DIFF", unit_to_str(expression), expr, this)
++    return self.func("DATE_DIFF", exp.Literal.string(expression.unit), expr, this)
+ 
+ 
+ def _date_delta_to_binary_interval_op(
+@@ -985,7 +985,7 @@ def _date_diff_sql(self: DuckDBGenerator, expression: exp.DateDiff | exp.Datetim
+         this = _build_week_trunc_expression(this, week_start)
+         expr = _build_week_trunc_expression(expr, week_start)
+ 
+-    return self.func("DATE_DIFF", unit_to_str(expression), expr, this)
++    return self.func("DATE_DIFF", exp.Literal.string(expression.unit), expr, this)
+ 
+ 
+ def _generate_datetime_array_sql(
+@@ -1775,7 +1775,7 @@ class DuckDBGenerator(generator.Generator):
+         exp.Timestamp: no_timestamp_sql,
+         exp.TimestampAdd: _date_delta_to_binary_interval_op(),
+         exp.TimestampDiff: lambda self, e: self.func(
+-            "DATE_DIFF", exp.Literal.string(e.unit), e.expression, e.this
++            "DATE_DIFF", exp.Literal.string(e.unit.replace("'", "''")), e.expression, e.this
+         ),
+         exp.TimestampSub: _date_delta_to_binary_interval_op(),
+         exp.TimeStrToDate: lambda self, e: self.sql(exp.cast(e.this, exp.DType.DATE)),
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 6903984..1ecbd20 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -10338,13 +10338,13 @@ class Parser:
+ 
+         params = self._parse_wrapped(self._parse_copy_parameters, optional=True)
+ 
+-        # Fallback case
+-        if self._curr:
+-            return self._parse_as_command(start)
++        if not self._curr:
++            return self.expression(
++                exp.Copy(this=this, kind=kind, credentials=credentials, files=files, params=params)
++            )
+ 
+-        return self.expression(
+-            exp.Copy(this=this, kind=kind, credentials=credentials, files=files, params=params)
+-        )
++        # Fallback case
++        return self._parse_as_command(start)
+ 
+     def _parse_normalize(self) -> exp.Normalize:
+         return self.expression(

@@ -1,0 +1,82 @@
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index d2b5381..4ea045c 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -279,6 +279,7 @@ class ClickHouseGenerator(generator.Generator):
+         exp.ArrayDistinct: rename_func("arrayDistinct"),
+         exp.ArrayConcat: rename_func("arrayConcat"),
+         exp.ArrayContains: rename_func("has"),
++        exp.Transform: lambda self, e: self.func("arrayMap", e.expression, e.this),
+         exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
+         exp.ArrayRemove: remove_from_array_using_filter,
+         exp.ArrayReverse: rename_func("arrayReverse"),
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 57a645f..1297a2c 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6889,6 +6889,10 @@ class Parser:
+             field = self._parse_primary() or self._parse_function(
+                 anonymous=anonymous_func, any_token=any_token
+             )
++        if isinstance(field, exp.DynamicIdentifier) and self._match(TokenType.L_PAREN):
++            args = self._parse_function_args()
++            field.set("expressions", args)
++            return field
+         return field or self._parse_id_var(any_token=any_token, tokens=tokens)
+ 
+     def _parse_function(
+@@ -7077,7 +7081,9 @@ class Parser:
+         # as a property.
+         properties = []
+         while True:
+-            if self._match_texts(self.PROPERTY_PARSERS):
++            if self._match_text_seq("CALLED", "ON", "NULL", "INPUT"):
++                prop = self.expression(exp.CalledOnNullProperty())
++            elif self._match_texts(self.PROPERTY_PARSERS):
+                 prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self)
+             elif self._match(TokenType.DEFAULT) and self._match_texts(self.PROPERTY_PARSERS):
+                 prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self, default=True)
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 45bdf03..da72ff3 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -693,6 +693,15 @@ class ClickHouseParser(parser.Parser):
+         optional_parens: bool = True,
+         any_token: bool = False,
+     ) -> exp.Expr | None:
++        if self._curr and self._curr.text in {"arrayMap", "arrayFilter"}:
++            name = self._curr.text
++            self._advance()
++            self._match(TokenType.L_PAREN)
++            lambda_ = self._parse_lambda()
++            self._match(TokenType.COMMA)
++            array = self._parse_bitwise()
++            self._match_r_paren()
++            return self.expression(exp.Transform(this=array, expression=lambda_)) if name == "arrayMap" else self.expression(exp.ArrayFilter(this=array, expression=lambda_))
+         expr = super()._parse_function(
+             functions=functions,
+             anonymous=anonymous,
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index c19a6c8..cf2b0ef 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -1030,9 +1030,7 @@ class SnowflakeParser(parser.Parser):
+     def _parse_create(self) -> exp.Create | exp.Command:
+         expression = super()._parse_create()
+         if isinstance(expression, exp.Create) and expression.kind in self.NON_TABLE_CREATABLES:
+-            # Replace the Table node with the enclosed Identifier
+             expression.this.replace(expression.this.this)
+-
+         return expression
+ 
+     # https://docs.snowflake.com/en/sql-reference/functions/date_part.html
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 6a86fe7..22cde5c 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -73,4 +73,5 @@ EXPRESSION_METADATA = {
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+     exp.Quantile: {"annotator": lambda self, e: self._annotate_by_args(e, "quantile")},
+     exp.RegexpSplit: {"returns": exp.DataType.from_str("ARRAY<STRING>")},
++    exp.Div: {"returns": exp.DType.BIGINT},
+ }

@@ -1,0 +1,143 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..9569625 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -216,6 +216,8 @@ def _to_boolean_sql(self: DuckDB.Generator, expression: exp.ToBoolean) -> str:
+     return self.sql(case_expr)
+ 
+ 
++
++
+ # BigQuery -> DuckDB conversion for the DATE function
+ def _date_sql(self: DuckDB.Generator, expression: exp.Date) -> str:
+     this = expression.this
+@@ -1456,6 +1458,8 @@ class DuckDB(Dialect):
+             exp.Encode: lambda self, e: encode_decode_sql(self, e, "ENCODE", replace=False),
+             exp.EuclideanDistance: rename_func("LIST_DISTANCE"),
+             exp.GenerateDateArray: _generate_datetime_array_sql,
++            exp.NextDay: lambda self, e: self.sql(transforms._next_previous_day_sql(e, True)),
++            exp.PreviousDay: lambda self, e: self.sql(transforms._next_previous_day_sql(e, False)),
+             exp.GenerateTimestampArray: _generate_datetime_array_sql,
+             exp.Getbit: getbit_sql,
+             exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, within_group=False),
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..753699d 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -41,6 +41,8 @@ def unnest(select, parent_select, next_alias_name):
+         return
+ 
+     predicate = select.find_ancestor(exp.Condition)
++    if select.find_ancestor(exp.GenerateSeries):
++        return
+     if (
+         not predicate
+         or parent_select is not predicate.parent_select
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 5418157..98c1eaf 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -12,6 +12,58 @@ if t.TYPE_CHECKING:
+     from sqlglot.generator import Generator
+ 
+ 
++
++
++def _day_name_to_iso_day(name: exp.Expression) -> exp.Expression:
++    if isinstance(name, exp.Literal) and name.is_string:
++        return exp.Literal.number({
++            "MO": 1,
++            "TU": 2,
++            "WE": 3,
++            "TH": 4,
++            "FR": 5,
++            "SA": 6,
++            "SU": 7,
++        }[name.this[:2].upper()])
++
++    name_upper = exp.Upper(this=name.copy())
++    return exp.case(
++        ifs=[
++            (exp.StartsWith(this=name_upper.copy(), expression=exp.Literal.string("MO")), exp.Literal.number(1)),
++            (exp.StartsWith(this=name_upper.copy(), expression=exp.Literal.string("TU")), exp.Literal.number(2)),
++            (exp.StartsWith(this=name_upper.copy(), expression=exp.Literal.string("WE")), exp.Literal.number(3)),
++            (exp.StartsWith(this=name_upper.copy(), expression=exp.Literal.string("TH")), exp.Literal.number(4)),
++            (exp.StartsWith(this=name_upper.copy(), expression=exp.Literal.string("FR")), exp.Literal.number(5)),
++            (exp.StartsWith(this=name_upper.copy(), expression=exp.Literal.string("SA")), exp.Literal.number(6)),
++            (exp.StartsWith(this=name_upper.copy(), expression=exp.Literal.string("SU")), exp.Literal.number(7)),
++        ]
++    )
++
++
++def _next_previous_day_sql(expression: exp.Expression, add: bool) -> exp.Expression:
++    date_expr = expression.this
++    day_name = expression.expression
++    n = _day_name_to_iso_day(day_name)
++    isodow = exp.func("ISODOW", date_expr)
++    if add:
++        diff = exp.Add(
++            this=exp.Mod(
++                this=exp.Add(this=exp.Sub(this=n, expression=isodow), expression=exp.Literal.number(6)),
++                expression=exp.Literal.number(7),
++            ),
++            expression=exp.Literal.number(1),
++        )
++        return exp.cast(exp.Add(this=date_expr, expression=exp.Interval(this=diff, unit=exp.var("DAY"))), exp.DataType.Type.DATE)
++    diff = exp.Add(
++        this=exp.Mod(
++            this=exp.Add(this=exp.Sub(this=isodow, expression=n), expression=exp.Literal.number(6)),
++            expression=exp.Literal.number(7),
++        ),
++        expression=exp.Literal.number(1),
++    )
++    return exp.cast(exp.Sub(this=date_expr, expression=exp.Interval(this=diff, unit=exp.var("DAY"))), exp.DataType.Type.DATE)
++
++
+ def preprocess(
+     transforms: t.List[t.Callable[[exp.Expression], exp.Expression]],
+     generator: t.Optional[t.Callable[[Generator, exp.Expression], str]] = None,
+@@ -126,6 +178,8 @@ def unnest_generate_series(expression: exp.Expression) -> exp.Expression:
+     """Unnests GENERATE_SERIES or SEQUENCE table references."""
+     this = expression.this
+     if isinstance(expression, exp.Table) and isinstance(this, exp.GenerateSeries):
++        if any(isinstance(node, exp.Subquery) for node in this.walk()):
++            return expression
+         unnest = exp.Unnest(expressions=[this])
+         if expression.alias:
+             return exp.alias_(unnest, alias="_u", table=[expression.alias], copy=False)
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 9bb9d17..1be33d0 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -5,6 +5,7 @@ from sqlglot.typing.spark2 import EXPRESSION_METADATA
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
+     exp.CurrentTimezone: {"returns": exp.DataType.Type.VARCHAR},
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 4db07af..21ae5bb 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -47,6 +47,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Atan2,
+             exp.Cot,
+         }

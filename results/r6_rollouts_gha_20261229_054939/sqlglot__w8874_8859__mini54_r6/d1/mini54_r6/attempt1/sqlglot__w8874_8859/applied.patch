@@ -1,0 +1,106 @@
+diff --git a/sqlglot/optimizer/eliminate_joins.py b/sqlglot/optimizer/eliminate_joins.py
+index cd648d9..fe7aaa0 100644
+--- a/sqlglot/optimizer/eliminate_joins.py
++++ b/sqlglot/optimizer/eliminate_joins.py
+@@ -84,6 +84,9 @@ def _is_joined_on_all_unique_outputs(scope: Scope, join: exp.Join) -> bool:
+         return False
+ 
+     _, join_keys, _ = join_condition(join)
++    if any(not isinstance(join_key, exp.Column) for join_key in join_keys):
++        return False
++
+     remaining_unique_outputs = unique_outputs - {c.name for c in join_keys}
+     return not remaining_unique_outputs
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2237d3d..d7c095e 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -5211,6 +5211,8 @@ class Parser:
+             return unnest
+ 
+         if values := self._parse_derived_table_values():
++            if not values.args.get("pivots"):
++                values.set("pivots", self._parse_pivots())
+             return values
+ 
+         if subquery := self._parse_select(table=True, consume_pipe=consume_pipe):
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 9965ee6..a63ab6d 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -13,11 +13,16 @@ if t.TYPE_CHECKING:
+     from sqlglot.dialects.dialect import Dialect
+ 
+ 
+-def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Anonymous:
++def _build_to_date_or_timestamp(
++    args: list,
++    dialect: Dialect,
++    exp_type: type[exp.StrToDate] | type[exp.StrToTime],
++    func_name: str,
++) -> exp.Expr:
+     if len(args) == 1:
+-        return exp.Anonymous(this="TO_TIMESTAMP", expressions=args)
++        return exp.Anonymous(this=func_name, expressions=args)
+ 
+-    return build_formatted_time(exp.StrToTime)(args, dialect)
++    return build_formatted_time(exp_type)(args, dialect)
+ 
+ 
+ class OracleParser(parser.Parser):
+@@ -58,8 +63,8 @@ class OracleParser(parser.Parser):
+         "NVL": lambda args: build_coalesce(args, is_nvl=True),
+         "SQUARE": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),
+         "TO_CHAR": build_timetostr_or_tochar,
+-        "TO_TIMESTAMP": _build_to_timestamp,
+-        "TO_DATE": build_formatted_time(exp.StrToDate),
++        "TO_TIMESTAMP": lambda args, dialect: _build_to_date_or_timestamp(args, dialect, exp.StrToTime, "TO_TIMESTAMP"),
++        "TO_DATE": lambda args, dialect: _build_to_date_or_timestamp(args, dialect, exp.StrToDate, "TO_DATE"),
+         "TRUNC": lambda args, dialect: build_trunc(
+             args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit="DD"
+         ),
+@@ -198,6 +203,16 @@ class OracleParser(parser.Parser):
+ 
+         return self.expression(exp.StorageProperty(expressions=self._parse_wrapped(parse_options)))
+ 
++    def _parse_to_date_or_timestamp(self, exp_type: type[exp.StrToDate] | type[exp.StrToTime], func_name: str) -> exp.Expr:
++        this = self._parse_bitwise()
++        fmt = None
++        nlsparam = None
++        if self._match(TokenType.COMMA):
++            fmt = self._parse_bitwise()
++            if self._match(TokenType.COMMA):
++                nlsparam = self._parse_bitwise()
++        return self.expression(exp_type(this=this, format=fmt, nlsparam=nlsparam))
++
+     def _parse_to_number(self) -> exp.ToNumber:
+         # https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/TO_NUMBER.html
+         this = self._parse_bitwise()
+diff --git a/sqlglot/parsers/sqlite.py b/sqlglot/parsers/sqlite.py
+index 019749d..eb2cf4c 100644
+--- a/sqlglot/parsers/sqlite.py
++++ b/sqlglot/parsers/sqlite.py
+@@ -148,11 +148,17 @@ class SQLiteParser(parser.Parser):
+             is_node = this.this
+             wrapped_in_not = True
+ 
+-        if isinstance(is_node, exp.Is) and not isinstance(
+-            is_node.expression, (exp.Null, exp.Boolean)
+-        ):
+-            cls = exp.NullSafeNEQ if wrapped_in_not else exp.NullSafeEQ
+-            this = cls(this=is_node.this, expression=is_node.expression)
++        if isinstance(is_node, exp.Is) and not isinstance(is_node.expression, (exp.Null, exp.Boolean)):
++            expr = is_node.expression
++            while isinstance(expr, exp.Paren):
++                expr = expr.this
++            if isinstance(expr, (exp.Null, exp.Boolean)) and isinstance(is_node.expression, exp.Paren):
++                is_node.set("expression", expr)
++                if wrapped_in_not:
++                    this = exp.Not(this=is_node)
++            else:
++                cls = exp.NullSafeNEQ if wrapped_in_not else exp.NullSafeEQ
++                this = cls(this=is_node.this, expression=is_node.expression)
+ 
+         return this
+ 

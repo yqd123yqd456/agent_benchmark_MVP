@@ -1,0 +1,129 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..48b579f 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -91,6 +91,52 @@ WEEK_START_DAY_TO_DOW = {
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
++def _day_name_to_iso_dow_sql(name: exp.Expression) -> exp.Expression:
++    if isinstance(name, exp.Literal) and name.is_string:
++        value = name.this[:2].upper()
++        mapping = {"MO": 1, "TU": 2, "WE": 3, "TH": 4, "FR": 5, "SA": 6, "SU": 7}
++        return exp.Literal.number(mapping[value])
++
++    upper_name = exp.func("UPPER", name)
++    cases = []
++    for prefix, number in (("MO", 1), ("TU", 2), ("WE", 3), ("TH", 4), ("FR", 5), ("SA", 6), ("SU", 7)):
++        cases.append(
++            exp.When(
++                this=exp.func("STARTS_WITH", upper_name.copy(), exp.Literal.string(prefix)),
++                true=exp.Literal.number(number),
++            )
++        )
++    return exp.Case(ifs=cases)
++
++
++def _next_previous_day_sql(self: DuckDB.Generator, expression: exp.Expression, sign: int) -> str:
++    date_expr = expression.this
++    day_name = expression.expression
++    dow = _day_name_to_iso_dow_sql(day_name)
++    isodow = exp.func("ISODOW", date_expr)
++
++    if sign > 0:
++        offset = exp.Add(
++            this=exp.Mod(
++                this=exp.Paren(this=exp.Add(this=exp.Paren(this=exp.Sub(this=dow, expression=isodow)), expression=exp.Literal.number(6))),
++                expression=exp.Literal.number(7),
++            ),
++            expression=exp.Literal.number(1),
++        )
++        interval = exp.Interval(this=offset, unit=exp.var("DAY"))
++        return self.sql(exp.cast(exp.Add(this=date_expr, expression=interval), exp.DataType.Type.DATE))
++
++    offset = exp.Add(
++        this=exp.Mod(
++            this=exp.Paren(this=exp.Add(this=exp.Paren(this=exp.Sub(this=isodow, expression=dow)), expression=exp.Literal.number(6))),
++            expression=exp.Literal.number(7),
++        ),
++        expression=exp.Literal.number(1),
++    )
++    interval = exp.Interval(this=offset, unit=exp.var("DAY"))
++    return self.sql(exp.cast(exp.Sub(this=date_expr, expression=interval), exp.DataType.Type.DATE))
++
++
+ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     """
+     DuckDB's LAST_DAY only supports finding the last day of a month.
+@@ -144,6 +190,7 @@ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     return self.function_fallback_sql(expression)
+ 
+ 
++
+ def _is_nanosecond_unit(unit: t.Optional[exp.Expression]) -> bool:
+     return isinstance(unit, (exp.Var, exp.Literal)) and unit.name.upper() == "NANOSECOND"
+ 
+@@ -1106,6 +1153,8 @@ class DuckDB(Dialect):
+                 this=seq_get(args, 0), scale=exp.UnixToTime.MILLIS
+             ),
+             "GENERATE_SERIES": _build_generate_series(),
++            "NEXT_DAY": lambda args: exp.NextDay.from_arg_list(args),
++            "PREVIOUS_DAY": lambda args: exp.PreviousDay.from_arg_list(args),
+             "GET_BIT": lambda args: exp.Getbit(
+                 this=seq_get(args, 0), expression=seq_get(args, 1), zero_is_msb=True
+             ),
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..176349c 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -3,6 +3,14 @@ from sqlglot.helper import name_sequence
+ from sqlglot.optimizer.scope import ScopeType, find_in_scope, traverse_scope
+ 
+ 
++def _has_generate_series_ancestor(node):
++    while node:
++        if isinstance(node.parent, exp.GenerateSeries):
++            return True
++        node = node.parent
++    return False
++
++
+ def unnest_subqueries(expression):
+     """
+     Rewrite sqlglot AST to convert some predicates with subqueries into joins.
+@@ -28,9 +36,9 @@ def unnest_subqueries(expression):
+         parent = select.parent_select
+         if not parent:
+             continue
+-        if scope.external_columns:
++        if scope.external_columns and not _has_generate_series_ancestor(select):
+             decorrelate(select, parent, scope.external_columns, next_alias_name)
+-        elif scope.scope_type == ScopeType.SUBQUERY:
++        elif scope.scope_type == ScopeType.SUBQUERY and not _has_generate_series_ancestor(select):
+             unnest(select, parent, next_alias_name)
+ 
+     return expression
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 9bb9d17..1be33d0 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -5,6 +5,7 @@ from sqlglot.typing.spark2 import EXPRESSION_METADATA
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
+     exp.CurrentTimezone: {"returns": exp.DataType.Type.VARCHAR},
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},

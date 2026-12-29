@@ -1,0 +1,124 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index dfa215f..89b6703 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -536,6 +536,11 @@ class PythonExecutor:
+         else:
+             sink.rows = left.rows + right.rows
+ 
++        if step.sort:
++            sort_ctx = self.context({None: sink, **{table: sink for table in context.tables}})
++            sort_ctx.sort(self.generate_tuple(step.sort.key))
++            sink = Table(sink.columns, rows=sort_ctx.table.rows)
++
+         if not math.isinf(step.limit):
+             sink.rows = sink.rows[0 : step.limit]
+ 
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..07e6210 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -542,42 +542,62 @@ def _expand_positional_references(
+     if not isinstance(expression, exp.Selectable):
+         return new_nodes
+ 
++    resolver = Resolver(scope, scope.schema, infer_schema=False) if hasattr(scope, "schema") else None
++
+     for node in expressions:
+         if node.is_int and isinstance(node, exp.Literal):
+             select = _select_by_pos(expression, node)
+ 
+             if alias:
+                 new_nodes.append(exp.column(select.args["alias"].copy()))
++                continue
++
++            select_expr: exp.Expr = select.this
++            if dialect.name == "snowflake":
++                source_table = None
++                column = select_expr.find(exp.Column)
++                if column and column.table:
++                    source_table = column.table
++                elif isinstance(select_expr, exp.Column) and select_expr.table:
++                    source_table = select_expr.table
++                if source_table and resolver:
++                    columns = resolver.get_source_columns(source_table)
++                    index = int(node.this) - 1
++                    if index >= len(columns):
++                        if allow_partial_qualification:
++                            new_nodes.append(node)
++                            continue
++                        raise OptimizeError(
++                            f"Positional reference ${node.this} is out of range for source '{source_table}'"
++                        )
++                    column_name = columns[index]
++                    new_nodes.append(exp.column(column_name, table=source_table))
++                    continue
++
++            if dialect.PROJECTION_ALIASES_SHADOW_SOURCE_NAMES:
++                if ambiguous_projections is None:
++                    ambiguous_projections = {
++                        s.alias_or_name
++                        for s in expression.selects
++                        if s.alias_or_name in scope.selected_sources
++                    }
++
++                ambiguous = any(
++                    column.parts[0].name in ambiguous_projections
++                    for column in select_expr.find_all(exp.Column)
++                )
+             else:
+-                # TODO (mypyc): use a separate variable to avoid reusing `select` (Alias) with a different type
+-                select_expr: exp.Expr = select.this
+-
+-                if dialect.PROJECTION_ALIASES_SHADOW_SOURCE_NAMES:
+-                    if ambiguous_projections is None:
+-                        # When a projection name is also a source name and it is referenced in the
+-                        # GROUP BY clause, BQ can't understand what the identifier corresponds to
+-                        ambiguous_projections = {
+-                            s.alias_or_name
+-                            for s in expression.selects
+-                            if s.alias_or_name in scope.selected_sources
+-                        }
+-
+-                    ambiguous = any(
+-                        column.parts[0].name in ambiguous_projections
+-                        for column in select_expr.find_all(exp.Column)
+-                    )
+-                else:
+-                    ambiguous = False
++                ambiguous = False
+ 
+-                if (
+-                    isinstance(select_expr, exp.CONSTANTS)
+-                    or select_expr.is_number
+-                    or select_expr.find(exp.Explode, exp.Unnest)
+-                    or ambiguous
+-                ):
+-                    new_nodes.append(node)
+-                else:
+-                    new_nodes.append(select_expr.copy())
++            if (
++                isinstance(select_expr, exp.CONSTANTS)
++                or select_expr.is_number
++                or select_expr.find(exp.Explode, exp.Unnest)
++                or ambiguous
++            ):
++                new_nodes.append(node)
++            else:
++                new_nodes.append(select_expr.copy())
+         else:
+             new_nodes.append(node)
+ 
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index 98c2298..18e8ddb 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -24,6 +24,8 @@ EXPRESSION_METADATA = {
+             exp.Format,
+             exp.Hex,
+             exp.SplitPart,
++        exp.Normalize,
++        exp.ToNumber,
+         }
+     },
+     **{

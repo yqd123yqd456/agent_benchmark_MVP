@@ -1,0 +1,50 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index 8bf8ac9..5a49d00 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -920,6 +920,10 @@ class ClickHouse(Dialect):
+         def _parse_primary_key(
+             self, wrapped_optional: bool = False, in_props: bool = False
+         ) -> exp.PrimaryKeyColumnConstraint | exp.PrimaryKey:
++            if in_props and self._match_text_seq("TUPLE") and self._match(TokenType.L_PAREN):
++                expressions = self._parse_wrapped_csv(self._parse_primary_key_part, optional=True)
++                return self.expression(exp.PrimaryKey, expressions=expressions)
++
+             return super()._parse_primary_key(
+                 wrapped_optional=wrapped_optional or in_props, in_props=in_props
+             )
+diff --git a/sqlglot/dialects/redshift.py b/sqlglot/dialects/redshift.py
+index b988957..523784b 100644
+--- a/sqlglot/dialects/redshift.py
++++ b/sqlglot/dialects/redshift.py
+@@ -59,6 +59,7 @@ class Redshift(Postgres):
+     class Parser(Postgres.Parser):
+         FUNCTIONS = {
+             **Postgres.Parser.FUNCTIONS,
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             "ADD_MONTHS": lambda args: exp.TsOrDsAdd(
+                 this=seq_get(args, 0),
+                 expression=seq_get(args, 1),
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 72880a9..b8bd72c 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -38,6 +38,7 @@ EXPRESSION_METADATA = {
+             exp.Factorial,
+         }
+     },
++    exp.Split: {"returns": exp.DataType.Type.ARRAY, "is_list": True, "nested": exp.DataType.Type.VARCHAR},
+     **{
+         expr_type: {"returns": exp.DataType.Type.INT}
+         for expr_type in {
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index a83a18a..e43c75b 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -27,5 +27,6 @@ EXPRESSION_METADATA = {
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.DateFromUnixDate: {"returns": exp.DataType.Type.DATE},
+     exp.ArraySize: {"returns": exp.DataType.Type.INT},
++    exp.Split: {"returns": exp.DataType.Type.ARRAY, "is_list": True, "nested": exp.DataType.Type.VARCHAR},
+     exp.Overlay: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
+ }

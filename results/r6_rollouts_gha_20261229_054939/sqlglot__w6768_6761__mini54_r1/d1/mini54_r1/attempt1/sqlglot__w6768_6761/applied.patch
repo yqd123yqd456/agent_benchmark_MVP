@@ -1,0 +1,150 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..d911cba 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -46,7 +46,7 @@ from sqlglot.dialects.dialect import (
+     unit_to_str,
+ )
+ from sqlglot.generator import unsupported_args
+-from sqlglot.helper import is_date_unit, seq_get
++from sqlglot.helper import is_date_unit, is_int, seq_get
+ from sqlglot.tokens import TokenType
+ from sqlglot.parser import binary_range_parser
+ 
+@@ -2262,13 +2262,41 @@ class DuckDB(Dialect):
+             return self.sql(result)
+ 
+         def timefromparts_sql(self, expression: exp.TimeFromParts) -> str:
++            hour = expression.args.get("hour")
++            minute = expression.args.get("min")
++            second = expression.args.get("sec")
+             nano = expression.args.get("nano")
+-            if nano is not None:
+-                expression.set(
+-                    "sec", expression.args["sec"] + nano.pop() / exp.Literal.number(1000000000.0)
++
++            if (
++                nano is None
++                and all(
++                    isinstance(arg, exp.Literal) and is_int(arg.name)
++                    for arg in (hour, minute, second)
+                 )
++                and 0 <= int(hour.name) <= 23
++                and 0 <= int(minute.name) <= 59
++                and 0 <= int(second.name) <= 59
++            ):
++                return rename_func("MAKE_TIME")(self, expression)
+ 
+-            return rename_func("MAKE_TIME")(self, expression)
++            total_seconds = exp.Add(
++                this=exp.Add(
++                    this=exp.Mul(this=hour, expression=exp.Literal.number(3600)),
++                    expression=exp.Mul(this=minute, expression=exp.Literal.number(60)),
++                ),
++                expression=second,
++            )
++            if nano is not None:
++                total_seconds = exp.Add(
++                    this=total_seconds,
++                    expression=exp.Div(this=nano, expression=exp.Literal.number(1000000000.0)),
++                )
++            return self.sql(
++                exp.Add(
++                    this=exp.cast(exp.Literal.string("00:00:00"), exp.DataType.Type.TIME),
++                    expression=exp.Interval(this=total_seconds, unit=exp.var("SECOND")),
++                )
++            )
+ 
+         def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
+             sec = expression.args["sec"]
+@@ -2714,6 +2742,8 @@ class DuckDB(Dialect):
+                     date = annotate_types(date, dialect=self.dialect)
+ 
+                 if date.type and date.is_type(*exp.DataType.TEMPORAL_TYPES):
++                    if date.is_type(exp.DataType.Type.DATE) and result.is_type(exp.DataType.Type.DATE):
++                        return result
+                     return self.sql(exp.Cast(this=result, to=date.type))
+             return result
+ 
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index 3600dde..7a8bfaa 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -800,6 +800,10 @@ class Snowflake(Dialect):
+             "DAYOFWEEKISO": exp.DayOfWeekIso.from_arg_list,
+             "DIV0": _build_if_from_div0,
+             "DIV0NULL": _build_if_from_div0null,
++            "EQUAL_NULL": lambda args: exp.NullSafeEQ(
++                this=seq_get(args, 0), expression=seq_get(args, 1)
++            ),
++            "IS_NULL_VALUE": lambda args: exp.IsNullValue(this=seq_get(args, 0)),
+             "EDITDISTANCE": lambda args: exp.Levenshtein(
+                 this=seq_get(args, 0), expression=seq_get(args, 1), max_dist=seq_get(args, 2)
+             ),
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index d2daf8f..acd6de3 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -6241,6 +6241,14 @@ class Cast(Func):
+     def to(self) -> DataType:
+         return self.args["to"]
+ 
++    @property
++    def type(self):
++        return self.to
++
++    @type.setter
++    def type(self, value):
++        self.set("to", value)
++
+     @property
+     def output_name(self) -> str:
+         return self.name
+diff --git a/sqlglot/typing/bigquery.py b/sqlglot/typing/bigquery.py
+index cbb1da4..4fbadc7 100644
+--- a/sqlglot/typing/bigquery.py
++++ b/sqlglot/typing/bigquery.py
+@@ -238,6 +238,13 @@ EXPRESSION_METADATA = {
+             exp.LaxBool,
+         }
+     },
++    **{
++        expr_type: {"returns": exp.DataType.Type.DATE}
++        for expr_type in {
++            exp.ParseDate,
++            exp.StrToDate,
++        }
++    },
+     **{
+         expr_type: {"returns": exp.DataType.Type.DATETIME}
+         for expr_type in {
+@@ -245,6 +252,18 @@ EXPRESSION_METADATA = {
+             exp.TimestampFromParts,
+         }
+     },
++    **{
++        expr_type: {"returns": exp.DataType.Type.TIME}
++        for expr_type in {
++            exp.ParseTime,
++        }
++    },
++    **{
++        expr_type: {"returns": exp.DataType.Type.TIMESTAMPTZ}
++        for expr_type in {
++            exp.ParseTimestamp,
++        }
++    },
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 47b88fb..48b8614 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -9,4 +9,6 @@ EXPRESSION_METADATA = {
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atanh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Sec: {"returns": exp.DataType.Type.DOUBLE},
+ }

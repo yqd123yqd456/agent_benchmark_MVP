@@ -1,0 +1,59 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index ab3dca5..9868f41 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -308,6 +308,20 @@ def _build_array_prepend(args: t.List) -> exp.Expression:
+     return exp.ArrayPrepend(this=seq_get(args, 1), expression=seq_get(args, 0))
+ 
+ 
++def _time_slice_sql(self: DuckDB.Generator, expression: exp.TimeSlice) -> str:
++    unit = unit_to_str(expression)
++    n = expression.expression
++    interval = exp.Interval(this=n.copy(), unit=exp.var(unit))
++    bucket = exp.func("TIME_BUCKET", interval, expression.this)
++    end = expression.args.get("kind") == exp.Literal.string("END")
++    if not end:
++        return self.sql(bucket)
++    summed = exp.Add(this=bucket, expression=exp.Interval(this=n.copy(), unit=exp.var(unit)))
++    if expression.this.is_type(exp.DataType.Type.DATE):
++        summed = exp.cast(summed, exp.DataType.Type.DATE)
++    return self.sql(summed)
++
++
+ def _build_date_diff(args: t.List) -> exp.Expression:
+     return exp.DateDiff(this=seq_get(args, 2), expression=seq_get(args, 1), unit=seq_get(args, 0))
+ 
+@@ -1470,6 +1484,7 @@ class DuckDB(Dialect):
+                 generator=inline_array_unless_query,
+             ),
+             exp.ArrayAppend: array_append_sql("LIST_APPEND"),
++            exp.TimeSlice: _time_slice_sql,
+             exp.ArrayFilter: rename_func("LIST_FILTER"),
+             exp.ArrayRemove: remove_from_array_using_filter,
+             exp.ArraySort: _array_sort_sql,
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..3acdbca 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -163,6 +163,8 @@ class StarRocks(MySQL):
+             exp.JSONExtractScalar: arrow_json_extract_sql,
+             exp.JSONExtract: arrow_json_extract_sql,
+             exp.Property: property_sql,
++            exp.RollupProperty: lambda self, e: f"ROLLUP {self.wrap(self.expressions(e, sep=', ', indent=False))}",
++            exp.RollupIndexProperty: lambda self, e: f"{self.sql(e, 'this')}({self.expressions(e, flat=True)})" + (f" FROM {self.sql(e, 'base')}" if e.args.get('base') else "") + (f" PROPERTIES ({self.expressions(exp.Properties(expressions=e.args.get('properties') or []), sep=', ', indent=False)})" if e.args.get('properties') else ""),
+             exp.RegexpLike: rename_func("REGEXP"),
+             exp.SchemaCommentProperty: lambda self, e: self.naked_property(e),
+             exp.StDistance: st_distance_sphere,
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index e6ccc74..debeeff 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -163,6 +163,8 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+     # Coercion functions for binary operations.
+     # Map of type pairs to a callable that takes both sides of the binary operation and returns the resulting type.
+     BINARY_COERCIONS: BinaryCoercions = {
++        exp.Asin: lambda *_: exp.DataType.Type.DOUBLE,
++        exp.Asinh: lambda *_: exp.DataType.Type.DOUBLE,
+         **swap_all(
+             {
+                 (t, exp.DataType.Type.INTERVAL): lambda l, r: _coerce_date_literal(

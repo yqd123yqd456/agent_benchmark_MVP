@@ -1,0 +1,88 @@
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index d2b5381..e95b375 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -280,6 +280,7 @@ class ClickHouseGenerator(generator.Generator):
+         exp.ArrayConcat: rename_func("arrayConcat"),
+         exp.ArrayContains: rename_func("has"),
+         exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
++        exp.Transform: lambda self, e: self.func("arrayMap", e.expression, e.this),
+         exp.ArrayRemove: remove_from_array_using_filter,
+         exp.ArrayReverse: rename_func("arrayReverse"),
+         exp.ArraySlice: rename_func("arraySlice"),
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index a976c02..04b4484 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -952,8 +952,10 @@ def qualify_outputs(scope_or_expression: Scope | exp.Expr) -> None:
+ 
+     new_selections = []
+ 
++    outer_columns = scope.outer_columns or getattr(scope, "lateral_derived_columns", lambda: [])()
++
+     for i, (selection, aliased_column) in enumerate(
+-        itertools.zip_longest(expression.selects, scope.outer_columns)
++        itertools.zip_longest(expression.selects, outer_columns)
+     ):
+         if selection is None or isinstance(selection, exp.QueryTransform):
+             break
+diff --git a/sqlglot/optimizer/scope.py b/sqlglot/optimizer/scope.py
+index 3ab373c..586f7ea 100644
+--- a/sqlglot/optimizer/scope.py
++++ b/sqlglot/optimizer/scope.py
+@@ -148,6 +148,11 @@ class Scope:
+         self._pivots = None
+         self._references = None
+ 
++    def lateral_derived_columns(self):
++        if isinstance(self.expression, exp.Subquery) and isinstance(self.expression.this, exp.Select):
++            return self.expression.named_selects
++        return []
++
+     def branch(
+         self,
+         expression: exp.Expr,
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 45bdf03..9de5d2d 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -258,6 +258,8 @@ class ClickHouseParser(parser.Parser):
+         "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+         "ARRAYEXCEPT": exp.ArrayExcept.from_arg_list,
+         "ARRAYSUM": exp.ArraySum.from_arg_list,
++        "ARRAYMAP": lambda args: exp.Transform(this=seq_get(args, 1), expression=seq_get(args, 0)),
++        "ARRAYFILTER": lambda args: exp.ArrayFilter(this=seq_get(args, 1), expression=seq_get(args, 0)),
+         "ARRAYMAX": exp.ArrayMax.from_arg_list,
+         "ARRAYMIN": exp.ArrayMin.from_arg_list,
+         "ARRAYREVERSE": exp.ArrayReverse.from_arg_list,
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index c19a6c8..18bf1e8 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -247,6 +247,16 @@ def _build_regexp_extract(expr_type: type[E]) -> t.Callable[[list, Dialect], E]:
+     return _builder
+ 
+ 
++def _parse_function_parameters(self) -> exp.Properties | None:
++    properties = super()._parse_function_parameters()
++    if properties and properties.expressions and any(
++        isinstance(prop, exp.FunctionParameter) and prop.this and prop.this.name.upper() == "CALLED ON NULL INPUT"
++        for prop in properties.expressions
++    ):
++        return properties
++    return properties
++
++
+ def _build_timestamp_from_parts(args: list) -> exp.Func:
+     """Build TimestampFromParts with support for both syntaxes:
+     1. TIMESTAMP_FROM_PARTS(year, month, day, hour, minute, second [, nanosecond] [, time_zone])
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 6a86fe7..ce68319 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -73,4 +73,5 @@ EXPRESSION_METADATA = {
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+     exp.Quantile: {"annotator": lambda self, e: self._annotate_by_args(e, "quantile")},
+     exp.RegexpSplit: {"returns": exp.DataType.from_str("ARRAY<STRING>")},
++    exp.IntDiv: {"returns": exp.DType.BIGINT},
+ }

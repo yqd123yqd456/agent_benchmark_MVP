@@ -1,0 +1,107 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index a1dfbc6..d8a6b0d 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -633,6 +633,16 @@ class BigQuery(Dialect):
+             "PARSE_DATETIME": lambda args: build_formatted_time(exp.ParseDatetime, "bigquery")(
+                 [seq_get(args, 1), seq_get(args, 0)]
+             ),
++            "SAFE.PARSE_DATE": lambda args: build_formatted_time(exp.StrToDate, "bigquery")(
++                [seq_get(args, 1), seq_get(args, 0)]
++            ),
++            "SAFE.PARSE_TIME": lambda args: build_formatted_time(exp.ParseTime, "bigquery")(
++                [seq_get(args, 1), seq_get(args, 0)]
++            ),
++            "SAFE.PARSE_TIMESTAMP": _build_parse_timestamp,
++            "SAFE.PARSE_DATETIME": lambda args: build_formatted_time(exp.ParseDatetime, "bigquery")(
++                [seq_get(args, 1), seq_get(args, 0)]
++            ),
+             "REGEXP_CONTAINS": exp.RegexpLike.from_arg_list,
+             "REGEXP_EXTRACT": _build_regexp_extract(exp.RegexpExtract),
+             "REGEXP_SUBSTR": _build_regexp_extract(exp.RegexpExtract),
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..507071c 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1514,6 +1514,8 @@ class DuckDB(Dialect):
+             exp.DateSub: _date_delta_to_binary_interval_op(),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
++            exp.EqualNull: lambda self, e: f"{self.sql(e, "this")} IS NOT DISTINCT FROM {self.sql(e, "expression")}",
++            exp.IsNullValue: lambda self, e: self.func("JSON_TYPE", e.this),
+             exp.Datetime: no_datetime_sql,
+             exp.DatetimeDiff: _date_diff_sql,
+             exp.DatetimeSub: _date_delta_to_binary_interval_op(),
+@@ -2714,6 +2716,8 @@ class DuckDB(Dialect):
+                     date = annotate_types(date, dialect=self.dialect)
+ 
+                 if date.type and date.is_type(*exp.DataType.TEMPORAL_TYPES):
++                    if date.is_type(exp.DataType.Type.DATE) and expression.type and expression.type.is_type(exp.DataType.Type.DATE):
++                        return result
+                     return self.sql(exp.Cast(this=result, to=date.type))
+             return result
+ 
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index 3600dde..ecf07cb 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -1586,6 +1586,11 @@ class Snowflake(Dialect):
+             exp.ParseJSON: lambda self, e: self.func(
+                 f"{'TRY_' if e.args.get('safe') else ''}PARSE_JSON", e.this
+             ),
++            exp.EqualNull: lambda self, e: self.func("EQUAL_NULL", e.this, e.expression),
++            exp.IsNullValue: lambda self, e: self.func("IS_NULL_VALUE", e.this),
++            exp.TimeFromParts: lambda self, e: self.func(
++                "TIME_FROM_PARTS", e.args.get("hour"), e.args.get("min"), e.args.get("sec"), e.args.get("nano")
++            ),
+             exp.ToBinary: lambda self, e: self.func(
+                 f"{'TRY_' if e.args.get('safe') else ''}TO_BINARY", e.this, e.args.get("format")
+             ),
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 015129d..f06dada 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -153,6 +153,21 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+ 
+     # Coercion functions for binary operations.
+     # Map of type pairs to a callable that takes both sides of the binary operation and returns the resulting type.
++    UNARY_COERCIONS: t.Dict[str, exp.DataType.Type] = {
++        "ATAN": exp.DataType.Type.DOUBLE,
++        "ATANH": exp.DataType.Type.DOUBLE,
++        "SEC": exp.DataType.Type.DOUBLE,
++    }
++
++    FUNCTION_RETURNS: t.Dict[t.Type[exp.Expression], exp.DataType.Type] = {
++        exp.Atan: exp.DataType.Type.DOUBLE,
++        exp.Atanh: exp.DataType.Type.DOUBLE,
++        exp.Sec: exp.DataType.Type.DOUBLE,
++        exp.StrToDate: exp.DataType.Type.DATE,
++        exp.ParseDatetime: exp.DataType.Type.DATETIME,
++        exp.ParseTime: exp.DataType.Type.TIME,
++            }
++
+     BINARY_COERCIONS: BinaryCoercions = {
+         **swap_all(
+             {
+@@ -415,7 +430,11 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+ 
+             spec = self.expression_metadata.get(expr.__class__)
+ 
+-            if spec and (annotator := spec.get("annotator")):
++            if isinstance(expr, exp.Anonymous) and expr.name.upper() in self.UNARY_COERCIONS:
++                self._set_type(expr, self.UNARY_COERCIONS[expr.name.upper()])
++            elif type(expr) in self.FUNCTION_RETURNS:
++                self._set_type(expr, self.FUNCTION_RETURNS[type(expr)])
++            elif spec and (annotator := spec.get("annotator")):
+                 annotator(self, expr)
+             elif spec and (returns := spec.get("returns")):
+                 self._set_type(expr, t.cast(exp.DataType.Type, returns))
+@@ -548,6 +567,8 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+     def _annotate_unary(self, expression: E) -> E:
+         if isinstance(expression, exp.Not):
+             self._set_type(expression, exp.DataType.Type.BOOLEAN)
++        elif isinstance(expression, exp.Anonymous) and expression.name.upper() in self.UNARY_COERCIONS:
++            self._set_type(expression, self.UNARY_COERCIONS[expression.name.upper()])
+         else:
+             self._set_type(expression, expression.this.type)
+ 

@@ -1,0 +1,123 @@
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index b491504..704c6b6 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -37,6 +37,7 @@ class Oracle(Dialect):
+         "HH12": "%I",  # alias for HH
+         "HH24": "%H",  # Hour of day (0-23)
+         "IW": "%V",  # Calendar week of year (1-52 or 1-53), as defined by the ISO 8601 standard
++        "IYYY": "%G",
+         "MI": "%M",  # Minute (0-59)
+         "MM": "%m",  # Month (01-12; January = 01)
+         "MON": "%b",  # Abbreviated name of month
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 73821f3..242195e 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3586,7 +3586,7 @@ class Generator:
+ 
+         if alias and self.dialect.UNNEST_COLUMN_ONLY:
+             columns = alias.columns
+-            alias = self.sql(columns[0]) if columns else ""
++            alias = self.sql(columns[0]) if len(columns) == 1 else self.sql(alias)
+         else:
+             alias = self.sql(alias)
+ 
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index d3da450..44d7211 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -694,12 +694,11 @@ class BigQueryGenerator(generator.Generator):
+         quantile = expression.args["quantile"]
+         weight = expression.args.get("weight")
+         value = Decimal(quantile.to_py()) if quantile.is_number else None
+-        if (
+-            value is None
+-            or not 0 <= value <= 1
+-            or round(value, 5) != value
+-            or (weight and weight.name != "1")
+-        ):
++        if value is None or not 0 <= value <= 1 or round(value, 5) != value:
++            self.unsupported("APPROX_QUANTILE needs a literal quantile and no weight")
++            return self.function_fallback_sql(expression)
++
++        if weight and weight.name != "1":
+             self.unsupported("APPROX_QUANTILE needs a literal quantile and no weight")
+             return self.function_fallback_sql(expression)
+ 
+diff --git a/sqlglot/generators/teradata.py b/sqlglot/generators/teradata.py
+index 7f2375b..c26ecb5 100644
+--- a/sqlglot/generators/teradata.py
++++ b/sqlglot/generators/teradata.py
+@@ -116,7 +116,15 @@ class TeradataGenerator(generator.Generator):
+         expression: exp.TableSample,
+         tablesample_keyword: str | None = None,
+     ) -> str:
+-        return f"{self.sql(expression, 'this')} SAMPLE {self.expressions(expression)}"
++        size = expression.args.get("size")
++        percent = expression.args.get("percent")
++        if size is not None and not percent:
++            sample = self.sql(size)
++        elif percent is not None and not size:
++            sample = self.sql(percent)
++        else:
++            sample = self.expressions(expression)
++        return f"{self.sql(expression, 'this')} SAMPLE {sample}"
+ 
+     def window_sql(self, expression: exp.Window) -> str:
+         spec = expression.args.get("spec")
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index c0e35e9..a153077 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -798,6 +798,15 @@ def _qualify_positional_column(
+             ),
+             None,
+         )
++    if not scope_pivot and column_table and any(
++        pivot.alias == column_table or (pivot.parent and pivot.parent.alias_or_name == column_table)
++        for pivot in scope.pivots
++    ):
++        scope_pivot = next(
++            pivot
++            for pivot in reversed(scope.pivots)
++            if pivot.alias == column_table or (pivot.parent and pivot.parent.alias_or_name == column_table)
++        )
+ 
+     if pivots or scope_pivot or not source_columns or "*" in source_columns:
+         if scope_pivot:
+@@ -1234,6 +1243,8 @@ def _expand_stars(
+                     if isinstance(selected_node, exp.Expr)
+                     else None
+                 )
++                if isinstance(column_source, exp.Table) and column_source.args.get("pivots"):
++                    pivots = column_source.args.get("pivots")
+ 
+             if pivots:
+                 # Each operator consumes the previous one's output, so fold them in order
+diff --git a/sqlglot/parsers/presto.py b/sqlglot/parsers/presto.py
+index cdceb67..94c10f0 100644
+--- a/sqlglot/parsers/presto.py
++++ b/sqlglot/parsers/presto.py
+@@ -28,7 +28,7 @@ def _build_approx_percentile(args: list) -> exp.Expr:
+         )
+     if len(args) == 3:
+         return exp.ApproxQuantile(
+-            this=seq_get(args, 0), quantile=seq_get(args, 1), accuracy=seq_get(args, 2)
++            this=seq_get(args, 0), weight=seq_get(args, 1), quantile=seq_get(args, 2)
+         )
+     return exp.ApproxQuantile.from_arg_list(args)
+ 
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index f5d680e..f921407 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -442,6 +442,8 @@ def explode_projection_to_unnest(
+             # we use list here because expression.selects is mutated inside the loop
+             for select in list(expression.selects):
+                 explode = select.find(exp.Explode)
++                if explode and explode.parent_select is not expression:
++                    continue
+ 
+                 if explode:
+                     if (

@@ -1,0 +1,48 @@
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index dc5362b..d3b7432 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -106,6 +106,24 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
+ 
+ 
+ class PostgresParser(parser.Parser):
++
++    def _parse_convert(self, strict: bool, safe: bool | None = None) -> exp.Expr | None:
++        this = self._parse_bitwise()
++
++        if self._match(TokenType.COMMA):
++            source = this
++            dest = self._parse_bitwise()
++            if self._match(TokenType.COMMA):
++                return self.expression(
++                    exp.ConvertToCharset(
++                        this=source, source=dest, dest=self._parse_bitwise()
++                    )
++                )
++            to = self._parse_char_charset(self._parse_types())
++            return self.build_cast(strict=strict, this=this, to=to, safe=safe)
++
++        return super()._parse_convert(strict, safe=safe)
++
+     SUPPORTS_TABLE_QUERY = True
+ 
+     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW
+@@ -197,6 +215,7 @@ class PostgresParser(parser.Parser):
+ 
+     FUNCTION_PARSERS = {
+         **parser.Parser.FUNCTION_PARSERS,
++        "CONVERT": lambda self: self._parse_convert(strict=True),
+         "DATE_PART": lambda self: self._parse_date_part(),
+         "JSON_AGG": lambda self: self.expression(
+             exp.JSONArrayAgg(this=self._parse_lambda(), order=self._parse_order())
+@@ -345,9 +364,7 @@ class PostgresParser(parser.Parser):
+         # Attach mode as constraint
+         if param_mode and column_def:
+             constraint = self._create_mode_constraint(param_mode)
+-            if not column_def.args.get("constraints"):
+-                column_def.set("constraints", [])
+-            column_def.args["constraints"].insert(0, constraint)
++            column_def.set("constraints", [constraint, *column_def.constraints])
+ 
+         return column_def
+ 

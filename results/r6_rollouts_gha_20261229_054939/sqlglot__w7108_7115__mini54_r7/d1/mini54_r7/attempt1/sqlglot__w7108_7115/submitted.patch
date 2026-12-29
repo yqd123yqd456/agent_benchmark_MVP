@@ -1,0 +1,100 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index d1798f7..57c7624 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -350,6 +350,8 @@ class ClickHouse(Dialect):
+         JOINS_HAVE_EQUAL_PRECEDENCE = True
+ 
+         FUNCTIONS = {
++            "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
++            "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+             **parser.Parser.FUNCTIONS,
+             **{
+                 f"TOSTARTOF{unit}": _build_timestamp_trunc(unit=unit)
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index f00f623..27b81ca 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -216,6 +216,18 @@ class Spark(Spark2):
+             exp.DataType.Type.TIMESTAMPNTZ: "TIMESTAMP_NTZ",
+         }
+ 
++        def declare_sql(self, expression: exp.Declare) -> str:
++            return f"DECLARE {self.expressions(expression, flat=True)}"
++
++        def declareitem_sql(self, expression: exp.DeclareItem) -> str:
++            variable = self.sql(expression, "this")
++            default = self.sql(expression, "default")
++            default = f" = {default}" if default else ""
++            kind = self.sql(expression, "kind")
++            if isinstance(expression.args.get("kind"), exp.Schema):
++                kind = f"TABLE {kind}"
++            return f"{variable} {kind}{default}"
++
+         TRANSFORMS = {
+             **Spark2.Generator.TRANSFORMS,
+             exp.ArrayConstructCompact: lambda self, e: self.func(
+diff --git a/sqlglot/dialects/spark2.py b/sqlglot/dialects/spark2.py
+index 1a7db0d..8ea96f3 100644
+--- a/sqlglot/dialects/spark2.py
++++ b/sqlglot/dialects/spark2.py
+@@ -211,6 +211,34 @@ class Spark2(Hive):
+                 exp.Drop, this=self._parse_schema(), kind="COLUMNS"
+             )
+ 
++        def _parse_declareitem(self) -> t.Optional[exp.DeclareItem]:
++            var = self._parse_id_var()
++            if not var:
++                return None
++
++            self._match(TokenType.ALIAS)
++            return self.expression(
++                exp.DeclareItem,
++                this=var,
++                kind=self._parse_schema() if self._match(TokenType.TABLE) else self._parse_types(),
++                default=(self._match(TokenType.DEFAULT) or self._match(TokenType.EQ)) and self._parse_bitwise(),
++            )
++
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            expressions = self._try_parse(
++                lambda: (
++                    self._match_text_seq("DECLARE")
++                    and self._match_texts(("VAR", "VARIABLE"))
++                    and self._parse_csv(self._parse_declareitem)
++                )
++            )
++
++            if not expressions or self._curr:
++                return self._parse_as_command(start)
++
++            return self.expression(exp.Declare, expressions=expressions)
++
+         def _pivot_column_names(self, aggregations: t.List[exp.Expression]) -> t.List[str]:
+             if len(aggregations) == 1:
+                 return []
+diff --git a/sqlglot/dialects/tsql.py b/sqlglot/dialects/tsql.py
+index b81078e..365cdcd 100644
+--- a/sqlglot/dialects/tsql.py
++++ b/sqlglot/dialects/tsql.py
+@@ -994,7 +994,7 @@ class TSQL(Dialect):
+                 exp.DeclareItem,
+                 this=var,
+                 kind=self._parse_schema() if self._match(TokenType.TABLE) else self._parse_types(),
+-                default=self._match(TokenType.EQ) and self._parse_bitwise(),
++                default=(self._match(TokenType.DEFAULT) or self._match(TokenType.EQ)) and self._parse_bitwise(),
+             )
+ 
+         def _parse_alter_table_alter(self) -> t.Optional[exp.Expression]:
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 8550a69..c66e1cc 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -982,6 +982,7 @@ class Parser(metaclass=_Parser):
+         TokenType.COPY: lambda self: self._parse_copy(),
+         TokenType.CREATE: lambda self: self._parse_create(),
+         TokenType.DELETE: lambda self: self._parse_delete(),
++        TokenType.DECLARE: lambda self: self._parse_declare(),
+         TokenType.DESC: lambda self: self._parse_describe(),
+         TokenType.DESCRIBE: lambda self: self._parse_describe(),
+         TokenType.DROP: lambda self: self._parse_drop(),

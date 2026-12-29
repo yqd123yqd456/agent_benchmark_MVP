@@ -1,0 +1,111 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..73203dc 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -91,6 +91,32 @@ WEEK_START_DAY_TO_DOW = {
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
++def _time_from_parts_sql(self: DuckDB.Generator, expression: exp.TimeFromParts) -> str:
++    hour, minute, second = expression.args.get("hour"), expression.args.get("min"), expression.args.get("sec")
++    nano = expression.args.get("nano")
++
++    if not nano and all(isinstance(x, exp.Literal) and x.is_number for x in (hour, minute, second)):
++        vals = [int(hour.name), int(minute.name), int(second.name)]
++        if 0 <= vals[0] <= 23 and 0 <= vals[1] <= 59 and 0 <= vals[2] <= 59:
++            return self.func("MAKE_TIME", hour, minute, second)
++
++    total_seconds = exp.Add(
++        this=exp.Add(
++            this=exp.Mul(this=hour, expression=exp.Literal.number(3600)),
++            expression=exp.Mul(this=minute, expression=exp.Literal.number(60)),
++        ),
++        expression=second if not nano else exp.Add(
++            this=second,
++            expression=exp.Div(this=nano, expression=exp.Literal.number(1000000000.0)),
++        ),
++    )
++    return self.func(
++        "DATE_ADD",
++        exp.cast(exp.Literal.string("00:00:00"), exp.DataType.Type.TIME),
++        exp.Interval(this=total_seconds, unit=exp.var("SECOND")),
++    )
++
++
+ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     """
+     DuckDB's LAST_DAY only supports finding the last day of a month.
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index d2daf8f..43dd04a 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -280,6 +280,8 @@ class Expression(metaclass=_Expression):
+ 
+     @property
+     def type(self) -> t.Optional[DataType]:
++        if isinstance(self, Cast):
++            return self.args.get("to")
+         return self._type
+ 
+     @type.setter
+diff --git a/sqlglot/typing/bigquery.py b/sqlglot/typing/bigquery.py
+index cbb1da4..5555a2f 100644
+--- a/sqlglot/typing/bigquery.py
++++ b/sqlglot/typing/bigquery.py
+@@ -147,6 +147,10 @@ def _annotate_array(self: TypeAnnotator, expression: exp.Array) -> exp.Array:
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    exp.StrToDate: {"annotator": lambda self, e: self._set_type(e, exp.DataType.Type.DATE)},
++    exp.ParseTime: {"annotator": lambda self, e: self._set_type(e, exp.DataType.Type.TIME)},
++    exp.ParseDatetime: {"annotator": lambda self, e: self._set_type(e, exp.DataType.Type.DATETIME)},
++    exp.TsOrDsToTimestamp: {"annotator": lambda self, e: self._set_type(e, exp.DataType.Type.TIMESTAMPTZ)},
+     **{
+         expr_type: {"annotator": lambda self, e: _annotate_math_functions(self, e)}
+         for expr_type in {
+@@ -241,7 +245,11 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DATETIME}
+         for expr_type in {
++            exp.StrToDate,
+             exp.ParseDatetime,
++            exp.ParseTime,
++            exp.StrToTime,
++            exp.TsOrDsToTimestamp,
+             exp.TimestampFromParts,
+         }
+     },
+@@ -256,6 +264,7 @@ EXPRESSION_METADATA = {
+             exp.Atan2,
+             exp.Atanh,
+             exp.Cbrt,
++            exp.Sec,
+             exp.Corr,
+             exp.CosineDistance,
+             exp.Cot,
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 706dc00..a1e6619 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -9,6 +9,9 @@ EXPRESSION_METADATA = {
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+             exp.Acos,
++            exp.Atan,
++            exp.Atanh,
++            exp.Sec,
+             exp.Corr,
+             exp.Cos,
+             exp.Cosh,
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 2e0ca6b..38ae9d0 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -47,6 +47,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Atan,
+             exp.Atan2,
+             exp.Cot,
+             exp.Randn,

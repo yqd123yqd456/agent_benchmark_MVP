@@ -1,0 +1,88 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..5a1d8f3 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -311,6 +311,49 @@ def _build_date_diff(args: t.List) -> exp.Expression:
+     return exp.DateDiff(this=seq_get(args, 2), expression=seq_get(args, 1), unit=seq_get(args, 0))
+ 
+ 
++def _day_name_number_sql(day_name: exp.Expression) -> exp.Expression:
++    if isinstance(day_name, exp.Literal) and day_name.is_string:
++        return exp.Literal.number(
++            {"MO": 1, "TU": 2, "WE": 3, "TH": 4, "FR": 5, "SA": 6, "SU": 7}[day_name.name.upper()[:2]]
++        )
++
++    day_name = exp.func("UPPER", day_name)
++    return exp.Case(
++        ifs=[
++            exp.If(
++                this=exp.StartsWith(this=day_name.copy(), expression=exp.Literal.string(prefix)),
++                true=exp.Literal.number(number),
++            )
++            for prefix, number in [("MO", 1), ("TU", 2), ("WE", 3), ("TH", 4), ("FR", 5), ("SA", 6), ("SU", 7)]
++        ]
++    )
++
++
++def _day_offset_sql(this: exp.Expression, day_name: exp.Expression, previous: bool) -> exp.Expression:
++    n = _day_name_number_sql(day_name)
++    dow = exp.func("ISODOW", this)
++    delta = exp.Mod(
++        this=exp.Paren(
++            this=exp.Add(
++                this=exp.Paren(this=exp.Sub(this=dow, expression=n) if previous else exp.Sub(this=n, expression=dow)),
++                expression=exp.Literal.number(6),
++            )
++        ),
++        expression=exp.Literal.number(7),
++    )
++    days = exp.Add(this=exp.Paren(this=delta), expression=exp.Literal.number(1))
++    interval = exp.Interval(this=days, unit=exp.var("DAY"))
++    return exp.cast(exp.Sub(this=this, expression=interval) if previous else exp.Add(this=this, expression=interval), exp.DataType.Type.DATE)
++
++
++def _next_day_sql(self: DuckDB.Generator, expression: exp.Expression) -> str:
++    return self.sql(_day_offset_sql(expression.this, seq_get(expression.expressions, 0), previous=False))
++
++
++def _previous_day_sql(self: DuckDB.Generator, expression: exp.Expression) -> str:
++    return self.sql(_day_offset_sql(expression.this, seq_get(expression.expressions, 0), previous=True))
++
++
+ def _build_generate_series(end_exclusive: bool = False) -> t.Callable[[t.List], exp.GenerateSeries]:
+     def _builder(args: t.List) -> exp.GenerateSeries:
+         # Check https://duckdb.org/docs/sql/functions/nested.html#range-functions
+@@ -1106,6 +1149,8 @@ class DuckDB(Dialect):
+                 this=seq_get(args, 0), scale=exp.UnixToTime.MILLIS
+             ),
+             "GENERATE_SERIES": _build_generate_series(),
++            "NEXT_DAY": _next_day_sql,
++            "PREVIOUS_DAY": _previous_day_sql,
+             "GET_BIT": lambda args: exp.Getbit(
+                 this=seq_get(args, 0), expression=seq_get(args, 1), zero_is_msb=True
+             ),
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..82fb6ab 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -30,7 +30,7 @@ def unnest_subqueries(expression):
+             continue
+         if scope.external_columns:
+             decorrelate(select, parent, scope.external_columns, next_alias_name)
+-        elif scope.scope_type == ScopeType.SUBQUERY:
++        elif scope.scope_type == ScopeType.SUBQUERY and not isinstance(select.parent, exp.GenerateSeries):
+             unnest(select, parent, next_alias_name)
+ 
+     return expression
+diff --git a/sqlglot/typing/__init__.py b/sqlglot/typing/__init__.py
+index 0ac1065..24e928b 100644
+--- a/sqlglot/typing/__init__.py
++++ b/sqlglot/typing/__init__.py
+@@ -102,6 +102,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+             exp.Stddev,
+             exp.StddevPop,
+             exp.StddevSamp,
++            exp.Acos,
+             exp.ToDouble,
+             exp.Variance,
+             exp.VariancePop,

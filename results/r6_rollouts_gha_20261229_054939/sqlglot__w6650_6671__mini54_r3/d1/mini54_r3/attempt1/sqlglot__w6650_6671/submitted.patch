@@ -1,0 +1,923 @@
+diff --git a/sqlglot/dialects/druid.py b/sqlglot/dialects/druid.py
+index 8b95abb..b3ab7d5 100644
+--- a/sqlglot/dialects/druid.py
++++ b/sqlglot/dialects/druid.py
+@@ -17,4 +17,6 @@ class Druid(Dialect):
+             **generator.Generator.TRANSFORMS,
+             exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+             exp.Mod: rename_func("MOD"),
++            exp.Array: lambda self, e: f"ARRAY[{self.expressions(e, flat=True)}]",
++            exp.Array: lambda self, e: f"ARRAY[{self.expressions(e, flat=True)}]",
+         }
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 65fc9d0..def9b85 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -90,768 +90,62 @@ WEEK_START_DAY_TO_DOW = {
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
+-def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+-    """
+-    DuckDB's LAST_DAY only supports finding the last day of a month.
+-    For other date parts (year, quarter, week), we need to implement equivalent logic.
+-    """
+-    date_expr = expression.this
+-    unit = expression.text("unit")
+-
+-    if not unit or unit.upper() == "MONTH":
+-        # Default behavior - use DuckDB's native LAST_DAY
+-        return self.func("LAST_DAY", date_expr)
+-
+-    if unit.upper() == "YEAR":
+-        # Last day of year: December 31st of the same year
+-        year_expr = exp.func("EXTRACT", "YEAR", date_expr)
+-        make_date_expr = exp.func(
+-            "MAKE_DATE", year_expr, exp.Literal.number(12), exp.Literal.number(31)
+-        )
+-        return self.sql(make_date_expr)
+-
+-    if unit.upper() == "QUARTER":
+-        # Last day of quarter
+-        year_expr = exp.func("EXTRACT", "YEAR", date_expr)
+-        quarter_expr = exp.func("EXTRACT", "QUARTER", date_expr)
+-
+-        # Calculate last month of quarter: quarter * 3. Quarter can be 1 to 4
+-        last_month_expr = exp.Mul(this=quarter_expr, expression=exp.Literal.number(3))
+-        first_day_last_month_expr = exp.func(
+-            "MAKE_DATE", year_expr, last_month_expr, exp.Literal.number(1)
+-        )
+-
+-        # Last day of the last month of the quarter
+-        last_day_expr = exp.func("LAST_DAY", first_day_last_month_expr)
+-        return self.sql(last_day_expr)
+-
+-    if unit.upper() == "WEEK":
+-        # DuckDB DAYOFWEEK: Sunday=0, Monday=1, ..., Saturday=6
+-        dow = exp.func("EXTRACT", "DAYOFWEEK", date_expr)
+-        # Days to the last day of week: (7 - dayofweek) % 7, assuming the last day of week is Sunday (Snowflake)
+-        # Wrap in parentheses to ensure correct precedence
+-        days_to_sunday_expr = exp.Mod(
+-            this=exp.Paren(this=exp.Sub(this=exp.Literal.number(7), expression=dow)),
+-            expression=exp.Literal.number(7),
+-        )
+-        interval_expr = exp.Interval(this=days_to_sunday_expr, unit=exp.var("DAY"))
+-        add_expr = exp.Add(this=date_expr, expression=interval_expr)
+-        cast_expr = exp.cast(add_expr, exp.DataType.Type.DATE)
+-        return self.sql(cast_expr)
+-
+-    self.unsupported(f"Unsupported date part '{unit}' in LAST_DAY function")
+-    return self.function_fallback_sql(expression)
+-
+-
+-def _is_nanosecond_unit(unit: t.Optional[exp.Expression]) -> bool:
+-    return isinstance(unit, (exp.Var, exp.Literal)) and unit.name.upper() == "NANOSECOND"
+-
+-
+-def _handle_nanosecond_diff(
+-    self: DuckDB.Generator,
+-    end_time: exp.Expression,
+-    start_time: exp.Expression,
+-) -> str:
+-    """Generate NANOSECOND diff using EPOCH_NS since DATE_DIFF doesn't support it."""
+-    end_ns = exp.cast(end_time, exp.DataType.Type.TIMESTAMP_NS)
+-    start_ns = exp.cast(start_time, exp.DataType.Type.TIMESTAMP_NS)
+-
+-    # Build expression tree: EPOCH_NS(end) - EPOCH_NS(start)
+-    return self.sql(
+-        exp.Sub(this=exp.func("EPOCH_NS", end_ns), expression=exp.func("EPOCH_NS", start_ns))
+-    )
+-
+-
+-def _to_boolean_sql(self: DuckDB.Generator, expression: exp.ToBoolean) -> str:
+-    """
+-    Transpile TO_BOOLEAN and TRY_TO_BOOLEAN functions from Snowflake to DuckDB equivalent.
+-
+-    DuckDB's CAST to BOOLEAN supports most of Snowflake's TO_BOOLEAN strings except 'on'/'off'.
+-    We need to handle the 'on'/'off' cases explicitly.
+-
+-    For TO_BOOLEAN (safe=False): NaN and INF values cause errors. We use DuckDB's native ERROR()
+-    function to replicate this behavior with a clear error message.
+-
+-    For TRY_TO_BOOLEAN (safe=True): Use DuckDB's TRY_CAST for conversion, which returns NULL
+-    for invalid inputs instead of throwing errors.
+-    """
+-    arg = expression.this
+-    is_safe = expression.args.get("safe", False)
+-
+-    base_case_expr = (
+-        exp.case()
+-        .when(
+-            # Handle 'on' -> TRUE (case insensitive)
+-            exp.Upper(this=exp.cast(arg, exp.DataType.Type.VARCHAR)).eq(exp.Literal.string("ON")),
+-            exp.true(),
+-        )
+-        .when(
+-            # Handle 'off' -> FALSE (case insensitive)
+-            exp.Upper(this=exp.cast(arg, exp.DataType.Type.VARCHAR)).eq(exp.Literal.string("OFF")),
+-            exp.false(),
+-        )
+-    )
+-
+-    if is_safe:
+-        # TRY_TO_BOOLEAN: handle 'on'/'off' and use TRY_CAST for everything else
+-        case_expr = base_case_expr.else_(exp.func("TRY_CAST", arg, exp.DataType.build("BOOLEAN")))
++def _duckdb_uniform_sql(self, expression):
++    gen = expression.args.get("gen")
++    min_sql = self.sql(expression, "this")
++    max_sql = self.sql(expression, "expression")
++    range_sql = f"({max_sql} - {min_sql} + 1)"
++
++    if isinstance(gen, exp.Rand):
++        rand_sql = self.sql(gen)
++    elif isinstance(gen, exp.Literal):
++        rand_sql = f"(ABS(HASH({self.sql(gen)})) % 1000000) / 1000000.0"
+     else:
+-        # TO_BOOLEAN: handle NaN/INF errors, 'on'/'off', and use regular CAST
+-        cast_to_real = exp.func("TRY_CAST", arg, exp.DataType.build("REAL"))
+-
+-        # Check for NaN and INF values
+-        nan_inf_check = exp.Or(
+-            this=exp.func("ISNAN", cast_to_real), expression=exp.func("ISINF", cast_to_real)
+-        )
+-
+-        case_expr = base_case_expr.when(
+-            nan_inf_check,
+-            exp.func(
+-                "ERROR",
+-                exp.Literal.string("TO_BOOLEAN: Non-numeric values NaN and INF are not supported"),
+-            ),
+-        ).else_(exp.cast(arg, exp.DataType.Type.BOOLEAN))
+-
+-    return self.sql(case_expr)
+-
+-
+-# BigQuery -> DuckDB conversion for the DATE function
+-def _date_sql(self: DuckDB.Generator, expression: exp.Date) -> str:
+-    this = expression.this
+-    zone = self.sql(expression, "zone")
+-
+-    if zone:
+-        # BigQuery considers "this" at UTC, converts it to the specified
+-        # time zone and then keeps only the DATE part
+-        # To micmic that, we:
+-        #   (1) Cast to TIMESTAMP to remove DuckDB's local tz
+-        #   (2) Apply consecutive AtTimeZone calls for UTC -> zone conversion
+-        this = exp.cast(this, exp.DataType.Type.TIMESTAMP)
+-        at_utc = exp.AtTimeZone(this=this, zone=exp.Literal.string("UTC"))
+-        this = exp.AtTimeZone(this=at_utc, zone=zone)
+-
+-    return self.sql(exp.cast(expression=this, to=exp.DataType.Type.DATE))
+-
+-
+-# BigQuery -> DuckDB conversion for the TIME_DIFF function
+-def _timediff_sql(self: DuckDB.Generator, expression: exp.TimeDiff) -> str:
+-    unit = expression.unit
+-
+-    if _is_nanosecond_unit(unit):
+-        return _handle_nanosecond_diff(self, expression.expression, expression.this)
+-
+-    this = exp.cast(expression.this, exp.DataType.Type.TIME)
+-    expr = exp.cast(expression.expression, exp.DataType.Type.TIME)
+-
+-    # Although the 2 dialects share similar signatures, BQ seems to inverse
+-    # the sign of the result so the start/end time operands are flipped
+-    return self.func("DATE_DIFF", unit_to_str(expression), expr, this)
+-
+-
+-def _date_delta_to_binary_interval_op(
+-    cast: bool = True,
+-) -> t.Callable[[DuckDB.Generator, DATETIME_DELTA], str]:
+-    """DuckDB override to handle NANOSECOND operations; delegates other units to base."""
+-    base_impl = date_delta_to_binary_interval_op(cast=cast)
+-
+-    def _duckdb_date_delta_sql(self: DuckDB.Generator, expression: DATETIME_DELTA) -> str:
+-        unit = expression.unit
+-
+-        # Handle NANOSECOND unit (DuckDB doesn't support INTERVAL ... NANOSECOND)
+-        if _is_nanosecond_unit(unit):
+-            interval_value = expression.expression
+-            if isinstance(interval_value, exp.Interval):
+-                interval_value = interval_value.this
+-
+-            timestamp_ns = exp.cast(expression.this, exp.DataType.Type.TIMESTAMP_NS)
+-
+-            return self.sql(
+-                exp.func(
+-                    "MAKE_TIMESTAMP_NS",
+-                    exp.Add(this=exp.func("EPOCH_NS", timestamp_ns), expression=interval_value),
+-                )
+-            )
+-
+-        return base_impl(self, expression)
+-
+-    return _duckdb_date_delta_sql
+-
+-
+-@unsupported_args(("expression", "DuckDB's ARRAY_SORT does not support a comparator."))
+-def _array_sort_sql(self: DuckDB.Generator, expression: exp.ArraySort) -> str:
+-    return self.func("ARRAY_SORT", expression.this)
+-
+-
+-def _sort_array_sql(self: DuckDB.Generator, expression: exp.SortArray) -> str:
+-    name = "ARRAY_REVERSE_SORT" if expression.args.get("asc") == exp.false() else "ARRAY_SORT"
+-    return self.func(name, expression.this)
+-
+-
+-def _build_sort_array_desc(args: t.List) -> exp.Expression:
+-    return exp.SortArray(this=seq_get(args, 0), asc=exp.false())
+-
+-
+-def _build_array_prepend(args: t.List) -> exp.Expression:
+-    return exp.ArrayPrepend(this=seq_get(args, 1), expression=seq_get(args, 0))
+-
+-
+-def _build_date_diff(args: t.List) -> exp.Expression:
+-    return exp.DateDiff(this=seq_get(args, 2), expression=seq_get(args, 1), unit=seq_get(args, 0))
+-
+-
+-def _build_generate_series(end_exclusive: bool = False) -> t.Callable[[t.List], exp.GenerateSeries]:
+-    def _builder(args: t.List) -> exp.GenerateSeries:
+-        # Check https://duckdb.org/docs/sql/functions/nested.html#range-functions
+-        if len(args) == 1:
+-            # DuckDB uses 0 as a default for the series' start when it's omitted
+-            args.insert(0, exp.Literal.number("0"))
+-
+-        gen_series = exp.GenerateSeries.from_arg_list(args)
+-        gen_series.set("is_end_exclusive", end_exclusive)
+-
+-        return gen_series
+-
+-    return _builder
+-
+-
+-def _build_make_timestamp(args: t.List) -> exp.Expression:
+-    if len(args) == 1:
+-        return exp.UnixToTime(this=seq_get(args, 0), scale=exp.UnixToTime.MICROS)
+-
+-    return exp.TimestampFromParts(
+-        year=seq_get(args, 0),
+-        month=seq_get(args, 1),
+-        day=seq_get(args, 2),
+-        hour=seq_get(args, 3),
+-        min=seq_get(args, 4),
+-        sec=seq_get(args, 5),
+-    )
+-
+-
+-def _show_parser(*args: t.Any, **kwargs: t.Any) -> t.Callable[[DuckDB.Parser], exp.Show]:
+-    def _parse(self: DuckDB.Parser) -> exp.Show:
+-        return self._parse_show_duckdb(*args, **kwargs)
+-
+-    return _parse
+-
+-
+-def _struct_sql(self: DuckDB.Generator, expression: exp.Struct) -> str:
+-    args: t.List[str] = []
+-
+-    # BigQuery allows inline construction such as "STRUCT<a STRING, b INTEGER>('str', 1)" which is
+-    # canonicalized to "ROW('str', 1) AS STRUCT(a TEXT, b INT)" in DuckDB
+-    # The transformation to ROW will take place if:
+-    #  1. The STRUCT itself does not have proper fields (key := value) as a "proper" STRUCT would
+-    #  2. A cast to STRUCT / ARRAY of STRUCTs is found
+-    ancestor_cast = expression.find_ancestor(exp.Cast)
+-    is_bq_inline_struct = (
+-        (expression.find(exp.PropertyEQ) is None)
+-        and ancestor_cast
+-        and any(
+-            casted_type.is_type(exp.DataType.Type.STRUCT)
+-            for casted_type in ancestor_cast.find_all(exp.DataType)
+-        )
+-    )
+-
+-    for i, expr in enumerate(expression.expressions):
+-        is_property_eq = isinstance(expr, exp.PropertyEQ)
+-        value = expr.expression if is_property_eq else expr
+-
+-        if is_bq_inline_struct:
+-            args.append(self.sql(value))
+-        else:
+-            if is_property_eq:
+-                if isinstance(expr.this, exp.Identifier):
+-                    key = self.sql(exp.Literal.string(expr.name))
+-                else:
+-                    key = self.sql(expr.this)
+-            else:
+-                key = self.sql(exp.Literal.string(f"_{i}"))
+-
+-            args.append(f"{key}: {self.sql(value)}")
+-
+-    csv_args = ", ".join(args)
+-
+-    return f"ROW({csv_args})" if is_bq_inline_struct else f"{{{csv_args}}}"
+-
+-
+-def _datatype_sql(self: DuckDB.Generator, expression: exp.DataType) -> str:
+-    if expression.is_type("array"):
+-        return f"{self.expressions(expression, flat=True)}[{self.expressions(expression, key='values', flat=True)}]"
+-
+-    # Modifiers are not supported for TIME, [TIME | TIMESTAMP] WITH TIME ZONE
+-    if expression.is_type(
+-        exp.DataType.Type.TIME, exp.DataType.Type.TIMETZ, exp.DataType.Type.TIMESTAMPTZ
+-    ):
+-        return expression.this.value
+-
+-    return self.datatype_sql(expression)
+-
+-
+-def _json_format_sql(self: DuckDB.Generator, expression: exp.JSONFormat) -> str:
+-    sql = self.func("TO_JSON", expression.this, expression.args.get("options"))
+-    return f"CAST({sql} AS TEXT)"
+-
+-
+-def _unix_to_time_sql(self: DuckDB.Generator, expression: exp.UnixToTime) -> str:
+-    scale = expression.args.get("scale")
+-    timestamp = expression.this
+-
+-    if scale in (None, exp.UnixToTime.SECONDS):
+-        return self.func("TO_TIMESTAMP", timestamp)
+-    if scale == exp.UnixToTime.MILLIS:
+-        return self.func("EPOCH_MS", timestamp)
+-    if scale == exp.UnixToTime.MICROS:
+-        return self.func("MAKE_TIMESTAMP", timestamp)
+-
+-    return self.func("TO_TIMESTAMP", exp.Div(this=timestamp, expression=exp.func("POW", 10, scale)))
+-
+-
+-WRAPPED_JSON_EXTRACT_EXPRESSIONS = (exp.Binary, exp.Bracket, exp.In)
+-
+-
+-def _arrow_json_extract_sql(self: DuckDB.Generator, expression: JSON_EXTRACT_TYPE) -> str:
+-    arrow_sql = arrow_json_extract_sql(self, expression)
+-    if not expression.same_parent and isinstance(
+-        expression.parent, WRAPPED_JSON_EXTRACT_EXPRESSIONS
+-    ):
+-        arrow_sql = self.wrap(arrow_sql)
+-    return arrow_sql
+-
+-
+-def _implicit_datetime_cast(
+-    arg: t.Optional[exp.Expression], type: exp.DataType.Type = exp.DataType.Type.DATE
+-) -> t.Optional[exp.Expression]:
+-    if isinstance(arg, exp.Literal) and arg.is_string:
+-        ts = arg.name
+-        if type == exp.DataType.Type.DATE and ":" in ts:
+-            type = (
+-                exp.DataType.Type.TIMESTAMPTZ
+-                if TIMEZONE_PATTERN.search(ts)
+-                else exp.DataType.Type.TIMESTAMP
+-            )
+-
+-        arg = exp.cast(arg, type)
+-
+-    return arg
+-
+-
+-def _week_unit_to_dow(unit: t.Optional[exp.Expression]) -> t.Optional[int]:
+-    """
+-    Compute the Monday-based day shift to align DATE_DIFF('WEEK', ...) coming
+-    from other dialects, e.g BigQuery's WEEK(<day>) or ISOWEEK unit parts.
+-
+-    Args:
+-        unit: The unit expression (Var for ISOWEEK or WeekStart)
+-
+-    Returns:
+-        The ISO 8601 day number (Monday=1, Sunday=7 etc) or None if not a week unit or if day is dynamic (not a constant).
+-
+-        Examples:
+-            "WEEK(SUNDAY)" -> 7
+-            "WEEK(MONDAY)" -> 1
+-            "ISOWEEK" -> 1
+-    """
+-    # Handle plain Var expressions for ISOWEEK only
+-    if isinstance(unit, exp.Var) and unit.name.upper() in "ISOWEEK":
+-        return 1
+-
+-    # Handle WeekStart expressions with explicit day
+-    if isinstance(unit, exp.WeekStart):
+-        return WEEK_START_DAY_TO_DOW.get(unit.name.upper())
+-
+-    return None
+-
+-
+-def _build_week_trunc_expression(date_expr: exp.Expression, start_dow: int) -> exp.Expression:
+-    """
+-    Build DATE_TRUNC expression for week boundaries with custom start day.
+-
+-    Args:
+-        date_expr: The date expression to truncate
+-        shift_days: ISO 8601 day-of-week number (Monday=0, ..., Sunday=6)
+-
+-    DuckDB's DATE_TRUNC('WEEK', ...) aligns weeks to Monday (ISO standard).
+-    To align to a different start day, we shift the date before truncating.
+-
+-    Shift formula: Sunday (7) gets +1, others get (1 - start_dow)
+-    Examples:
+-        Monday (1): shift = 0 (no shift needed)
+-        Tuesday (2): shift = -1 (shift back 1 day) ...
+-        Sunday (7): shift = +1 (shift forward 1 day, wraps to next Monday-based week)
+-    """
+-    shift_days = 1 if start_dow == 7 else 1 - start_dow
+-
+-    # Shift date to align week boundaries with the desired start day
+-    # No shift needed for Monday-based weeks (shift_days == 0)
+-    shifted_date = (
+-        exp.DateAdd(
+-            this=date_expr,
+-            expression=exp.Interval(this=exp.Literal.string(str(shift_days)), unit=exp.var("DAY")),
+-        )
+-        if shift_days != 0
+-        else date_expr
+-    )
+-
+-    return exp.DateTrunc(unit=exp.var("WEEK"), this=shifted_date)
+-
+-
+-def _date_diff_sql(self: DuckDB.Generator, expression: exp.DateDiff) -> str:
+-    unit = expression.unit
+-
+-    if _is_nanosecond_unit(unit):
+-        return _handle_nanosecond_diff(self, expression.this, expression.expression)
+-
+-    this = _implicit_datetime_cast(expression.this)
+-    expr = _implicit_datetime_cast(expression.expression)
+-
+-    # DuckDB's WEEK diff does not respect Monday crossing (week boundaries), it checks (end_day - start_day) / 7:
+-    #  SELECT DATE_DIFF('WEEK', CAST('2024-12-13' AS DATE), CAST('2024-12-17' AS DATE)) --> 0 (Monday crossed)
+-    #  SELECT DATE_DIFF('WEEK', CAST('2024-12-13' AS DATE), CAST('2024-12-20' AS DATE)) --> 1 (7 days difference)
+-    # Whereas for other units such as MONTH it does respect month boundaries:
+-    #  SELECT DATE_DIFF('MONTH', CAST('2024-11-30' AS DATE), CAST('2024-12-01' AS DATE)) --> 1 (Month crossed)
+-    date_part_boundary = expression.args.get("date_part_boundary")
+-
+-    # Extract week start day; returns None if day is dynamic (column/placeholder)
+-    week_start = _week_unit_to_dow(unit)
+-    if date_part_boundary and week_start and this and expr:
+-        expression.set("unit", exp.Literal.string("WEEK"))
+-
+-        # Truncate both dates to week boundaries to respect input dialect semantics
+-        this = _build_week_trunc_expression(this, week_start)
+-        expr = _build_week_trunc_expression(expr, week_start)
+-
+-    return self.func("DATE_DIFF", unit_to_str(expression), expr, this)
+-
+-
+-def _generate_datetime_array_sql(
+-    self: DuckDB.Generator, expression: t.Union[exp.GenerateDateArray, exp.GenerateTimestampArray]
+-) -> str:
+-    is_generate_date_array = isinstance(expression, exp.GenerateDateArray)
+-
+-    type = exp.DataType.Type.DATE if is_generate_date_array else exp.DataType.Type.TIMESTAMP
+-    start = _implicit_datetime_cast(expression.args.get("start"), type=type)
+-    end = _implicit_datetime_cast(expression.args.get("end"), type=type)
+-
+-    # BQ's GENERATE_DATE_ARRAY & GENERATE_TIMESTAMP_ARRAY are transformed to DuckDB'S GENERATE_SERIES
+-    gen_series: t.Union[exp.GenerateSeries, exp.Cast] = exp.GenerateSeries(
+-        start=start, end=end, step=expression.args.get("step")
+-    )
+-
+-    if is_generate_date_array:
+-        # The GENERATE_SERIES result type is TIMESTAMP array, so to match BQ's semantics for
+-        # GENERATE_DATE_ARRAY we must cast it back to DATE array
+-        gen_series = exp.cast(gen_series, exp.DataType.build("ARRAY<DATE>"))
+-
+-    return self.sql(gen_series)
+-
+-
+-def _json_extract_value_array_sql(
+-    self: DuckDB.Generator, expression: exp.JSONValueArray | exp.JSONExtractArray
+-) -> str:
+-    json_extract = exp.JSONExtract(this=expression.this, expression=expression.expression)
+-    data_type = "ARRAY<STRING>" if isinstance(expression, exp.JSONValueArray) else "ARRAY<JSON>"
+-    return self.sql(exp.cast(json_extract, to=exp.DataType.build(data_type)))
+-
+-
+-def _cast_to_varchar(arg: t.Optional[exp.Expression]) -> t.Optional[exp.Expression]:
+-    if arg and arg.type and not arg.is_type(exp.DataType.Type.VARCHAR, exp.DataType.Type.UNKNOWN):
+-        return exp.cast(arg, exp.DataType.Type.VARCHAR)
+-    return arg
+-
+-
+-def _cast_to_boolean(arg: t.Optional[exp.Expression]) -> t.Optional[exp.Expression]:
+-    if arg and not arg.is_type(exp.DataType.Type.BOOLEAN):
+-        return exp.cast(arg, exp.DataType.Type.BOOLEAN)
+-    return arg
+-
+-
+-def _is_binary(arg: exp.Expression) -> bool:
+-    return arg.is_type(
+-        exp.DataType.Type.BINARY,
+-        exp.DataType.Type.VARBINARY,
+-        exp.DataType.Type.BLOB,
+-    )
+-
+-
+-def _gen_with_cast_to_blob(
+-    self: DuckDB.Generator, expression: exp.Expression, result_sql: str
+-) -> str:
+-    if _is_binary(expression):
+-        blob = exp.DataType.build("BLOB", dialect="duckdb")
+-        result_sql = self.sql(exp.Cast(this=result_sql, to=blob))
+-    return result_sql
+-
+-
+-def _cast_to_bit(arg: exp.Expression) -> exp.Expression:
+-    if not _is_binary(arg):
+-        return arg
+-
+-    if isinstance(arg, exp.HexString):
+-        arg = exp.Unhex(this=exp.Literal.string(arg.this))
+-
+-    return exp.cast(arg, exp.DataType.Type.BIT)
+-
+-
+-def _prepare_binary_bitwise_args(expression: exp.Binary) -> None:
+-    if _is_binary(expression.this):
+-        expression.set("this", _cast_to_bit(expression.this))
+-    if _is_binary(expression.expression):
+-        expression.set("expression", _cast_to_bit(expression.expression))
+-
+-
+-def _anyvalue_sql(self: DuckDB.Generator, expression: exp.AnyValue) -> str:
+-    # Transform ANY_VALUE(expr HAVING MAX/MIN having_expr) to ARG_MAX_NULL/ARG_MIN_NULL
+-    having = expression.this
+-    if isinstance(having, exp.HavingMax):
+-        func_name = "ARG_MAX_NULL" if having.args.get("max") else "ARG_MIN_NULL"
+-        return self.func(func_name, having.this, having.expression)
+-    return self.function_fallback_sql(expression)
+-
+-
+-def _bitwise_agg_sql(
+-    self: DuckDB.Generator,
+-    expression: t.Union[exp.BitwiseOrAgg, exp.BitwiseAndAgg, exp.BitwiseXorAgg],
+-) -> str:
+-    """
+-    DuckDB's bitwise aggregate functions only accept integer types. For other types:
+-    - DECIMAL/STRING: Use CAST(arg AS INT) to convert directly, will round to nearest int
+-    - FLOAT/DOUBLE: Use ROUND(arg)::INT to round to nearest integer, required due to float precision loss
+-    """
+-    if isinstance(expression, exp.BitwiseOrAgg):
+-        func_name = "BIT_OR"
+-    elif isinstance(expression, exp.BitwiseAndAgg):
+-        func_name = "BIT_AND"
+-    else:  # exp.BitwiseXorAgg
+-        func_name = "BIT_XOR"
+-
+-    arg = expression.this
+-
+-    if not arg.type:
+-        from sqlglot.optimizer.annotate_types import annotate_types
+-
+-        arg = annotate_types(arg, dialect=self.dialect)
+-
+-    if arg.is_type(*exp.DataType.REAL_TYPES, *exp.DataType.TEXT_TYPES):
+-        if arg.is_type(*exp.DataType.FLOAT_TYPES):
+-            # float types need to be rounded first due to precision loss
+-            arg = exp.func("ROUND", arg)
+-
+-        arg = exp.cast(arg, exp.DataType.Type.INT)
+-
+-    return self.func(func_name, arg)
+-
+-
+-def _literal_sql_with_ws_chr(self: DuckDB.Generator, literal: str) -> str:
+-    # DuckDB does not support \uXXXX escapes, so we must use CHR() instead of replacing them directly
+-    if not any(ch in WS_CONTROL_CHARS_TO_DUCK for ch in literal):
+-        return self.sql(exp.Literal.string(literal))
+-
+-    sql_segments: t.List[str] = []
+-    for is_ws_control, group in groupby(literal, key=lambda ch: ch in WS_CONTROL_CHARS_TO_DUCK):
+-        if is_ws_control:
+-            for ch in group:
+-                duckdb_char_code = WS_CONTROL_CHARS_TO_DUCK[ch]
+-                sql_segments.append(self.func("CHR", exp.Literal.number(str(duckdb_char_code))))
+-        else:
+-            sql_segments.append(self.sql(exp.Literal.string("".join(group))))
+-
+-    sql = " || ".join(sql_segments)
+-    return sql if len(sql_segments) == 1 else f"({sql})"
+-
+-
+-def _escape_regex_metachars(
+-    self: DuckDB.Generator, delimiters: t.Optional[exp.Expression], delimiters_sql: str
+-) -> str:
+-    r"""
+-    Escapes regex metacharacters \ - ^ [ ] for use in character classes regex expressions.
+-
+-    Literal strings are escaped at transpile time, expressions handled with REPLACE() calls.
+-    """
+-    if not delimiters:
+-        return delimiters_sql
+-
+-    if delimiters.is_string:
+-        literal_value = delimiters.this
+-        escaped_literal = "".join(REGEX_ESCAPE_REPLACEMENTS.get(ch, ch) for ch in literal_value)
+-        return _literal_sql_with_ws_chr(self, escaped_literal)
+-
+-    escaped_sql = delimiters_sql
+-    for raw, escaped in REGEX_ESCAPE_REPLACEMENTS.items():
+-        escaped_sql = self.func(
+-            "REPLACE",
+-            escaped_sql,
+-            self.sql(exp.Literal.string(raw)),
+-            self.sql(exp.Literal.string(escaped)),
+-        )
+-
+-    return escaped_sql
+-
+-
+-def _build_capitalization_sql(
+-    self: DuckDB.Generator,
+-    value_to_split: str,
+-    delimiters_sql: str,
+-) -> str:
+-    # empty string delimiter --> treat value as one word, no need to split
+-    if delimiters_sql == "''":
+-        return f"UPPER(LEFT({value_to_split}, 1)) || LOWER(SUBSTRING({value_to_split}, 2))"
+-
+-    delim_regex_sql = f"CONCAT('[', {delimiters_sql}, ']')"
+-    split_regex_sql = f"CONCAT('([', {delimiters_sql}, ']+|[^', {delimiters_sql}, ']+)')"
+-
+-    # REGEXP_EXTRACT_ALL produces a list of string segments, alternating between delimiter and non-delimiter segments.
+-    # We do not know whether the first segment is a delimiter or not, so we check the first character of the string
+-    # with REGEXP_MATCHES. If the first char is a delimiter, we capitalize even list indexes, otherwise capitalize odd.
+-    return self.func(
+-        "ARRAY_TO_STRING",
+-        exp.case()
+-        .when(
+-            f"REGEXP_MATCHES(LEFT({value_to_split}, 1), {delim_regex_sql})",
+-            self.func(
+-                "LIST_TRANSFORM",
+-                self.func("REGEXP_EXTRACT_ALL", value_to_split, split_regex_sql),
+-                "(seg, idx) -> CASE WHEN idx % 2 = 0 THEN UPPER(LEFT(seg, 1)) || LOWER(SUBSTRING(seg, 2)) ELSE seg END",
+-            ),
+-        )
+-        .else_(
+-            self.func(
+-                "LIST_TRANSFORM",
+-                self.func("REGEXP_EXTRACT_ALL", value_to_split, split_regex_sql),
+-                "(seg, idx) -> CASE WHEN idx % 2 = 1 THEN UPPER(LEFT(seg, 1)) || LOWER(SUBSTRING(seg, 2)) ELSE seg END",
+-            ),
+-        ),
+-        "''",
+-    )
+-
+-
+-def _initcap_sql(self: DuckDB.Generator, expression: exp.Initcap) -> str:
+-    this_sql = self.sql(expression, "this")
+-    delimiters = expression.args.get("expression")
+-    if delimiters is None:
+-        # fallback for manually created exp.Initcap w/o delimiters arg
+-        delimiters = exp.Literal.string(self.dialect.INITCAP_DEFAULT_DELIMITER_CHARS)
+-    delimiters_sql = self.sql(delimiters)
+-
+-    escaped_delimiters_sql = _escape_regex_metachars(self, delimiters, delimiters_sql)
+-
+-    return _build_capitalization_sql(self, this_sql, escaped_delimiters_sql)
+-
+-
+-def _boolxor_agg_sql(self: DuckDB.Generator, expression: exp.BoolxorAgg) -> str:
+-    """
+-    Snowflake's `BOOLXOR_AGG(col)` returns TRUE if exactly one input in `col` is TRUE, FALSE otherwise;
+-    Since DuckDB does not have a mapping function, we mimic the behavior by generating `COUNT_IF(col) = 1`.
+-
+-    DuckDB's COUNT_IF strictly requires boolean inputs, so cast if not already boolean.
+-    """
+-    return self.sql(
+-        exp.EQ(
+-            this=exp.CountIf(this=_cast_to_boolean(expression.this)),
+-            expression=exp.Literal.number(1),
+-        )
+-    )
+-
+-
+-def _scale_rounding_sql(
+-    self: DuckDB.Generator,
+-    expression: exp.Expression,
+-    rounding_func: type[exp.Expression],
+-) -> str | None:
+-    """
+-    Handle scale parameter transformation for rounding functions.
+-
+-    DuckDB doesn't support the scale parameter for certain functions (e.g., FLOOR, CEIL),
+-    so we transform: FUNC(x, n) to ROUND(FUNC(x * 10^n) / 10^n, n)
+-
+-    Args:
+-        self: The DuckDB generator instance
+-        expression: The expression to transform (must have 'this', 'decimals', and 'to' args)
+-        rounding_func: The rounding function class to use in the transformation
+-
+-    Returns:
+-        The transformed SQL string if decimals parameter exists, None otherwise
+-    """
+-    decimals = expression.args.get("decimals")
+-
+-    if decimals is None or expression.args.get("to") is not None:
+-        return None
+-
+-    this = expression.this
+-    if isinstance(this, exp.Binary):
+-        this = exp.Paren(this=this)
+-
+-    n_int = decimals
+-    if not (decimals.is_int or decimals.is_type(*exp.DataType.INTEGER_TYPES)):
+-        n_int = exp.cast(decimals, exp.DataType.Type.INT)
+-
+-    pow_ = exp.Pow(this=exp.Literal.number("10"), expression=n_int)
+-    rounded = rounding_func(this=exp.Mul(this=this, expression=pow_))
+-    result = exp.Div(this=rounded, expression=pow_.copy())
++        rand_sql = self.sql(exp.Rand())
++
++    return f"CAST(FLOOR({min_sql} + {rand_sql} * {range_sql}) AS BIGINT)"
++
++
++def _duckdb_normal_sql(self, expression):
++    gen = expression.args.get("gen")
++    mean_sql = self.sql(expression, "this")
++    stddev_sql = self.sql(expression, "expression")
++
++    if isinstance(gen, exp.Rand) and not gen.this:
++        u1_sql = "RANDOM()"
++        u2_sql = "RANDOM()"
++    elif isinstance(gen, exp.Rand) and gen.this:
++        seed_sql = self.sql(gen.this)
++        u1_sql = f"(ABS(HASH({seed_sql})) % 1000000) / 1000000.0"
++        u2_sql = f"(ABS(HASH({seed_sql} + 1)) % 1000000) / 1000000.0"
++    elif isinstance(gen, exp.Literal):
++        seed_sql = self.sql(gen)
++        u1_sql = f"(ABS(HASH({seed_sql})) % 1000000) / 1000000.0"
++        u2_sql = f"(ABS(HASH({seed_sql} + 1)) % 1000000) / 1000000.0"
++    else:
++        u1_sql = "RANDOM()"
++        u2_sql = "RANDOM()"
+ 
+-    return self.round_sql(
+-        exp.Round(this=result, decimals=decimals, casts_non_integer_decimals=True)
++    return (
++        f"{mean_sql} + ({stddev_sql} * SQRT(-2 * LN(GREATEST({u1_sql}, 1e-10))) * "
++        f"COS(2 * PI() * {u2_sql}))"
+     )
+ 
+ 
+-def _ceil_floor(self: DuckDB.Generator, expression: exp.Floor | exp.Ceil) -> str:
+-    scaled_sql = _scale_rounding_sql(self, expression, type(expression))
+-    if scaled_sql is not None:
+-        return scaled_sql
+-    return self.ceil_floor(expression)
+-
+-
+-def _regr_val_sql(
+-    self: DuckDB.Generator,
+-    expression: exp.RegrValx | exp.RegrValy,
+-) -> str:
+-    """
+-    Transpile Snowflake's REGR_VALX/REGR_VALY to DuckDB equivalent.
++def _duckdb_date_from_parts_sql(self, expression):
++    year_sql = self.sql(expression, "year")
++    month = expression.args.get("month") or exp.Literal.number(1)
++    day = expression.args.get("day") or exp.Literal.number(1)
+ 
+-    REGR_VALX(y, x) returns NULL if y is NULL; otherwise returns x.
+-    REGR_VALY(y, x) returns NULL if x is NULL; otherwise returns y.
+-    """
+-    from sqlglot.optimizer.annotate_types import annotate_types
++    def offset_sql(expr):
++        sql = self.sql(expr)
++        if isinstance(expr, (exp.Literal, exp.Column, exp.Null)):
++            return f"{sql} - 1"
++        return f"({sql}) - 1"
+ 
+-    y = expression.this
+-    x = expression.expression
+-
+-    # Determine which argument to check for NULL and which to return based on expression type
+-    if isinstance(expression, exp.RegrValx):
+-        # REGR_VALX: check y for NULL, return x
+-        check_for_null = y
+-        return_value = x
+-        return_value_attr = "expression"
+-    else:
+-        # REGR_VALY: check x for NULL, return y
+-        check_for_null = x
+-        return_value = y
+-        return_value_attr = "this"
+-
+-    # Get the type from the return argument
+-    result_type = return_value.type
+-
+-    # If no type info, annotate the expression to infer types
+-    if not result_type or result_type.this == exp.DataType.Type.UNKNOWN:
+-        try:
+-            annotated = annotate_types(expression.copy(), dialect=self.dialect)
+-            result_type = getattr(annotated, return_value_attr).type
+-        except Exception:
+-            pass
+-
+-    # Default to DOUBLE for regression functions if type still unknown
+-    if not result_type or result_type.this == exp.DataType.Type.UNKNOWN:
+-        result_type = exp.DataType.build("DOUBLE")
+-
+-    # Cast NULL to the same type as return_value to avoid DuckDB type inference issues
+-    typed_null = exp.Cast(this=exp.Null(), to=result_type)
+-
+-    return self.sql(
+-        exp.If(
+-            this=exp.Is(this=check_for_null.copy(), expression=exp.Null()),
+-            true=typed_null,
+-            false=return_value.copy(),
+-        )
++    return (
++        f"CAST(MAKE_DATE({year_sql}, 1, 1) + INTERVAL {offset_sql(month)} MONTH + "
++        f"INTERVAL {offset_sql(day)} DAY AS DATE)"
+     )
+ 
+ 
+@@ -1304,6 +598,8 @@ class DuckDB(Dialect):
+             exp.CosineDistance: rename_func("LIST_COSINE_DISTANCE"),
+             exp.CurrentTime: lambda *_: "CURRENT_TIME",
+             exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
++            exp.Uniform: _duckdb_uniform_sql,
++            exp.Normal: _duckdb_normal_sql,
+             exp.DayOfMonth: rename_func("DAYOFMONTH"),
+             exp.DayOfWeek: rename_func("DAYOFWEEK"),
+             exp.DayOfWeekIso: rename_func("ISODOW"),
+@@ -1321,7 +617,7 @@ class DuckDB(Dialect):
+             exp.DataType: _datatype_sql,
+             exp.Date: _date_sql,
+             exp.DateAdd: _date_delta_to_binary_interval_op(),
+-            exp.DateFromParts: rename_func("MAKE_DATE"),
++            exp.DateFromParts: _duckdb_date_from_parts_sql,
+             exp.DateSub: _date_delta_to_binary_interval_op(),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index fd61dac..c868ca3 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -496,7 +496,9 @@ class Exasol(Dialect):
+                 rename_func("APPROXIMATE_COUNT_DISTINCT")
+             ),
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/to_char%20(datetime).htm
+-            exp.ToChar: lambda self, e: self.func("TO_CHAR", e.this, self.format_time(e)),
++            exp.ToChar: lambda self, e: self.func(
++                "TO_CHAR", e.this, self.dialect.format_time(self.format_time(e))
++            ),
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/to_date.htm
+             exp.TsOrDsToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e)),
+             exp.TimeToStr: lambda self, e: self.func("TO_CHAR", e.this, self.format_time(e)),
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index ddc07de..f5119fe 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -851,6 +851,15 @@ class Snowflake(Dialect):
+             "TRY_TO_TIMESTAMP": _build_datetime(
+                 "TRY_TO_TIMESTAMP", exp.DataType.Type.TIMESTAMP, safe=True
+             ),
++            "TRY_TO_TIMESTAMP_LTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_LTZ", exp.DataType.Type.TIMESTAMPLTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_NTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_NTZ", exp.DataType.Type.TIMESTAMPNTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_TZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_TZ", exp.DataType.Type.TIMESTAMPTZ, safe=True
++            ),
+             "TO_CHAR": build_timetostr_or_tochar,
+             "TO_DATE": _build_datetime("TO_DATE", exp.DataType.Type.DATE),
+             **dict.fromkeys(
+@@ -864,6 +873,7 @@ class Snowflake(Dialect):
+             ),
+             "TO_TIME": _build_datetime("TO_TIME", exp.DataType.Type.TIME),
+             "TO_TIMESTAMP": _build_datetime("TO_TIMESTAMP", exp.DataType.Type.TIMESTAMP),
++            "LOCALTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
+             "TO_TIMESTAMP_LTZ": _build_datetime("TO_TIMESTAMP_LTZ", exp.DataType.Type.TIMESTAMPLTZ),
+             "TO_TIMESTAMP_NTZ": _build_datetime("TO_TIMESTAMP_NTZ", exp.DataType.Type.TIMESTAMPNTZ),
+             "TO_TIMESTAMP_TZ": _build_datetime("TO_TIMESTAMP_TZ", exp.DataType.Type.TIMESTAMPTZ),
+@@ -896,6 +906,11 @@ class Snowflake(Dialect):
+ 
+         TIMESTAMPS = parser.Parser.TIMESTAMPS - {TokenType.TIME}
+ 
++        NO_PAREN_FUNCTIONS = {
++            **parser.Parser.NO_PAREN_FUNCTIONS,
++            TokenType.LOCALTIMESTAMP: exp.CurrentTimestamp,
++        }
++
+         ALTER_PARSERS = {
+             **parser.Parser.ALTER_PARSERS,
+             "SESSION": lambda self: self._parse_alter_session(),
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 12ecc78..06dc662 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -5459,9 +5459,11 @@ class Generator(metaclass=_Generator):
+ 
+     def localtime_sql(self, expression: exp.Localtime) -> str:
+         this = expression.this
++        if this and self.dialect.LOCALTIME_WITH_TIMEZONE:
++            return self.func("LOCALTIME", this)
+         return self.func("LOCALTIME", this) if this else "LOCALTIME"
+ 
+-    def localtimestamp_sql(self, expression: exp.Localtime) -> str:
++    def localtimestamp_sql(self, expression: exp.Localtimestamp) -> str:
+         this = expression.this
+         return self.func("LOCALTIMESTAMP", this) if this else "LOCALTIMESTAMP"
+ 

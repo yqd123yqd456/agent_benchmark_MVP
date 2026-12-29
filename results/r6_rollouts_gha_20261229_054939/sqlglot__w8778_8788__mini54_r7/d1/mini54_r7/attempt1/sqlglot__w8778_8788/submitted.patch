@@ -1,0 +1,110 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 2cfd1a7..c6b9732 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3136,6 +3136,9 @@ class Generator:
+             text = f"{self.dialect.QUOTE_START}{self.escape_str(text)}{self.dialect.QUOTE_END}"
+         return text
+ 
++    def string_literal_sql(self, text: str) -> str:
++        return self.sql(exp.Literal.string(text))
++
+     def escape_str(
+         self,
+         text: str,
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index cf74d65..42f064b 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -193,7 +193,7 @@ def _widen_decimal(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ def _extract_part(part: str) -> t.Callable[[BigQueryGenerator, exp.Func], str]:
+-    return lambda self, e: self.sql(exp.func("EXTRACT", exp.var(part), e.this, copy=False))
++    return lambda self, e: self.sql(exp.Extract(this=e.this, expression=exp.var(part)))
+ 
+ 
+ def _day_of_week_iso_sql(self: BigQueryGenerator, expression: exp.DayOfWeekIso) -> str:
+@@ -429,6 +429,7 @@ class BigQueryGenerator(generator.Generator):
+         exp.DateFromUnixDate: rename_func("DATE_FROM_UNIX_DATE"),
+         exp.Day: _extract_part("DAY"),
+         exp.DayOfMonth: _extract_part("DAY"),
++        exp.DayOfWeek: lambda self, e: self.sql(exp.Extract(this=exp.cast(e.this, exp.DType.DATE), expression=exp.var("DAYOFWEEK"))),
+         exp.DayOfWeekIso: _day_of_week_iso_sql,
+         exp.DayOfYear: _extract_part("DAYOFYEAR"),
+         exp.Filter: no_filter_sql,
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 5af8cd9..e93d08c 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -435,8 +435,9 @@ class ClickHouseGenerator(generator.Generator):
+     def contains_sql(self, expression: exp.Contains) -> str:
+         # ClickHouse has no CONTAINS; the comparison needs parentheses inside another operator
+         result = exp.StrPosition(this=expression.this, substr=expression.expression) > 0
+-        if isinstance(expression.parent, exp.Binary) and not isinstance(
+-            expression.parent, exp.Connector
++        parent = expression.parent
++        if isinstance(parent, exp.Neg) or isinstance(parent, exp.In) or (
++            isinstance(parent, exp.Binary) and not isinstance(parent, exp.Connector)
+         ):
+             return self.sql(exp.paren(result, copy=False))
+         return self.sql(result)
+diff --git a/sqlglot/generators/tsql.py b/sqlglot/generators/tsql.py
+index 79ea261..93c08bf 100644
+--- a/sqlglot/generators/tsql.py
++++ b/sqlglot/generators/tsql.py
+@@ -667,7 +667,7 @@ class TSQLGenerator(generator.Generator):
+     def alter_sql(self, expression: exp.Alter) -> str:
+         actions = expression.args.get("actions") or []
+         if len(actions) == 1 and isinstance(actions[0], exp.AlterRename):
+-            return f"EXEC sp_rename '{self.sql(expression.this)}', '{actions[0].this.name}'"
++            return f"EXEC sp_rename {self.string_literal_sql(self.sql(expression.this))}, {self.string_literal_sql(actions[0].this.name)}"
+         return super().alter_sql(expression)
+ 
+     def drop_sql(self, expression: exp.Drop) -> str:
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 6903984..cc1e3b7 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -10251,8 +10251,9 @@ class Parser:
+ 
+         options = []
+         while self._curr and not self._match(TokenType.R_PAREN, advance=False):
++            index = self._index
+             option = self._parse_var(any_token=True)
+-            prev = self._prev.text.upper()
++            prev = self._prev.text.upper() if self._prev else ""
+ 
+             # Different dialects might separate options and values by white space, "=" and "AS"
+             self._match(TokenType.EQ)
+@@ -10276,7 +10277,13 @@ class Parser:
+                 param.set("this", exp.var(f"FORMAT AS {self._prev.text.upper()}"))
+                 param.set("expression", self._parse_field())
+             else:
+-                param.set("expression", self._parse_unquoted_field() or self._parse_bracket())
++                value = self._parse_unquoted_field() or self._parse_bracket()
++                if value is None:
++                    break
++                param.set("expression", value)
++
++            if self._index == index:
++                break
+ 
+             options.append(param)
+ 
+diff --git a/sqlglot/parsers/sqlite.py b/sqlglot/parsers/sqlite.py
+index 5e64e8a..e38f0f2 100644
+--- a/sqlglot/parsers/sqlite.py
++++ b/sqlglot/parsers/sqlite.py
+@@ -112,6 +112,11 @@ class SQLiteParser(parser.Parser):
+         "VIRTUAL": lambda self: self.expression(exp.VirtualProperty()),
+     }
+ 
++
++    TYPE_CONVERTERS = {
++        exp.DType.FLOAT: lambda _: exp.DataType.build("double"),
++        exp.DType.DOUBLE: lambda _: exp.DataType.build("double precision"),
++    }
+     STATEMENT_PARSERS = {
+         **parser.Parser.STATEMENT_PARSERS,
+         TokenType.ATTACH: lambda self: self._parse_attach_detach(),

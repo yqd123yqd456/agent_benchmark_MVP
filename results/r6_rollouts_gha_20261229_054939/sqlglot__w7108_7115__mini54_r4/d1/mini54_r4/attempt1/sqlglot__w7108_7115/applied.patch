@@ -1,0 +1,131 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index d1798f7..b9f4e33 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -587,6 +587,12 @@ class ClickHouse(Dialect):
+         }
+         PROPERTY_PARSERS.pop("DYNAMIC")
+ 
++        FUNCTION_PARSERS = {
++            **parser.Parser.FUNCTION_PARSERS,
++            "ARRAYCONCAT": lambda self: exp.ArrayConcat.from_arg_list(self._parse_csv(self._parse_bitwise)),
++            "ARRAYDISTINCT": lambda self: exp.ArrayDistinct.from_arg_list(self._parse_csv(self._parse_bitwise)),
++        }
++
+         NO_PAREN_FUNCTION_PARSERS = parser.Parser.NO_PAREN_FUNCTION_PARSERS.copy()
+         NO_PAREN_FUNCTION_PARSERS.pop("ANY")
+ 
+@@ -1158,6 +1164,7 @@ class ClickHouse(Dialect):
+             exp.AnyValue: rename_func("any"),
+             exp.ApproxDistinct: rename_func("uniq"),
+             exp.ArrayConcat: rename_func("arrayConcat"),
++            exp.ArrayDistinct: rename_func("arrayDistinct"),
+             exp.ArrayContains: rename_func("has"),
+             exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
+             exp.ArrayRemove: remove_from_array_using_filter,
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index 0f6840a..3abbf8a 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -1035,3 +1035,6 @@ class Exasol(Dialect):
+             if expression.args.get("expressions"):
+                 self.unsupported("Exasol does not support arguments in RANK")
+             return self.func("RANK")
++
++        def denserank_sql(self, expression: exp.DenseRank) -> str:
++            return self.func("DENSE_RANK")
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index f00f623..48b6862 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -166,6 +166,31 @@ class Spark(Spark2):
+             "ILIKE": build_like(exp.ILike),
+         }
+ 
++        STATEMENT_PARSERS = {
++            **Spark2.Parser.STATEMENT_PARSERS,
++            TokenType.DECLARE: lambda self: self._parse_declare(),
++        }
++
++        def _parse_declareitem(self) -> t.Optional[exp.DeclareItem]:
++            var = self._parse_id_var()
++            if not var:
++                return None
++
++            self._match(TokenType.VAR, TokenType.VARIABLE)
++            kind = self._parse_types()
++            default = None
++            if self._match(TokenType.DEFAULT, TokenType.EQ):
++                default = self._parse_bitwise()
++
++            return self.expression(exp.DeclareItem, this=var, kind=kind, default=default)
++
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            expressions = self._try_parse(lambda: self._parse_csv(self._parse_declareitem))
++            if not expressions or self._curr:
++                return self._parse_as_command(start)
++            return self.expression(exp.Declare, expressions=expressions)
++
+         PLACEHOLDER_PARSERS = {
+             **Spark2.Parser.PLACEHOLDER_PARSERS,
+             TokenType.L_BRACE: lambda self: self._parse_query_parameter(),
+@@ -181,6 +206,7 @@ class Spark(Spark2):
+             "SUBSTR": lambda self: self._parse_substring(),
+         }
+ 
++
+         def _parse_generated_as_identity(
+             self,
+         ) -> (
+diff --git a/sqlglot/dialects/tsql.py b/sqlglot/dialects/tsql.py
+index b81078e..e9de033 100644
+--- a/sqlglot/dialects/tsql.py
++++ b/sqlglot/dialects/tsql.py
+@@ -984,18 +984,6 @@ class TSQL(Dialect):
+ 
+             return partition
+ 
+-        def _parse_declareitem(self) -> t.Optional[exp.DeclareItem]:
+-            var = self._parse_id_var()
+-            if not var:
+-                return None
+-
+-            self._match(TokenType.ALIAS)
+-            return self.expression(
+-                exp.DeclareItem,
+-                this=var,
+-                kind=self._parse_schema() if self._match(TokenType.TABLE) else self._parse_types(),
+-                default=self._match(TokenType.EQ) and self._parse_bitwise(),
+-            )
+ 
+         def _parse_alter_table_alter(self) -> t.Optional[exp.Expression]:
+             expression = super()._parse_alter_table_alter()
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 8550a69..3416627 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -9379,12 +9379,17 @@ class Parser(metaclass=_Parser):
+         if not vars:
+             return None
+ 
+-        return self.expression(
+-            exp.DeclareItem,
+-            this=vars,
+-            kind=self._parse_types(),
+-            default=self._match(TokenType.DEFAULT) and self._parse_bitwise(),
+-        )
++        self._match(TokenType.VAR, TokenType.VARIABLE, TokenType.AS)
++
++        kind = self._parse_types()
++        if not kind and self._match(TokenType.TABLE):
++            kind = self._parse_schema()
++
++        default = None
++        if self._match(TokenType.DEFAULT, TokenType.EQ):
++            default = self._parse_bitwise()
++
++        return self.expression(exp.DeclareItem, this=vars, kind=kind, default=default)
+ 
+     def _parse_declare(self) -> exp.Declare | exp.Command:
+         start = self._prev

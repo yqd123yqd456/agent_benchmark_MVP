@@ -1,0 +1,95 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index a1dfbc6..d7d7c97 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -468,6 +468,12 @@ class BigQuery(Dialect):
+     }
+ 
+     EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
++    EXPRESSION_METADATA.update({
++        "PARSE_DATE": lambda self, e: exp.DataType.build("DATE"),
++        "PARSE_DATETIME": lambda self, e: exp.DataType.build("DATETIME"),
++        "PARSE_TIME": lambda self, e: exp.DataType.build("TIME"),
++        "PARSE_TIMESTAMP": lambda self, e: exp.DataType.build("TIMESTAMPTZ"),
++    })
+ 
+     def normalize_identifier(self, expression: E) -> E:
+         if (
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..fc2fde2 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1624,6 +1624,8 @@ class DuckDB(Dialect):
+             exp.DatetimeTrunc: lambda self, e: self.func(
+                 "DATE_TRUNC", unit_to_str(e), exp.cast(e.this, exp.DataType.Type.DATETIME)
+             ),
++            exp.IsNullValue: lambda self, e: self.sql(exp.EQ(this=self.func("JSON_TYPE", e.this), expression=exp.Literal.string("NULL"))),
++            exp.EqualNull: lambda self, e: f"{self.sql(e.this)} IS NOT DISTINCT FROM {self.sql(e.expression)}",
+             exp.UnixToTime: _unix_to_time_sql,
+             exp.UnixToTimeStr: lambda self, e: f"CAST(TO_TIMESTAMP({self.sql(e, 'this')}) AS TEXT)",
+             exp.VariancePop: rename_func("VAR_POP"),
+@@ -2262,13 +2264,28 @@ class DuckDB(Dialect):
+             return self.sql(result)
+ 
+         def timefromparts_sql(self, expression: exp.TimeFromParts) -> str:
++            hour = expression.args.get("hour") or expression.args.get("this")
++            minute = expression.args.get("minute") or expression.args.get("expression")
++            second = expression.args.get("sec")
+             nano = expression.args.get("nano")
+-            if nano is not None:
+-                expression.set(
+-                    "sec", expression.args["sec"] + nano.pop() / exp.Literal.number(1000000000.0)
+-                )
+ 
+-            return rename_func("MAKE_TIME")(self, expression)
++            if (
++                nano is None
++                and all(isinstance(x, exp.Literal) and x.is_number for x in (hour, minute, second))
++                and 0 <= int(hour.this) <= 23
++                and 0 <= int(minute.this) <= 59
++                and 0 <= int(second.this) <= 59
++            ):
++                return rename_func("MAKE_TIME")(self, expression)
++
++            sec = second or exp.Literal.number(0)
++            if nano is not None:
++                sec = exp.Add(this=sec, expression=exp.Div(this=nano.pop(), expression=exp.Literal.number(1000000000.0)))
++            total = exp.Add(
++                this=exp.Add(this=exp.Mul(this=hour or exp.Literal.number(0), expression=exp.Literal.number(3600)), expression=exp.Mul(this=minute or exp.Literal.number(0), expression=exp.Literal.number(60))),
++                expression=sec,
++            )
++            return self.sql(exp.Add(this=exp.cast(exp.Literal.string("00:00:00"), exp.DataType.Type.TIME), expression=exp.Interval(this=total, unit=exp.var("SECOND"))))
+ 
+         def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
+             sec = expression.args["sec"]
+diff --git a/sqlglot/dialects/hive.py b/sqlglot/dialects/hive.py
+index 4096464..ed62c0f 100644
+--- a/sqlglot/dialects/hive.py
++++ b/sqlglot/dialects/hive.py
+@@ -219,6 +219,11 @@ class Hive(Dialect):
+     NORMALIZATION_STRATEGY = NormalizationStrategy.CASE_INSENSITIVE
+ 
+     EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
++    EXPRESSION_METADATA.update({
++        "SEC": lambda self, e: exp.DataType.build("DOUBLE"),
++        "ATANH": lambda self, e: exp.DataType.build("DOUBLE"),
++        "ATAN": lambda self, e: exp.DataType.build("DOUBLE"),
++    })
+ 
+     # https://cwiki.apache.org/confluence/pages/viewpage.action?pageId=27362046#LanguageManualUDF-StringFunctions
+     # https://github.com/apache/hive/blob/master/ql/src/java/org/apache/hadoop/hive/ql/exec/Utilities.java#L266-L269
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index d2daf8f..afda2c1 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -6241,6 +6241,10 @@ class Cast(Func):
+     def to(self) -> DataType:
+         return self.args["to"]
+ 
++    @property
++    def type(self) -> DataType:
++        return self.args.get("to") if self.args.get("to") is not None else self._type
++
+     @property
+     def output_name(self) -> str:
+         return self.name

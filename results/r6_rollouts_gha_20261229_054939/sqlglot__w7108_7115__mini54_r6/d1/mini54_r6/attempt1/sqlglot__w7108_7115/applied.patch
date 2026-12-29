@@ -1,0 +1,110 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index d1798f7..820b3e7 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -356,6 +356,8 @@ class ClickHouse(Dialect):
+                 for unit in TIMESTAMP_TRUNC_UNITS
+             },
+             "ANY": exp.AnyValue.from_arg_list,
++            "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
++            "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+             "ARRAYCOMPACT": exp.ArrayCompact.from_arg_list,
+             "ARRAYSUM": exp.ArraySum.from_arg_list,
+             "ARRAYMAX": exp.ArrayMax.from_arg_list,
+@@ -1157,6 +1159,8 @@ class ClickHouse(Dialect):
+             **generator.Generator.TRANSFORMS,
+             exp.AnyValue: rename_func("any"),
+             exp.ApproxDistinct: rename_func("uniq"),
++            "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
++            "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+             exp.ArrayConcat: rename_func("arrayConcat"),
+             exp.ArrayContains: rename_func("has"),
+             exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index 0f6840a..f2c1b04 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -1035,3 +1035,8 @@ class Exasol(Dialect):
+             if expression.args.get("expressions"):
+                 self.unsupported("Exasol does not support arguments in RANK")
+             return self.func("RANK")
++
++        def denserank_sql(self, expression: exp.DenseRank) -> str:
++            if expression.args.get("expressions"):
++                self.unsupported("Exasol does not support arguments in DENSE_RANK")
++            return self.func("DENSE_RANK")
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index f00f623..967d12d 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -193,28 +193,29 @@ class Spark(Spark2):
+                 return self.expression(exp.ComputedColumnConstraint, this=this.expression)
+             return this
+ 
+-        def _parse_pivot_aggregation(self) -> t.Optional[exp.Expression]:
+-            # Spark 3+ and Databricks support non aggregate functions in PIVOT too, e.g
+-            # PIVOT (..., 'foo' AS bar FOR col_to_pivot IN (...))
+-            aggregate_expr = self._parse_function() or self._parse_disjunction()
+-            return self._parse_alias(aggregate_expr)
+-
+-    class Generator(Spark2.Generator):
+-        SUPPORTS_TO_NUMBER = True
+-        PAD_FILL_PATTERN_IS_REQUIRED = False
+-        SUPPORTS_CONVERT_TIMEZONE = True
+-        SUPPORTS_MEDIAN = True
+-        SUPPORTS_UNIX_SECONDS = True
+-        SUPPORTS_DECODE_CASE = True
+-
+-        TYPE_MAPPING = {
+-            **Spark2.Generator.TYPE_MAPPING,
+-            exp.DataType.Type.MONEY: "DECIMAL(15, 4)",
+-            exp.DataType.Type.SMALLMONEY: "DECIMAL(6, 4)",
+-            exp.DataType.Type.UUID: "STRING",
+-            exp.DataType.Type.TIMESTAMPLTZ: "TIMESTAMP_LTZ",
+-            exp.DataType.Type.TIMESTAMPNTZ: "TIMESTAMP_NTZ",
+-        }
++        def _parse_declareitem(self) -> t.Optional[exp.DeclareItem]:
++            var = self._parse_id_var()
++            if not var:
++                return None
++
++            self._match(TokenType.VAR, TokenType.VARIABLE)
++            return self.expression(
++                exp.DeclareItem,
++                this=var,
++                kind=self._parse_types(),
++                default=(self._match(TokenType.DEFAULT) or self._match(TokenType.EQ))
++                and self._parse_bitwise(),
++            )
++
++        def declare_sql(self, expression: exp.Declare) -> str:
++            return f"DECLARE {self.expressions(expression, flat=True)}"
++
++        def declareitem_sql(self, expression: exp.DeclareItem) -> str:
++            variable = self.sql(expression, "this")
++            default = self.sql(expression, "default")
++            default = f" = {default}" if default else ""
++            kind = self.sql(expression, "kind")
++            return f"{variable} {kind}{default}"
+ 
+         TRANSFORMS = {
+             **Spark2.Generator.TRANSFORMS,
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 8550a69..e70505d 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -9379,11 +9379,13 @@ class Parser(metaclass=_Parser):
+         if not vars:
+             return None
+ 
++        self._match(TokenType.VAR, TokenType.VARIABLE)
+         return self.expression(
+             exp.DeclareItem,
+             this=vars,
+             kind=self._parse_types(),
+-            default=self._match(TokenType.DEFAULT) and self._parse_bitwise(),
++            default=(self._match(TokenType.DEFAULT) or self._match(TokenType.EQ))
++            and self._parse_bitwise(),
+         )
+ 
+     def _parse_declare(self) -> exp.Declare | exp.Command:

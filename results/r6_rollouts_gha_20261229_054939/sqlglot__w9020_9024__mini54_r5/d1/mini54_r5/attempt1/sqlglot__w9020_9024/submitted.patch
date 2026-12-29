@@ -1,0 +1,69 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 850dee2..25c767c 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1251,6 +1251,12 @@ class Generator:
+         column = self.sql(expression, "this")
+         kind = self.sql(expression, "kind")
+         constraints = self.expressions(expression, key="constraints", sep=" ", flat=True)
++        if constraints and expression.parent and isinstance(expression.parent, exp.Create) and expression.parent.kind == "FUNCTION":
++            constraints = " ".join(
++                c.sql(dialect=self.dialect)
++                for c in expression.args.get("constraints", [])
++                if not isinstance(c, exp.InOutColumnConstraint)
++            )
+         exists = "IF NOT EXISTS " if expression.args.get("exists") else ""
+         kind = f"{sep}{kind}" if kind else ""
+         constraints = f" {constraints}" if constraints else ""
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 4550f7e..66a8897 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -102,6 +102,17 @@ class DatabricksGenerator(SparkGenerator):
+             expression.set("expression", exp.Return(this=body))
+         return super().create_sql(expression)
+ 
++
++
++    def unnest_sql(self, expression: exp.Unnest) -> str:
++        args = self.expressions(expression, flat=True)
++        alias = self.sql(expression.args.get("alias"))
++        if expression.args.get("offset"):
++            offset = self.sql(expression.args["offset"])
++            derived = f"(SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS {offset} FROM POSEXPLODE({args}))"
++            return f"LATERAL {derived}{f' AS {alias}' if alias else ''}"
++        return f"LATERAL EXPLODE({args}){f' AS {alias}' if alias else ''}"
++
+     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+         constraint = expression.find(exp.GeneratedAsIdentityColumnConstraint)
+         kind = expression.kind
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index dc5362b..2fa3784 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -197,6 +197,13 @@ class PostgresParser(parser.Parser):
+ 
+     FUNCTION_PARSERS = {
+         **parser.Parser.FUNCTION_PARSERS,
++        "CONVERT": lambda self: self.expression(
++            exp.ConvertToCharset(
++                this=self._parse_bitwise(),
++                source=self._parse_bitwise() if self._match(TokenType.COMMA) else None,
++                dest=self._parse_bitwise() if self._match(TokenType.COMMA) else None,
++            )
++        ),
+         "DATE_PART": lambda self: self._parse_date_part(),
+         "JSON_AGG": lambda self: self.expression(
+             exp.JSONArrayAgg(this=self._parse_lambda(), order=self._parse_order())
+@@ -345,9 +352,8 @@ class PostgresParser(parser.Parser):
+         # Attach mode as constraint
+         if param_mode and column_def:
+             constraint = self._create_mode_constraint(param_mode)
+-            if not column_def.args.get("constraints"):
+-                column_def.set("constraints", [])
+-            column_def.args["constraints"].insert(0, constraint)
++            constraints = list(column_def.args.get("constraints") or [])
++            column_def.set("constraints", [constraint, *constraints])
+ 
+         return column_def
+ 

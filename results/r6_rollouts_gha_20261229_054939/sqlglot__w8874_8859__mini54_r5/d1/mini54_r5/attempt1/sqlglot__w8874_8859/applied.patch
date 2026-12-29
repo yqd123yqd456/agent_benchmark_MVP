@@ -1,0 +1,81 @@
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 87bfac3..a845f65 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -89,8 +89,8 @@ class OracleGenerator(generator.Generator):
+         exp.StrPosition: lambda self, e: strposition_sql(
+             self, e, func_name="INSTR", supports_position=True, supports_occurrence=True
+         ),
+-        exp.StrToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this, self.format_time(e)),
+-        exp.StrToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e)),
++        exp.StrToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this, self.format_time(e), e.args.get("nlsparam")),
++        exp.StrToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e), e.args.get("nlsparam")),
+         exp.Subquery: lambda self, e: self.subquery_sql(e, sep=" "),
+         exp.Substring: rename_func("SUBSTR"),
+         exp.Table: lambda self, e: self.table_sql(e, sep=" "),
+diff --git a/sqlglot/optimizer/eliminate_joins.py b/sqlglot/optimizer/eliminate_joins.py
+index cd648d9..5931b41 100644
+--- a/sqlglot/optimizer/eliminate_joins.py
++++ b/sqlglot/optimizer/eliminate_joins.py
+@@ -84,7 +84,7 @@ def _is_joined_on_all_unique_outputs(scope: Scope, join: exp.Join) -> bool:
+         return False
+ 
+     _, join_keys, _ = join_condition(join)
+-    remaining_unique_outputs = unique_outputs - {c.name for c in join_keys}
++    remaining_unique_outputs = unique_outputs - {c.name for c in join_keys if isinstance(c, exp.Column)}
+     return not remaining_unique_outputs
+ 
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2237d3d..57d08aa 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -4103,7 +4103,7 @@ class Parser:
+             )
+ 
+             # Transform exp.Values into a exp.Table to pass through parse_query_modifiers
+-            # in case a modifier (e.g. join) is following
++            # in case a modifier (e.g. join / pivot) is following
+             if table and isinstance(this, exp.Values) and this.alias:
+                 alias = this.args["alias"].pop()
+                 this = exp.Table(this=this, alias=alias)
+@@ -6416,6 +6416,8 @@ class Parser:
+             )
+         else:
+             expression = self._parse_is_rhs()
++            if isinstance(expression, exp.Paren) and isinstance(expression.this, (exp.Boolean, exp.Null)):
++                expression = expression.this
+             if not expression:
+                 self._retreat(index)
+                 return None
+@@ -6428,6 +6430,7 @@ class Parser:
+ 
+         return self._parse_column_ops(this)
+ 
++
+     def _parse_is_rhs(self, distinct: bool = False) -> exp.Expr | None:
+         if distinct:
+             if self.IS_PREDICATE_PRECEDENCE is IsPredicatePrecedence.LOW:
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 9965ee6..475b18b 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -58,8 +58,16 @@ class OracleParser(parser.Parser):
+         "NVL": lambda args: build_coalesce(args, is_nvl=True),
+         "SQUARE": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),
+         "TO_CHAR": build_timetostr_or_tochar,
+-        "TO_TIMESTAMP": _build_to_timestamp,
+-        "TO_DATE": build_formatted_time(exp.StrToDate),
++        "TO_TIMESTAMP": lambda args, dialect: (
++            exp.StrToTime(this=seq_get(args, 0), format=seq_get(args, 1), nlsparam=seq_get(args, 2))
++            if len(args) > 2
++            else _build_to_timestamp(args, dialect)
++        ),
++        "TO_DATE": lambda args, dialect: (
++            exp.StrToDate(this=seq_get(args, 0), format=seq_get(args, 1), nlsparam=seq_get(args, 2))
++            if len(args) > 2
++            else build_formatted_time(exp.StrToDate)(args, dialect)
++        ),
+         "TRUNC": lambda args, dialect: build_trunc(
+             args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit="DD"
+         ),

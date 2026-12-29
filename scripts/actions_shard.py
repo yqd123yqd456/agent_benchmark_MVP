@@ -472,7 +472,7 @@ def cmd_slot(a) -> int:
     try:
         if not state.get("env_ok"):
             raise Infra("shard environment preparation failed; nothing was run for this combination")
-        left = docker_ids("minisweagent-", "sqlglot-bench-eval-")
+        left = docker_ids("minisweagent-", "sqlglot-bench-eval-", "rlenv-")
         res["containers_left_from_previous_slot"] = len(left)
         if left:
             run(["docker", "rm", "-f", *left], echo=False)
@@ -502,6 +502,11 @@ def cmd_slot(a) -> int:
                    "--eval-jobs", "1", "--eval-workers", str(lim["eval_workers"]), "--eval-cpus", lim["eval_cpus"],
                    "--eval-memory", lim["eval_memory"], "--step-limit", str(s["step_limit"]), "--wall-time", str(s["wall_time"])]
             env = clean_env(PYTHONUNBUFFERED="1")
+            for extra in s.get("agent_extra_configs") or []:   # e.g. rlenv/harness_env.yaml: episodes go through SQLGlotEnv
+                cmd += ["--extra-config", extra]
+            if s.get("agent_extra_configs"):
+                env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+                env["RLENV_EPISODE_DIR"] = str(ROOT / "runs" / round_id / "rlenv_episodes")
             if slot["scripted_config"]:
                 cmd += ["--scripted-config", slot["scripted_config"]]
             else:
@@ -533,7 +538,7 @@ def cmd_slot(a) -> int:
     except Exception as e:  # noqa: BLE001 - anything unexpected here is an infrastructure failure
         res.update(exit_reason=f"{type(e).__name__}: {str(e)[:300]}", infrastructure_failure=True)
     finally:
-        left = docker_ids("minisweagent-", "sqlglot-bench-eval-")
+        left = docker_ids("minisweagent-", "sqlglot-bench-eval-", "rlenv-")
         res["containers_removed_after_slot"] = len(left)
         if left:
             run(["docker", "rm", "-f", *left], echo=False)

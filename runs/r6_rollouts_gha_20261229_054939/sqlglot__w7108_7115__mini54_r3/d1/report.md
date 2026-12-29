@@ -1,0 +1,27 @@
+# Round r6_rollouts_gha_20261229_054939/sqlglot__w7108_7115__mini54_r3/d1
+
+Finished 2026-12-29T05:59:48Z; wall time 105 s; total API cost $0.2172 (per provider: {'mini54_r3': 0.217194}).
+
+## Final result per model and task
+
+| condition | instance_id | attempt | exit_status | submitted_patch | category | resolved | f2p | p2p_not_passed | api_calls | cost_usd | agent_seconds | model_query_seconds | tool_seconds | command_timeouts | eval_seconds |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| mini54_r3 | sqlglot__w7108_7115 | 1 | Submitted | True | functional_fail | False | 1/8 | 0 | 26 | 0.21703920000000002 | 59.1 | 48.01 | 10.84 | 0 | 25.4 |
+
+## Per model
+
+| condition | model | tasks | submitted | resolved | infra/budget | calls | cost USD | agent s | eval s |
+|---|---|---|---|---|---|---|---|---|---|
+| mini54_r3 | openai/gpt-5.4-mini | 1 | 1 | 0 | 0 | 26 | 0.217039 | 59.1 | 25.4 |
+
+## Concurrency and resources (measured)
+
+- Max concurrent agents (from per-task start/end times): 1
+- Max agent containers seen by the monitor: 0 (20 samples)
+- Max 1-min load: 2.61767578125; min available memory: 13669 MB; max container CPU: 398.08%; max container memory: 1.084GiB
+- API retry log lines per condition: {'mini54_r3': 1}
+- Missing model/task combinations: none
+
+Infrastructure errors and budget stops are not model failures and are listed separately above.
+Two development tasks are far too few to estimate a resolve rate for the final benchmark.
+

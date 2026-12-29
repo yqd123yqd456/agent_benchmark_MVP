@@ -1,0 +1,175 @@
+diff --git a/sqlglot/generators/starrocks.py b/sqlglot/generators/starrocks.py
+index 84f1963..58a5972 100644
+--- a/sqlglot/generators/starrocks.py
++++ b/sqlglot/generators/starrocks.py
+@@ -117,6 +117,7 @@ class StarRocksGenerator(MySQLGenerator):
+         exp.ApproxDistinct: approx_count_distinct_sql,
+         exp.CurrentVersion: lambda *_: "CURRENT_VERSION()",
+         exp.Delete: transforms.preprocess([_eliminate_between_in_delete]),
++        exp.Pivot: generator.Generator.TRANSFORMS[exp.Pivot],
+         exp.Flatten: rename_func("ARRAY_FLATTEN"),
+         exp.JSONExtractScalar: arrow_json_extract_sql,
+         exp.JSONExtract: arrow_json_extract_sql,
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 96ce78e..7be2f2f 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -989,8 +989,14 @@ class Parser:
+     }
+ 
+     BITWISE: t.ClassVar = {
+-        TokenType.AMP: exp.BitwiseAnd,
+         TokenType.CARET: exp.BitwiseXor,
++    }
++
++    BITWISE_AND: t.ClassVar = {
++        TokenType.AMP: exp.BitwiseAnd,
++    }
++
++    BITWISE_OR: t.ClassVar = {
+         TokenType.PIPE: exp.BitwiseOr,
+     }
+ 
+@@ -6166,25 +6172,28 @@ class Parser:
+         return this
+ 
+     def _parse_disjunction(self) -> exp.Expr | None:
+-        this = self._parse_conjunction()
++        this = self._parse_xor()
+         while self._match_set(self.DISJUNCTION):
+             comments = self._prev_comments
+             this = self.expression(
+-                self.DISJUNCTION[self._prev.token_type](
+-                    this=this, expression=self._parse_conjunction()
+-                ),
++                self.DISJUNCTION[self._prev.token_type](this=this, expression=self._parse_xor()),
+                 comments=comments,
+             )
+         return this
+ 
++    def _parse_xor(self) -> exp.Expr | None:
++        this = self._parse_conjunction()
++        while self._match(TokenType.XOR):
++            comments = self._prev_comments
++            this = self.expression(exp.Xor(this=this, expression=self._parse_conjunction()), comments=comments)
++        return this
++
+     def _parse_conjunction(self) -> exp.Expr | None:
+         this = self._parse_equality()
+         while self._match_set(self.CONJUNCTION):
+             comments = self._prev_comments
+             this = self.expression(
+-                self.CONJUNCTION[self._prev.token_type](
+-                    this=this, expression=self._parse_equality()
+-                ),
++                self.CONJUNCTION[self._prev.token_type](this=this, expression=self._parse_equality()),
+                 comments=comments,
+             )
+         return this
+@@ -6212,7 +6221,7 @@ class Parser:
+         return this
+ 
+     def _parse_range(self, this: exp.Expr | None = None) -> exp.Expr | None:
+-        this = this or self._parse_bitwise()
++        this = this or self._parse_bitwise_or()
+ 
+         while True:
+             negate = self._match(TokenType.NOT)
+@@ -6446,9 +6455,34 @@ class Parser:
+         self._retreat(index)
+         return interval
+ 
+-    def _parse_bitwise(self) -> exp.Expr | None:
++    def _parse_bitwise_or(self) -> exp.Expr | None:
++        this = self._parse_bitwise_and()
++        while self._match_set(self.BITWISE_OR):
++            this = self.expression(self.BITWISE_OR[self._prev.token_type](this=this, expression=self._parse_bitwise_and()))
++        return this
++
++    def _parse_bitwise_and(self) -> exp.Expr | None:
++        this = self._parse_bitwise_shift()
++        while self._match_set(self.BITWISE_AND):
++            this = self.expression(self.BITWISE_AND[self._prev.token_type](this=this, expression=self._parse_bitwise_shift()))
++        return this
++
++    def _parse_bitwise_shift(self) -> exp.Expr | None:
+         this = self._parse_term()
+ 
++        while True:
++            if self._match_pair(TokenType.LT, TokenType.LT):
++                this = self.expression(exp.BitwiseLeftShift(this=this, expression=self._parse_term()))
++            elif self._match_pair(TokenType.GT, TokenType.GT):
++                this = self.expression(exp.BitwiseRightShift(this=this, expression=self._parse_term()))
++            else:
++                break
++
++        return this
++
++    def _parse_bitwise(self) -> exp.Expr | None:
++        this = self._parse_bitwise_or()
++
+         while True:
+             if self._match_set(self.BITWISE):
+                 this = self.expression(
+@@ -6466,14 +6500,6 @@ class Parser:
+                 this = self.expression(
+                     exp.Coalesce(this=this, expressions=ensure_list(self._parse_term()))
+                 )
+-            elif self._match_pair(TokenType.LT, TokenType.LT):
+-                this = self.expression(
+-                    exp.BitwiseLeftShift(this=this, expression=self._parse_term())
+-                )
+-            elif self._match_pair(TokenType.GT, TokenType.GT):
+-                this = self.expression(
+-                    exp.BitwiseRightShift(this=this, expression=self._parse_term())
+-                )
+             elif self.JSON_OPERATORS and self._match_set(self.JSON_OPERATORS):
+                 this = self.JSON_OPERATORS[self._prev.token_type](self, this, self._parse_term())
+             else:
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index ef52652..66a16d6 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -72,7 +72,6 @@ class MySQLParser(parser.Parser):
+     CONJUNCTION = {
+         **parser.Parser.CONJUNCTION,
+         TokenType.DAMP: exp.And,
+-        TokenType.XOR: exp.Xor,
+     }
+ 
+     DISJUNCTION = {
+@@ -80,6 +79,8 @@ class MySQLParser(parser.Parser):
+         TokenType.DPIPE: exp.Or,
+     }
+ 
++    XOR = {TokenType.XOR: exp.Xor}
++
+     TABLE_ALIAS_TOKENS = (
+         (parser.Parser.TABLE_ALIAS_TOKENS | {TokenType.ANTI, TokenType.SEMI})
+         - parser.Parser.TABLE_INDEX_HINT_TOKENS
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..7ba282d 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -11,6 +11,8 @@ from sqlglot.helper import is_int, seq_get
+ from sqlglot.parsers.mysql import MySQLParser
+ from sqlglot.tokens import TokenType
+ 
++COMMAND_PREFIXES = ("ADMIN", "BACKUP", "RESTORE", "RECOVER", "CANCEL", "EXPORT", "SUBMIT", "PAUSE", "RESUME", "STOP", "DEALLOCATE", "INSTALL", "UNINSTALL")
++
+ # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/
+ AGGREGATE_COLUMN_CONSTRAINTS = ("SUM", "MAX", "MIN", "REPLACE", "REPLACE_IF_NOT_NULL", "HLL_UNION")
+ 
+@@ -42,6 +44,12 @@ def _build_time_slice(args: list[exp.Expr]) -> exp.TimeSlice | None:
+ 
+ 
+ class StarRocksParser(MySQLParser):
++
++    def _parse_statement(self) -> exp.Expression:
++        if self._curr and self._curr.text.upper() in COMMAND_PREFIXES:
++            return self._parse_command()
++        return super()._parse_statement()
++
+     # Unlike MySQL, dropping a column requires the COLUMN keyword
+     ALTER_DROP_REQUIRES_COLUMN = True
+ 

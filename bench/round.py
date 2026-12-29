@@ -193,6 +193,8 @@ class Round:
                "-c", str(ROOT / "bench" / "configs" / "sqlglot.yaml"), "-c", str(cfg_path)]
         if a.scripted_config:
             cmd += ["-c", str(a.scripted_config)]
+        for extra in a.extra_config or []:   # merged last, e.g. rlenv/harness_env.yaml
+            cmd += ["-c", str(extra)]
         cmd += ["-m", c["model"], "-w", str(a.agent_workers), "-o", str(run_dir)]
         env = dict(os.environ, MSWEA_SILENT_STARTUP="1", MSWEA_CONFIGURED="true", PYTHONUNBUFFERED="1")
         if not a.scripted_config:
@@ -527,6 +529,8 @@ def main() -> None:
     ap.add_argument("--wall-time", type=int, default=900)
     ap.add_argument("--poll-seconds", type=float, default=10)
     ap.add_argument("--scripted-config", type=Path, help="pipeline test: scripted agent config, no API calls")
+    ap.add_argument("--extra-config", type=str, action="append",
+                    help="additional agent config file merged after the others (repeatable)")
     args = ap.parse_args()
     if args.eval_jobs < 1 or args.eval_workers < 1 or args.agent_workers < 1 or args.poll_seconds <= 0:
         ap.error("worker counts and poll interval must be positive")

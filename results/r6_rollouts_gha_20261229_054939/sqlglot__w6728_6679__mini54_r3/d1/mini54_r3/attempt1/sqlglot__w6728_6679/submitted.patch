@@ -1,0 +1,133 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..001eda4 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -163,6 +163,57 @@ def _handle_nanosecond_diff(
+     )
+ 
+ 
++
++
++def _weekday_name_to_iso(self: DuckDB.Generator, name: exp.Expression) -> exp.Expression:
++    if isinstance(name, exp.Literal) and name.is_string:
++        weekday = name.name.upper()[:2]
++        return exp.Literal.number(
++            {
++                "MO": 1,
++                "TU": 2,
++                "WE": 3,
++                "TH": 4,
++                "FR": 5,
++                "SA": 6,
++                "SU": 7,
++            }[weekday]
++        )
++
++    case = exp.Case()
++    upper_name = exp.Upper(this=name.copy())
++    for prefix, value in [("MO", 1), ("TU", 2), ("WE", 3), ("TH", 4), ("FR", 5), ("SA", 6), ("SU", 7)]:
++        case = case.when(
++            exp.func("STARTS_WITH", upper_name.copy(), exp.Literal.string(prefix)), exp.Literal.number(value)
++        )
++    return case
++
++
++def _next_previous_day_sql(self: DuckDB.Generator, expression: exp.Expression, add: bool) -> str:
++    date_expr = expression.this
++    weekday = _weekday_name_to_iso(self, expression.expression)
++    isodow = exp.func("ISODOW", date_expr.copy())
++    if add:
++        days = exp.Add(
++            this=exp.Mod(
++                this=exp.Paren(this=exp.Add(this=exp.Paren(this=exp.Sub(this=weekday, expression=isodow)), expression=exp.Literal.number(6))),
++                expression=exp.Literal.number(7),
++            ),
++            expression=exp.Literal.number(1),
++        )
++        delta = exp.Add(this=date_expr, expression=exp.Interval(this=days, unit=exp.var("DAY")))
++    else:
++        days = exp.Add(
++            this=exp.Mod(
++                this=exp.Paren(this=exp.Add(this=exp.Paren(this=exp.Sub(this=isodow, expression=weekday)), expression=exp.Literal.number(6))),
++                expression=exp.Literal.number(7),
++            ),
++            expression=exp.Literal.number(1),
++        )
++        delta = exp.Sub(this=date_expr, expression=exp.Interval(this=days, unit=exp.var("DAY")))
++    return self.sql(exp.cast(delta, exp.DataType.Type.DATE))
++
++
+ def _to_boolean_sql(self: DuckDB.Generator, expression: exp.ToBoolean) -> str:
+     """
+     Transpile TO_BOOLEAN and TRY_TO_BOOLEAN functions from Snowflake to DuckDB equivalent.
+@@ -1390,6 +1441,8 @@ class DuckDB(Dialect):
+         SET_ASSIGNMENT_REQUIRES_VARIABLE_KEYWORD = True
+ 
+         TRANSFORMS = {
++            exp.NextDay: lambda self, e: _next_previous_day_sql(self, e, True),
++            exp.PreviousDay: lambda self, e: _next_previous_day_sql(self, e, False),
+             **generator.Generator.TRANSFORMS,
+             exp.AnyValue: _anyvalue_sql,
+             exp.ApproxDistinct: approx_count_distinct_sql,
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..4ae2c8d 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -30,7 +30,7 @@ def unnest_subqueries(expression):
+             continue
+         if scope.external_columns:
+             decorrelate(select, parent, scope.external_columns, next_alias_name)
+-        elif scope.scope_type == ScopeType.SUBQUERY:
++        elif scope.scope_type == ScopeType.SUBQUERY and not _is_generate_series_argument(select):
+             unnest(select, parent, next_alias_name)
+ 
+     return expression
+@@ -310,3 +310,15 @@ def _other_operand(expression):
+         )
+ 
+     return None
++
++
++def _is_generate_series_argument(select):
++    current = select
++    while current and current.parent:
++        if isinstance(current.parent, exp.GenerateSeries):
++            return True
++        if isinstance(current.parent, (exp.Subquery, exp.Paren, exp.Select, exp.From, exp.Join)):
++            current = current.parent
++            continue
++        break
++    return False
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 9bb9d17..a1c55a1 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -8,4 +8,6 @@ EXPRESSION_METADATA = {
+     exp.CurrentTimezone: {"returns": exp.DataType.Type.VARCHAR},
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
++    exp.Acos: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
+ }
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 4db07af..442fc08 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -62,4 +62,5 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+         )
+     },
+     exp.Substring: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
++    exp.Acos: {"returns": exp.DataType.Type.DOUBLE},
+ }
