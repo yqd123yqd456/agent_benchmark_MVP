@@ -1,0 +1,149 @@
+diff --git a/sqlglot/dialects/databricks.py b/sqlglot/dialects/databricks.py
+index b1cfb8f..427fca8 100644
+--- a/sqlglot/dialects/databricks.py
++++ b/sqlglot/dialects/databricks.py
+@@ -100,6 +100,8 @@ class Databricks(Spark):
+         QUOTE_JSON_PATH = False
+         PARSE_JSON_NAME = "PARSE_JSON"
+ 
++        EXPRESSION_METADATA = {**Spark.EXPRESSION_METADATA, exp.ASIN: {"type": exp.DataType.Type.DOUBLE}, exp.ASINH: {"type": exp.DataType.Type.DOUBLE},}
++
+         TRANSFORMS = {
+             **Spark.Generator.TRANSFORMS,
+             exp.DateAdd: date_delta_sql("DATEADD"),
+diff --git a/sqlglot/dialects/spark2.py b/sqlglot/dialects/spark2.py
+index 5b0903f..e927694 100644
+--- a/sqlglot/dialects/spark2.py
++++ b/sqlglot/dialects/spark2.py
+@@ -38,6 +38,17 @@ def _build_as_cast(to_type: str) -> t.Callable[[t.List], exp.Expression]:
+     return lambda args: exp.Cast(this=seq_get(args, 0), to=exp.DataType.build(to_type))
+ 
+ 
++def _build_approx_percentile(args: t.List, *, distinct: bool) -> exp.Expression:
++    this = seq_get(args, 0)
++    if distinct and this is not None:
++        this = exp.Distinct(this=this)
++    return exp.ApproxQuantile(
++        this=this,
++        quantile=seq_get(args, 1),
++        accuracy=seq_get(args, 2),
++    )
++
++
+ def _str_to_date(self: Spark2.Generator, expression: exp.StrToDate) -> str:
+     time_format = self.format_time(expression)
+     if time_format == Hive.DATE_FORMAT:
+@@ -139,7 +150,8 @@ class Spark2(Hive):
+         FUNCTIONS = {
+             **Hive.Parser.FUNCTIONS,
+             "AGGREGATE": exp.Reduce.from_arg_list,
+-            "APPROX_PERCENTILE": exp.ApproxQuantile.from_arg_list,
++            "APPROX_PERCENTILE": lambda args: _build_approx_percentile(args, distinct=False),
++            "PERCENTILE_APPROX": lambda args: _build_approx_percentile(args, distinct=False),
+             "BOOLEAN": _build_as_cast("boolean"),
+             "DATE": _build_as_cast("date"),
+             "DATE_TRUNC": lambda args: exp.TimestampTrunc(
+@@ -199,6 +211,19 @@ class Spark2(Hive):
+             "SHUFFLE_REPLICATE_NL": lambda self: self._parse_join_hint("SHUFFLE_REPLICATE_NL"),
+         }
+ 
++        def _parse_approx_percentile(self, distinct: bool = False) -> exp.ApproxQuantile:
++            self._match(TokenType.ALL)
++            is_distinct = distinct or self._match(TokenType.DISTINCT)
++            this = self._parse_assignment()
++            if is_distinct:
++                this = exp.Distinct(this=this)
++            self._match(TokenType.COMMA)
++            quantile = self._parse_assignment()
++            accuracy = None
++            if self._match(TokenType.COMMA):
++                accuracy = self._parse_assignment()
++            return self.expression(exp.ApproxQuantile, this=this, quantile=quantile, accuracy=accuracy)
++
+         def _parse_drop_column(self) -> t.Optional[exp.Drop | exp.Command]:
+             return self._match_text_seq("DROP", "COLUMNS") and self.expression(
+                 exp.Drop, this=self._parse_schema(), kind="COLUMNS"
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..c0e89fe 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -56,11 +56,30 @@ class StarRocks(MySQL):
+ 
+         PROPERTY_PARSERS = {
+             **MySQL.Parser.PROPERTY_PARSERS,
++            "ROLLUP": lambda self: self._parse_rollup_property(),
+             "PARTITION BY": lambda self: self._parse_partition_by_opt_range(),
+             "PROPERTIES": lambda self: self._parse_wrapped_properties(),
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
+         }
+ 
++        def _parse_rollup_property(self) -> exp.Expression:
++            indexes = self._parse_wrapped_csv(self._parse_rollup_index)
++            return self.expression(exp.Schema, this=exp.to_identifier("ROLLUP"), expressions=indexes)
++
++        def _parse_rollup_index(self) -> exp.Expression:
++            name = self._parse_identifier()
++            columns = self._parse_wrapped_csv(self._parse_var)
++            props = None
++            base = None
++            if self._match_text_seq("FROM"):
++                base = self._parse_var()
++            if self._match_text_seq("PROPERTIES"):
++                props = self._parse_wrapped_properties()
++            expr = self.expression(exp.ColumnDef, this=name, kind=exp.Schema(expressions=columns), properties=props)
++            if base:
++                expr.set("comment", base)
++            return expr
++
+         def _parse_create(self) -> exp.Create | exp.Command:
+             create = super()._parse_create()
+ 
+@@ -330,6 +349,23 @@ class StarRocks(MySQL):
+             "with",
+         }
+ 
++        def schema_sql(self, expression: exp.Schema, sep: str = ", ") -> str:
++            if expression.name and expression.name.upper() == "ROLLUP":
++                items = []
++                for index in expression.expressions:
++                    name = self.sql(index, "this")
++                    cols = self.expressions(index.args["kind"].expressions)
++                    part = f"{name}({cols})"
++                    base = index.args.get("comment")
++                    if base:
++                        part += f" FROM {self.sql(base)}"
++                    props = index.args.get("properties")
++                    if props:
++                        part += f" PROPERTIES ({self.expressions(props.expressions)})"
++                    items.append(part)
++                return f"ROLLUP ({', '.join(items)})"
++            return super().schema_sql(expression, sep)
++
+         def create_sql(self, expression: exp.Create) -> str:
+             # Starrocks' primary key is defined outside of the schema, so we need to move it there
+             schema = expression.this
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 01af22c..a262266 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -22,6 +22,7 @@ EXPRESSION_METADATA = {
+             exp.Cos,
+             exp.Cosh,
+             exp.MonthsBetween,
++            exp.Asin,
+             exp.Sin,
+             exp.Sinh,
+             exp.Tan,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index ad4a6cf..16b3e9d 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -9,6 +9,8 @@ EXPRESSION_METADATA = {
+         exp_type: {"returns": exp.DataType.Type.DOUBLE}
+         for exp_type in {
+             exp.Acosh,
++            exp.Asin,
++            exp.Asinh,
+             exp.Atanh,
+             exp.Sec,
+         }

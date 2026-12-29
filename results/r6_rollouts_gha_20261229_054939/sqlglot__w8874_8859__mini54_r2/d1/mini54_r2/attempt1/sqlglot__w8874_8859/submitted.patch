@@ -1,0 +1,78 @@
+diff --git a/sqlglot/optimizer/eliminate_joins.py b/sqlglot/optimizer/eliminate_joins.py
+index cd648d9..0faf1d2 100644
+--- a/sqlglot/optimizer/eliminate_joins.py
++++ b/sqlglot/optimizer/eliminate_joins.py
+@@ -84,6 +84,8 @@ def _is_joined_on_all_unique_outputs(scope: Scope, join: exp.Join) -> bool:
+         return False
+ 
+     _, join_keys, _ = join_condition(join)
++    if not all(isinstance(c, exp.Column) for c in join_keys):
++        return False
+     remaining_unique_outputs = unique_outputs - {c.name for c in join_keys}
+     return not remaining_unique_outputs
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2237d3d..da5d3bc 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -4110,6 +4110,11 @@ class Parser:
+ 
+             this = self._parse_query_modifiers(self._parse_set_operations(this))
+ 
++            if table and isinstance(this, exp.Values) and self._curr.token_type == TokenType.PIVOT:
++                pivot = self._parse_pivot()
++                if pivot:
++                    this = self.expression(exp.Subquery(this=this, pivots=[pivot]))
++
+         return this
+ 
+     def _parse_select(
+@@ -6437,7 +6442,15 @@ class Parser:
+             if self.IS_PREDICATE_PRECEDENCE is IsPredicatePrecedence.COMPARISON:
+                 return self._parse_range()
+             return self._parse_bitwise()
+-        return self._parse_null() or self._parse_bitwise()
++
++        expression = self._parse_null() or self._parse_bitwise()
++        if isinstance(expression, exp.Paren):
++            inner = expression.this
++            while isinstance(inner, exp.Paren):
++                inner = inner.this
++            if isinstance(inner, (exp.Null, exp.Boolean)):
++                return inner
++        return expression
+ 
+     def _parse_in(self, this: exp.Expr | None, alias: bool = False) -> exp.In:
+         unnest = self._parse_unnest(with_alias=False)
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 9965ee6..1f68d3f 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -17,7 +17,17 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+     if len(args) == 1:
+         return exp.Anonymous(this="TO_TIMESTAMP", expressions=args)
+ 
+-    return build_formatted_time(exp.StrToTime)(args, dialect)
++    expr = build_formatted_time(exp.StrToTime)(args[:2], dialect)
++    if len(args) > 2:
++        expr.set("nlsparam", args[2])
++    return expr
++
++
++def _build_to_date(args: list, dialect: Dialect) -> exp.StrToDate:
++    expr = build_formatted_time(exp.StrToDate)(args, dialect)
++    if len(args) > 2:
++        expr.set("nlsparam", args[2])
++    return expr
+ 
+ 
+ class OracleParser(parser.Parser):
+@@ -59,7 +69,7 @@ class OracleParser(parser.Parser):
+         "SQUARE": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),
+         "TO_CHAR": build_timetostr_or_tochar,
+         "TO_TIMESTAMP": _build_to_timestamp,
+-        "TO_DATE": build_formatted_time(exp.StrToDate),
++        "TO_DATE": _build_to_date,
+         "TRUNC": lambda args, dialect: build_trunc(
+             args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit="DD"
+         ),

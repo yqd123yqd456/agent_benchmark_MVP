@@ -1,0 +1,135 @@
+diff --git a/sqlglot/generators/oracle.py b/sqlglot/generators/oracle.py
+index 87bfac3..a792bdb 100644
+--- a/sqlglot/generators/oracle.py
++++ b/sqlglot/generators/oracle.py
+@@ -89,8 +89,12 @@ class OracleGenerator(generator.Generator):
+         exp.StrPosition: lambda self, e: strposition_sql(
+             self, e, func_name="INSTR", supports_position=True, supports_occurrence=True
+         ),
+-        exp.StrToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this, self.format_time(e)),
+-        exp.StrToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e)),
++        exp.StrToTime: lambda self, e: self.func(
++            "TO_TIMESTAMP", e.this, self.format_time(e), e.args.get("nlsparam")
++        ),
++        exp.StrToDate: lambda self, e: self.func(
++            "TO_DATE", e.this, self.format_time(e), e.args.get("nlsparam")
++        ),
+         exp.Subquery: lambda self, e: self.subquery_sql(e, sep=" "),
+         exp.Substring: rename_func("SUBSTR"),
+         exp.Table: lambda self, e: self.table_sql(e, sep=" "),
+diff --git a/sqlglot/optimizer/eliminate_joins.py b/sqlglot/optimizer/eliminate_joins.py
+index cd648d9..c5b44be 100644
+--- a/sqlglot/optimizer/eliminate_joins.py
++++ b/sqlglot/optimizer/eliminate_joins.py
+@@ -84,6 +84,9 @@ def _is_joined_on_all_unique_outputs(scope: Scope, join: exp.Join) -> bool:
+         return False
+ 
+     _, join_keys, _ = join_condition(join)
++    if any(not isinstance(c, exp.Column) for c in join_keys):
++        return False
++
+     remaining_unique_outputs = unique_outputs - {c.name for c in join_keys}
+     return not remaining_unique_outputs
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2237d3d..718faea 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -4103,9 +4103,11 @@ class Parser:
+             )
+ 
+             # Transform exp.Values into a exp.Table to pass through parse_query_modifiers
+-            # in case a modifier (e.g. join) is following
+-            if table and isinstance(this, exp.Values) and this.alias:
+-                alias = this.args["alias"].pop()
++            # in case a modifier (e.g. join / pivot) is following
++            if table and isinstance(this, exp.Values):
++                alias = this.args.get("alias")
++                if alias:
++                    alias = alias.pop()
+                 this = exp.Table(this=this, alias=alias)
+ 
+             this = self._parse_query_modifiers(self._parse_set_operations(this))
+@@ -4277,6 +4279,8 @@ class Parser:
+             return self._parse_subquery(this, parse_alias=parse_subquery_alias)
+         elif self._match(TokenType.VALUES, advance=False):
+             this = self._parse_derived_table_values()
++            if table and isinstance(this, exp.Values):
++                this = self._parse_query_modifiers(this)
+         elif from_:
+             this = exp.select("*").from_(from_.this, copy=False)
+             this = self._parse_query_modifiers(this)
+@@ -5211,6 +5215,11 @@ class Parser:
+             return unnest
+ 
+         if values := self._parse_derived_table_values():
++            if not values.args.get("pivots"):
++                values.set("pivots", self._parse_pivots())
++            if joins:
++                for join in self._parse_joins(alias_tokens=alias_tokens):
++                    values.append("joins", join)
+             return values
+ 
+         if subquery := self._parse_select(table=True, consume_pipe=consume_pipe):
+diff --git a/sqlglot/parsers/oracle.py b/sqlglot/parsers/oracle.py
+index 9965ee6..3a56dac 100644
+--- a/sqlglot/parsers/oracle.py
++++ b/sqlglot/parsers/oracle.py
+@@ -3,7 +3,7 @@ from __future__ import annotations
+ import typing as t
+ 
+ from sqlglot import exp, parser
+-from sqlglot.dialects.dialect import build_formatted_time, build_timetostr_or_tochar, build_trunc
++from sqlglot.dialects.dialect import build_timetostr_or_tochar, build_trunc
+ from sqlglot.helper import ensure_list, seq_get
+ from sqlglot.parser import IsPredicatePrecedence, OPTIONS_TYPE, build_coalesce
+ from sqlglot.tokens import TokenType
+@@ -17,7 +17,10 @@ def _build_to_timestamp(args: list, dialect: Dialect) -> exp.StrToTime | exp.Ano
+     if len(args) == 1:
+         return exp.Anonymous(this="TO_TIMESTAMP", expressions=args)
+ 
+-    return build_formatted_time(exp.StrToTime)(args, dialect)
++    this = seq_get(args, 0)
++    fmt = seq_get(args, 1)
++    nlsparam = seq_get(args, 2)
++    return exp.StrToTime(this=this, format=fmt, nlsparam=nlsparam)
+ 
+ 
+ class OracleParser(parser.Parser):
+@@ -59,7 +62,11 @@ class OracleParser(parser.Parser):
+         "SQUARE": lambda args: exp.Pow(this=seq_get(args, 0), expression=exp.Literal.number(2)),
+         "TO_CHAR": build_timetostr_or_tochar,
+         "TO_TIMESTAMP": _build_to_timestamp,
+-        "TO_DATE": build_formatted_time(exp.StrToDate),
++        "TO_DATE": lambda args, dialect: exp.StrToDate(
++            this=seq_get(args, 0), format=seq_get(args, 1), nlsparam=seq_get(args, 2)
++        )
++        if len(args) > 1
++        else exp.Anonymous(this="TO_DATE", expressions=args),
+         "TRUNC": lambda args, dialect: build_trunc(
+             args, dialect, date_trunc_unabbreviate=False, default_date_trunc_unit="DD"
+         ),
+diff --git a/sqlglot/parsers/sqlite.py b/sqlglot/parsers/sqlite.py
+index 019749d..b645e8c 100644
+--- a/sqlglot/parsers/sqlite.py
++++ b/sqlglot/parsers/sqlite.py
+@@ -148,11 +148,15 @@ class SQLiteParser(parser.Parser):
+             is_node = this.this
+             wrapped_in_not = True
+ 
+-        if isinstance(is_node, exp.Is) and not isinstance(
+-            is_node.expression, (exp.Null, exp.Boolean)
+-        ):
++        expression = is_node.expression
++        while isinstance(expression, exp.Paren):
++            expression = expression.this
++
++        if isinstance(is_node, exp.Is) and isinstance(expression, (exp.Null, exp.Boolean)):
++            is_node.set("expression", expression)
++        elif isinstance(is_node, exp.Is):
+             cls = exp.NullSafeNEQ if wrapped_in_not else exp.NullSafeEQ
+-            this = cls(this=is_node.this, expression=is_node.expression)
++            this = cls(this=is_node.this, expression=expression)
+ 
+         return this
+ 

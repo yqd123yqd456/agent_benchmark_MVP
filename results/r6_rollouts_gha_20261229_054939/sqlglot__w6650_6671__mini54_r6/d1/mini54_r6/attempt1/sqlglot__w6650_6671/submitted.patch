@@ -1,0 +1,131 @@
+diff --git a/sqlglot/dialects/druid.py b/sqlglot/dialects/druid.py
+index 8b95abb..93b5202 100644
+--- a/sqlglot/dialects/druid.py
++++ b/sqlglot/dialects/druid.py
+@@ -17,4 +17,5 @@ class Druid(Dialect):
+             **generator.Generator.TRANSFORMS,
+             exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+             exp.Mod: rename_func("MOD"),
++            exp.Array: lambda self, e: f"ARRAY[{self.expressions(e)}]",
+         }
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 65fc9d0..e0cd22f 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1321,7 +1321,7 @@ class DuckDB(Dialect):
+             exp.DataType: _datatype_sql,
+             exp.Date: _date_sql,
+             exp.DateAdd: _date_delta_to_binary_interval_op(),
+-            exp.DateFromParts: rename_func("MAKE_DATE"),
++            exp.DateFromParts: lambda self, e: self.sql(exp.cast(exp.Add(this=exp.Add(this=exp.func("MAKE_DATE", e.this, exp.Literal.number(1), exp.Literal.number(1)), expression=exp.Interval(this=exp.Sub(this=exp.Paren(this=e.args.get("month")), expression=exp.Literal.number(1)), unit=exp.var("MONTH"))), expression=exp.Interval(this=exp.Sub(this=exp.Paren(this=e.args.get("day")), expression=exp.Literal.number(1)), unit=exp.var("DAY"))), exp.DataType.Type.DATE)),
+             exp.DateSub: _date_delta_to_binary_interval_op(),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
+@@ -1434,6 +1434,8 @@ class DuckDB(Dialect):
+             ),
+             exp.UnixToTime: _unix_to_time_sql,
+             exp.UnixToTimeStr: lambda self, e: f"CAST(TO_TIMESTAMP({self.sql(e, 'this')}) AS TEXT)",
++            exp.Uniform: lambda self, e: f"CAST(FLOOR({self.sql(e, 'this')} + RANDOM() * ({self.sql(e, 'expression')} - {self.sql(e, 'this')} + 1)) AS BIGINT)",
++            exp.Normal: lambda self, e: f"{self.sql(e, 'this')} + ({self.sql(e, 'expression')} * SQRT(-2 * LN(GREATEST(RANDOM(), 1e-10))) * COS(2 * PI() * RANDOM()))",
+             exp.VariancePop: rename_func("VAR_POP"),
+             exp.WeekOfYear: rename_func("WEEKOFYEAR"),
+             exp.Xor: bool_xor_sql,
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index fd61dac..5b70a59 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -144,6 +144,13 @@ def _timestamp_trunc_sql(self: Exasol.Generator, expression: exp.DateTrunc) -> s
+     return _trunc_sql(self, "TIMESTAMP", expression)
+ 
+ 
++def _to_char_sql(self: Exasol.Generator, expression: exp.ToChar) -> str:
++    fmt = self.format_time(expression)
++    if self.dialect == "exasol":
++        return self.func("TO_CHAR", expression.this, fmt)
++    return self.func("TO_CHAR", expression.this, fmt)
++
++
+ def is_case_insensitive(node: exp.Expression) -> bool:
+     return isinstance(node, exp.Collate) and node.text("expression").upper() == "UTF8_LCASE"
+ 
+@@ -496,10 +503,10 @@ class Exasol(Dialect):
+                 rename_func("APPROXIMATE_COUNT_DISTINCT")
+             ),
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/to_char%20(datetime).htm
+-            exp.ToChar: lambda self, e: self.func("TO_CHAR", e.this, self.format_time(e)),
++            exp.ToChar: _to_char_sql,
+             # https://docs.exasol.com/db/latest/sql_references/functions/alphabeticallistfunctions/to_date.htm
+             exp.TsOrDsToDate: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e)),
+-            exp.TimeToStr: lambda self, e: self.func("TO_CHAR", e.this, self.format_time(e)),
++            exp.TimeToStr: lambda self, e: self.func("TO_CHAR", e.this, self.format_time(e, dialect="exasol")),
+             exp.TimeStrToTime: timestrtotime_sql,
+             exp.TimestampTrunc: _timestamp_trunc_sql,
+             exp.StrToTime: lambda self, e: self.func("TO_DATE", e.this, self.format_time(e)),
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index ddc07de..5e9dfb7 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -851,6 +851,9 @@ class Snowflake(Dialect):
+             "TRY_TO_TIMESTAMP": _build_datetime(
+                 "TRY_TO_TIMESTAMP", exp.DataType.Type.TIMESTAMP, safe=True
+             ),
++            "TRY_TO_TIMESTAMP_LTZ": _build_datetime("TRY_TO_TIMESTAMP_LTZ", exp.DataType.Type.TIMESTAMPLTZ, safe=True),
++            "TRY_TO_TIMESTAMP_NTZ": _build_datetime("TRY_TO_TIMESTAMP_NTZ", exp.DataType.Type.TIMESTAMPNTZ, safe=True),
++            "TRY_TO_TIMESTAMP_TZ": _build_datetime("TRY_TO_TIMESTAMP_TZ", exp.DataType.Type.TIMESTAMPTZ, safe=True),
+             "TO_CHAR": build_timetostr_or_tochar,
+             "TO_DATE": _build_datetime("TO_DATE", exp.DataType.Type.DATE),
+             **dict.fromkeys(
+@@ -864,6 +867,7 @@ class Snowflake(Dialect):
+             ),
+             "TO_TIME": _build_datetime("TO_TIME", exp.DataType.Type.TIME),
+             "TO_TIMESTAMP": _build_datetime("TO_TIMESTAMP", exp.DataType.Type.TIMESTAMP),
++            "LOCALTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
+             "TO_TIMESTAMP_LTZ": _build_datetime("TO_TIMESTAMP_LTZ", exp.DataType.Type.TIMESTAMPLTZ),
+             "TO_TIMESTAMP_NTZ": _build_datetime("TO_TIMESTAMP_NTZ", exp.DataType.Type.TIMESTAMPNTZ),
+             "TO_TIMESTAMP_TZ": _build_datetime("TO_TIMESTAMP_TZ", exp.DataType.Type.TIMESTAMPTZ),
+@@ -1606,7 +1610,7 @@ class Snowflake(Dialect):
+             exp.TimeStrToTime: timestrtotime_sql,
+             exp.TimeToUnix: lambda self, e: f"EXTRACT(epoch_second FROM {self.sql(e, 'this')})",
+             exp.ToArray: rename_func("TO_ARRAY"),
+-            exp.ToChar: lambda self, e: self.function_fallback_sql(e),
++            exp.ToChar: lambda self, e: self.func("TO_CHAR", e.this, self.format_time(e, dialect="snowflake")),
+             exp.TsOrDsAdd: date_delta_sql("DATEADD", cast=True),
+             exp.TsOrDsDiff: date_delta_sql("DATEDIFF"),
+             exp.TsOrDsToDate: lambda self, e: self.func(
+@@ -1616,7 +1620,7 @@ class Snowflake(Dialect):
+                 f"{'TRY_' if e.args.get('safe') else ''}TO_TIME", e.this, self.format_time(e)
+             ),
+             exp.Unhex: rename_func("HEX_DECODE_BINARY"),
+-            exp.UnixToTime: rename_func("TO_TIMESTAMP"),
++            exp.UnixToTime: lambda self, e: self.func("TO_TIMESTAMP", e.this),
+             exp.Uuid: rename_func("UUID_STRING"),
+             exp.VarMap: lambda self, e: var_map_sql(self, e, "OBJECT_CONSTRUCT"),
+             exp.Booland: rename_func("BOOLAND"),
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 12ecc78..ca8f478 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -5463,7 +5463,7 @@ class Generator(metaclass=_Generator):
+ 
+     def localtimestamp_sql(self, expression: exp.Localtime) -> str:
+         this = expression.this
+-        return self.func("LOCALTIMESTAMP", this) if this else "LOCALTIMESTAMP"
++        return self.func("CURRENT_TIMESTAMP", this) if this else "CURRENT_TIMESTAMP"
+ 
+     def weekstart_sql(self, expression: exp.WeekStart) -> str:
+         this = expression.this.name.upper()
+diff --git a/sqlglot/typing/snowflake.py b/sqlglot/typing/snowflake.py
+index 720757f..9ec6ef9 100644
+--- a/sqlglot/typing/snowflake.py
++++ b/sqlglot/typing/snowflake.py
+@@ -216,6 +216,10 @@ def _annotate_str_to_time(self: TypeAnnotator, expression: exp.StrToTime) -> exp
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    **{
++        exp.Localtime: {"returns": exp.DataType.Type.TIME},
++        exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPLTZ},
++    },
+     **{
+         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
+         for expr_type in {

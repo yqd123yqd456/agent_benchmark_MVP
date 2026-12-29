@@ -1,0 +1,118 @@
+diff --git a/sqlglot/generators/starrocks.py b/sqlglot/generators/starrocks.py
+index 84f1963..3a1fcf8 100644
+--- a/sqlglot/generators/starrocks.py
++++ b/sqlglot/generators/starrocks.py
+@@ -123,6 +123,7 @@ class StarRocksGenerator(MySQLGenerator):
+         # Both MAP forms (two-array MAP([keys], [values]) and variadic MAP(k1, v1, ...))
+         # generate StarRocks' variadic MAP(k1, v1, k2, v2, ...) constructor
+         exp.Map: lambda self, e: var_map_sql(self, e, "MAP"),
++        exp.Pivot: lambda self, e: self.sql(e).replace("PIVOT ", "PIVOT", 1),
+         exp.Property: property_sql,
+         exp.RegexpLike: rename_func("REGEXP"),
+         # Inherited from MySQL, minus operations StarRocks supports natively
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index ef52652..6682414 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -72,11 +72,11 @@ class MySQLParser(parser.Parser):
+     CONJUNCTION = {
+         **parser.Parser.CONJUNCTION,
+         TokenType.DAMP: exp.And,
+-        TokenType.XOR: exp.Xor,
+     }
+ 
+     DISJUNCTION = {
+         **parser.Parser.DISJUNCTION,
++        TokenType.XOR: exp.Xor,
+         TokenType.DPIPE: exp.Or,
+     }
+ 
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..74fc3d7 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -8,8 +8,8 @@ from sqlglot.dialects.dialect import (
+     build_timestamp_trunc,
+ )
+ from sqlglot.helper import is_int, seq_get
+-from sqlglot.parsers.mysql import MySQLParser
+ from sqlglot.tokens import TokenType
++from sqlglot.parsers.mysql import MySQLParser
+ 
+ # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/CREATE_TABLE/
+ AGGREGATE_COLUMN_CONSTRAINTS = ("SUM", "MAX", "MIN", "REPLACE", "REPLACE_IF_NOT_NULL", "HLL_UNION")
+@@ -42,6 +42,21 @@ def _build_time_slice(args: list[exp.Expr]) -> exp.TimeSlice | None:
+ 
+ 
+ class StarRocksParser(MySQLParser):
++    COMMAND_PREFIXES = {
++        "ADMIN",
++        "BACKUP",
++        "RESTORE",
++        "RECOVER",
++        "CANCEL",
++        "EXPORT",
++        "SUBMIT",
++        "PAUSE",
++        "RESUME",
++        "STOP",
++        "DEALLOCATE",
++        "INSTALL",
++        "UNINSTALL",
++    }
+     # Unlike MySQL, dropping a column requires the COLUMN keyword
+     ALTER_DROP_REQUIRES_COLUMN = True
+ 
+@@ -49,6 +64,11 @@ class StarRocksParser(MySQLParser):
+     # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_JOIN/
+     TABLE_ALIAS_TOKENS = MySQLParser.TABLE_ALIAS_TOKENS - {TokenType.ANTI, TokenType.SEMI}
+ 
++    NO_PAREN_FUNCTION_PARSERS = {
++        **MySQLParser.NO_PAREN_FUNCTION_PARSERS,
++        "MAP": lambda self: self._parse_map(),
++    }
++
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
+         "ADDDATE": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+@@ -65,7 +85,6 @@ class StarRocksParser(MySQLParser):
+         "REGEXP": exp.RegexpLike.from_arg_list,
+         # StarRocks' MAP() is a variadic constructor: MAP(k1, v1, k2, v2, ...)
+         # https://docs.starrocks.io/docs/sql-reference/sql-functions/map-functions/map/
+-        "MAP": parser.build_var_map,
+         # TABLE(<tvf>) wraps a table function invocation whose arguments are constants
+         # https://docs.starrocks.io/docs/sql-reference/sql-functions/table-functions/generate_series/
+         "TABLE": lambda args: exp.TableFromRows(this=seq_get(args, 0)),
+@@ -108,6 +127,32 @@ class StarRocksParser(MySQLParser):
+             exp.RollupProperty(expressions=self._parse_wrapped_csv(parse_rollup_index))
+         )
+ 
++    def _parse_map(self) -> exp.ToMap:
++        if self._match(TokenType.L_BRACE, advance=False):
++            return self._parse_braced_map()
++        return self.expression(parser.build_var_map(self._parse_function_args()))
++
++    def _parse_braced_map(self) -> exp.ToMap:
++        self._match(TokenType.L_BRACE)
++        expressions = []
++        while not self._match(TokenType.R_BRACE):
++            key = self._parse_assignment()
++            self._match(TokenType.COLON)
++            value = self._parse_assignment()
++            expressions.append(exp.PropertyEQ(this=key, expression=value))
++            self._match(TokenType.COMMA)
++        return self.expression(exp.ToMap(this=self.expression(exp.Struct(expressions=expressions))))
++
++    def _parse_statement(self) -> exp.Expr | None:
++        if self._curr and self._curr.text.upper() in self.COMMAND_PREFIXES:
++            return self._parse_as_command(self._advance())
++        return super()._parse_statement()
++
++    def _parse_command(self) -> exp.Command:
++        if self._prev and self._prev.text.upper() in self.COMMAND_PREFIXES:
++            return self._parse_as_command(self._prev)
++        return super()._parse_command()
++
+     def _parse_create(self) -> exp.Create | exp.Command:
+         create = super()._parse_create()
+ 

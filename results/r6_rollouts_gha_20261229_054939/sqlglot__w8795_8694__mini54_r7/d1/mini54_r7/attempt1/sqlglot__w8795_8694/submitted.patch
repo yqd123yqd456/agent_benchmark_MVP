@@ -1,0 +1,131 @@
+diff --git a/sqlglot/expressions/core.py b/sqlglot/expressions/core.py
+index b8869bb..55df597 100644
+--- a/sqlglot/expressions/core.py
++++ b/sqlglot/expressions/core.py
+@@ -1870,6 +1870,9 @@ class Placeholder(Expression, Condition):
+ 
+     @property
+     def name(self) -> str:
++        this = self.this
++        if isinstance(this, Identifier):
++            return this.name
+         return self.text("this") or "?"
+ 
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index b9501e8..ddbd63a 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3589,6 +3589,9 @@ class Generator:
+         return f"@@{kind}{this}"
+ 
+     def placeholder_sql(self, expression: exp.Placeholder) -> str:
++        this = expression.this
++        if isinstance(this, exp.Identifier):
++            return f"{self.NAMED_PLACEHOLDER_TOKEN}{self.sql(this)}"
+         return f"{self.NAMED_PLACEHOLDER_TOKEN}{expression.name}" if expression.this else "?"
+ 
+     def subquery_sql(self, expression: exp.Subquery, sep: str = " AS ") -> str:
+diff --git a/sqlglot/generators/snowflake.py b/sqlglot/generators/snowflake.py
+index 0b623ef..d975607 100644
+--- a/sqlglot/generators/snowflake.py
++++ b/sqlglot/generators/snowflake.py
+@@ -1167,3 +1167,7 @@ class SnowflakeGenerator(generator.Generator):
+                 return self.sql(exp.Mode(this=order.expressions[0].this))
+ 
+         return super().withingroup_sql(expression)
++
++    def merge_sql(self, expression: exp.Merge) -> str:
++        sql = super().merge_sql(expression)
++        return sql.replace("UPDATE SET *", "UPDATE ALL BY NAME").replace("INSERT *", "INSERT ALL BY NAME")
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b432581..b8c8011 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -89,15 +89,21 @@ def unnest(select, parent_select, next_alias_name):
+         column = exp.column(select.selects[0].alias_or_name, alias)
+ 
+         clause_parent_select = clause.parent_select if clause else None
+-
+-        if (isinstance(clause, exp.Having) and clause_parent_select is parent_select) or (
+-            (not clause or clause_parent_select is not parent_select)
+-            and (
+-                parent_select.args.get("group")
+-                or any(find_in_scope(select, exp.AggFunc) for select in parent_select.selects)
++        needs_grouped_value = (
++            (isinstance(clause, exp.Having) and clause_parent_select is parent_select)
++            or (
++                (not clause or clause_parent_select is not parent_select)
++                and (
++                    parent_select.args.get("group")
++                    or any(find_in_scope(select, exp.AggFunc) for select in parent_select.selects)
++                )
+             )
+-        ):
+-            column = exp.Max(this=column)
++        )
++        if needs_grouped_value:
++            if _is_within_same_query_aggregate(select, parent_select):
++                pass
++            else:
++                column = exp.Max(this=column)
+         elif not isinstance(select.parent, exp.Subquery):
+             return
+ 
+@@ -492,3 +498,14 @@ def _other_operand(expression: object) -> exp.Expr | None:
+         )
+ 
+     return None
++
++
++def _is_within_same_query_aggregate(select: exp.Select, parent_select: exp.Select) -> bool:
++    ancestor = select.find_ancestor(exp.AggFunc, exp.Window)
++    while ancestor is not None:
++        if isinstance(ancestor, exp.Window):
++            return True
++        if isinstance(ancestor, exp.AggFunc) and ancestor.find_ancestor(exp.Select) is parent_select:
++            return True
++        ancestor = ancestor.find_ancestor(exp.AggFunc, exp.Window)
++    return False
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 933b4e3..d4754b3 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -259,8 +259,14 @@ class DuckDBParser(parser.Parser):
+     PLACEHOLDER_PARSERS = {
+         **parser.Parser.PLACEHOLDER_PARSERS,
+         TokenType.PARAMETER: lambda self: (
+-            self.expression(exp.Placeholder(this=self._prev.text))
+-            if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS)
++            self.expression(
++                exp.Placeholder(
++                    this=exp.Identifier(this=self._prev.text, quoted=self._match(TokenType.STRING))
++                )
++            )
++            if self._match(TokenType.NUMBER)
++            or self._match(TokenType.STRING)
++            or self._match_set(self.ID_VAR_TOKENS)
+             else None
+         ),
+     }
+@@ -515,3 +521,4 @@ class DuckDBParser(parser.Parser):
+             return exp.PositionalColumn(this=exp.Literal.number(self._prev.text))
+ 
+         return super()._parse_primary()
++
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index 7395677..08a8023 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -738,6 +738,11 @@ class SnowflakeParser(parser.Parser):
+     }
+     FUNCTIONS = {k: v for k, v in FUNCTIONS.items() if k != "PREDICT"}
+ 
++    def _parse_merge_action_all_by_name(self) -> exp.Expr:
++        if self._match_text_seq("ALL", "BY", "NAME"):
++            return self.expression(exp.Update(expressions=[exp.Star()])) if self._match(TokenType.UPDATE) else self.expression(exp.Insert(this=exp.Star()))
++        return super()._parse_merge_action()
++
+     FUNCTION_PARSERS = {
+         **parser.Parser.FUNCTION_PARSERS,
+         "DATE_PART": lambda self: self._parse_date_part(),

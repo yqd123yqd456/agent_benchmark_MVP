@@ -1,0 +1,105 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index dfa215f..6405ae7 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -319,7 +319,7 @@ class PythonExecutor:
+             (reader for reader, _ in iter(source_context)),
+         )
+ 
+-        if step.projections:
++        if step.projections or step.limit < math.inf or isinstance(step, planner.SetOperation):
+             return self.context({step.name: sink})
+         else:
+             return self.context(
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..ccf1534 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -651,14 +651,36 @@ def _qualify_columns(
+         column_table = column.table
+         column_name = column.name
+ 
++        if column_table and column_name.startswith("$") and resolver.dialect.name == "snowflake":
++            source = scope.sources.get(column_table)
++            if isinstance(source, Scope):
++                source_columns = resolver.get_source_columns(source, only_visible=True)
++            elif isinstance(source, exp.Table):
++                source_columns = resolver.get_source_columns(source.alias_or_name, only_visible=True)
++            else:
++                source_columns = []
++
++            try:
++                column_index = int(column_name[1:]) - 1
++            except ValueError:
++                column_index = -1
++
++            if 0 <= column_index < len(source_columns):
++                source_column = source_columns[column_index]
++                if source_column:
++                    column.set("this", exp.to_identifier(source_column))
++                    column.set("quoted", source_column.startswith('"') and source_column.endswith('"'))
++                    continue
++            elif source_columns and not allow_partial_qualification:
++                raise OptimizeError(
++                    f"Positional reference {column_name} is out of range for source '{column_table}'"
++                )
++            continue
++
+         if column_table and column_table in scope.sources:
+             column_source = scope.sources[column_table]
+             source_columns = resolver.get_source_columns(column_table)
+-            # For pivoted sources, source_columns are pre-pivot; validate against the post-pivot set.
+-            if isinstance(column_source, exp.Table) and (
+-                pivots := column_source.args.get("pivots")
+-            ):
+-                # Each operator's input is the previous one's output
++            if isinstance(column_source, exp.Table) and (pivots := column_source.args.get("pivots")):
+                 for pivot in pivots:
+                     source_columns = pivot.output_columns(source_columns)
+             if (
+@@ -671,12 +693,9 @@ def _qualify_columns(
+ 
+         if not column_table:
+             if scope.pivots and not column.find_ancestor(exp.Pivot):
+-                # If the column is under the Pivot expression, we need to qualify it
+-                # using the name of the pivoted source instead of the pivot's alias
+                 column.set("table", exp.to_identifier(scope.pivots[-1].alias))
+                 continue
+ 
+-            # column_table can be a '' because bigquery unnest has no table alias
+             table = resolver.get_table(column)
+ 
+             if (
+@@ -693,14 +712,9 @@ def _qualify_columns(
+                 and len(column.parts) == 1
+                 and column_name in scope.selected_sources
+             ):
+-                # BigQuery and Postgres allow tables to be referenced as columns, treating them as structs/records
+                 scope.replace(column, exp.TableColumn(this=column.this))
+ 
+     pivots = scope.pivots
+-
+-    # A chained operator's IN-list may name columns produced by earlier operators, which no
+-    # source exposes; track the chain's accumulated output to resolve them. Attribution is
+-    # only unambiguous when all pivots share one parent, i.e. there's a single pivoted source.
+     single_chain = bool(pivots) and pivots[0].parent is pivots[-1].parent
+     produced: set[str] = set()
+     pivoted_source = pivots[-1].alias if single_chain else ""
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index 98c2298..ac056fa 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -24,6 +24,13 @@ EXPRESSION_METADATA = {
+             exp.Format,
+             exp.Hex,
+             exp.SplitPart,
++            exp.Normalize,
++        }
++    },
++    **{
++        expr_type: {"returns": exp.DType.DECIMAL}
++        for expr_type in {
++            exp.ToNumber,
+         }
+     },
+     **{

@@ -1,0 +1,74 @@
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 04d3bba..b746087 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -738,6 +738,7 @@ class Postgres(Dialect):
+             exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+             exp.CurrentUser: lambda *_: "CURRENT_USER",
+             exp.CurrentVersion: rename_func("VERSION"),
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             exp.DateAdd: _date_add_sql("+"),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
+diff --git a/sqlglot/dialects/redshift.py b/sqlglot/dialects/redshift.py
+index b988957..b6bc649 100644
+--- a/sqlglot/dialects/redshift.py
++++ b/sqlglot/dialects/redshift.py
+@@ -188,6 +188,7 @@ class Redshift(Postgres):
+             exp.DataType.Type.TIMESTAMPTZ: "TIMESTAMP",
+             exp.DataType.Type.VARBINARY: "VARBYTE",
+             exp.DataType.Type.ROWVERSION: "VARBYTE",
++            "VERSION": exp.CurrentVersion.from_arg_list,
+         }
+ 
+         TRANSFORMS = {
+diff --git a/sqlglot/dialects/trino.py b/sqlglot/dialects/trino.py
+index e12ca99..930f66a 100644
+--- a/sqlglot/dialects/trino.py
++++ b/sqlglot/dialects/trino.py
+@@ -82,6 +82,7 @@ class Trino(Presto):
+             e: f"REDUCE({self.sql(e, 'this')}, 0, (acc, x) -> acc + x, acc -> acc)",
+             exp.ArrayUniqueAgg: lambda self, e: f"ARRAY_AGG(DISTINCT {self.sql(e, 'this')})",
+             exp.CurrentVersion: rename_func("VERSION"),
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, on_overflow=True),
+             exp.LocationProperty: lambda self, e: self.property_sql(e),
+             exp.Merge: merge_without_target_sql,
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 9ba8fd5..a7776f3 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6687,7 +6687,8 @@ class Parser(metaclass=_Parser):
+ 
+         this = None
+         if (
+-            self._curr.text.upper() not in self.CONSTRAINT_PARSERS
++            self.dialect == "mysql"
++            and self._curr.text.upper() not in self.CONSTRAINT_PARSERS
+             and self._next
+             and self._next.token_type == TokenType.L_PAREN
+         ):
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 72880a9..025bf33 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -31,6 +31,7 @@ EXPRESSION_METADATA = {
+             exp.Soundex,
+         }
+     },
++    exp.Split: {"returns": exp.DataType.build("ARRAY<STRING>")},
+     **{
+         expr_type: {"returns": exp.DataType.Type.BIGINT}
+         for expr_type in {
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index a83a18a..cc042be 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -23,6 +23,7 @@ EXPRESSION_METADATA = {
+         }
+     },
+     exp.BitmapCount: {"returns": exp.DataType.Type.BIGINT},
++    exp.Split: {"returns": exp.DataType.build("ARRAY<STRING>")},
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.DateFromUnixDate: {"returns": exp.DataType.Type.DATE},

@@ -1,0 +1,90 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index dfa215f..a727ba6 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -512,13 +512,14 @@ class PythonExecutor:
+         right = context.tables[step.right]
+ 
+         sink = self.table(left.columns)
++        result_rows = []
+ 
+         if issubclass(step.op, exp.Intersect):
+             right_counts = collections.Counter(right.rows)
+             seen = set()
+             for row in left.rows:
+                 if right_counts[row] and (not step.distinct or row not in seen):
+-                    sink.append(row)
++                    result_rows.append(row)
+                     seen.add(row)
+                     if not step.distinct:
+                         right_counts[row] -= 1
+@@ -529,16 +530,17 @@ class PythonExecutor:
+                 if right_counts[row] and not step.distinct:
+                     right_counts[row] -= 1
+                 elif not right_counts[row] and (not step.distinct or row not in seen):
+-                    sink.append(row)
++                    result_rows.append(row)
+                     seen.add(row)
+         elif issubclass(step.op, exp.Union) and step.distinct:
+-            sink.rows = list(set(left.rows).union(set(right.rows)))
++            result_rows = list(set(left.rows).union(set(right.rows)))
+         else:
+-            sink.rows = left.rows + right.rows
++            result_rows = left.rows + right.rows
+ 
+-        if not math.isinf(step.limit):
+-            sink.rows = sink.rows[0 : step.limit]
++        if not math.isinf(step.limit) and not step.args.get("order"):
++            result_rows = result_rows[0 : step.limit]
+ 
++        sink.rows = result_rows
+         return self.context({step.name: sink})
+ 
+ 
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..a84a598 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -666,6 +666,12 @@ def _qualify_columns(
+                 and source_columns
+                 and column_name not in source_columns
+                 and "*" not in source_columns
++                and not (
++                    resolver.dialect.__class__.__name__ == "Snowflake"
++                    and isinstance(column.this, exp.Parameter)
++                    and isinstance(column.this.this, exp.Literal)
++                    and column.this.this.is_int
++                )
+             ):
+                 raise OptimizeError(f"Unknown column: {column_name}")
+ 
+@@ -676,6 +682,29 @@ def _qualify_columns(
+                 column.set("table", exp.to_identifier(scope.pivots[-1].alias))
+                 continue
+ 
++            if (
++                resolver.dialect.__class__.__name__ == "Snowflake"
++                and isinstance(column.this, exp.Parameter)
++                and isinstance(column.this.this, exp.Literal)
++                and column.this.this.is_int
++            ):
++                source_name = column.table
++                index = int(column.this.this.this) - 1
++                source_columns = resolver.get_source_columns(source_name) if source_name else []
++                if source_columns:
++                    if index >= len(source_columns):
++                        if not allow_partial_qualification:
++                            raise OptimizeError(
++                                f"Positional reference ${index + 1} is out of range for source '{source_name}'"
++                            )
++                        continue
++                    target_name = source_columns[index]
++                    if target_name == "*":
++                        continue
++                    column.set("this", exp.to_identifier(target_name))
++                    column.set("table", exp.to_identifier(source_name))
++                    continue
++
+             # column_table can be a '' because bigquery unnest has no table alias
+             table = resolver.get_table(column)
+ 

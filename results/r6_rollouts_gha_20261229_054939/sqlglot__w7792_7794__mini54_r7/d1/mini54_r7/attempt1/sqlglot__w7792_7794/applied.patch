@@ -1,0 +1,91 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 6dd4294..469ba04 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1958,7 +1958,14 @@ class Generator:
+     def dynamicidentifier_sql(self, expression: exp.DynamicIdentifier) -> str:
+         this = expression.this
+         if this and this.is_string:
+-            return maybe_parse(this.name).sql(self.dialect)
++            sql = maybe_parse(this.name).sql(self.dialect)
++            args = expression.args.get("expressions")
++            if args is not None:
++                if self.dialect != "snowflake":
++                    self.unsupported("IDENTIFIER() with arguments is not supported")
++                    return sql
++                sql += f"({self.expressions(expression, key='expressions')})"
++            return sql
+         self.unsupported("IDENTIFIER() with non-literal arguments is not supported")
+         return self.func("IDENTIFIER", this)
+ 
+diff --git a/sqlglot/parsers/snowflake.py b/sqlglot/parsers/snowflake.py
+index c19a6c8..e95a3ab 100644
+--- a/sqlglot/parsers/snowflake.py
++++ b/sqlglot/parsers/snowflake.py
+@@ -934,7 +934,12 @@ class SnowflakeParser(parser.Parser):
+ 
+                 if kind:
+                     this = self._parse_table(schema=True)
+-                    properties = self.expression(exp.Properties(expressions=[qualifier]))
++                    pre_props = self._parse_properties()
++                    properties = self.expression(
++                        exp.Properties(
++                            expressions=[qualifier, *(pre_props.expressions if pre_props else [])]
++                        )
++                    )
+                     post_props = self._parse_properties()
+                     expressions = post_props.expressions if post_props else None
+                     return self.expression(
+@@ -1029,9 +1034,12 @@ class SnowflakeParser(parser.Parser):
+ 
+     def _parse_create(self) -> exp.Create | exp.Command:
+         expression = super()._parse_create()
+-        if isinstance(expression, exp.Create) and expression.kind in self.NON_TABLE_CREATABLES:
+-            # Replace the Table node with the enclosed Identifier
+-            expression.this.replace(expression.this.this)
++        if isinstance(expression, exp.Create):
++            if expression.kind in self.NON_TABLE_CREATABLES:
++                # Replace the Table node with the enclosed Identifier
++                expression.this.replace(expression.this.this)
++            elif isinstance(expression.this, exp.Table) and isinstance(expression.this.this, exp.DynamicIdentifier):
++                expression.this = expression.this.this
+ 
+         return expression
+ 
+@@ -1115,6 +1123,7 @@ class SnowflakeParser(parser.Parser):
+ 
+         return table
+ 
++
+     def _parse_table(
+         self,
+         schema: bool = False,
+@@ -1148,15 +1157,9 @@ class SnowflakeParser(parser.Parser):
+         any_token: bool = True,
+         tokens: Collection[TokenType] | None = None,
+     ) -> exp.Expr | None:
+-        if self._match_text_seq("IDENTIFIER", "("):
+-            identifier = (
+-                super()._parse_id_var(any_token=any_token, tokens=tokens) or self._parse_string()
+-            )
+-            self._match_r_paren()
+-            return self.expression(exp.DynamicIdentifier(this=identifier))
+-
+         return super()._parse_id_var(any_token=any_token, tokens=tokens)
+ 
++
+     def _parse_show_snowflake(
+         self, this: str, terse: bool = False, iceberg: bool = False
+     ) -> exp.Show:
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 08f786e..68a60d3 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -41,6 +41,7 @@ EXPRESSION_METADATA = {
+     exp.Localtimestamp: {"returns": exp.DType.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DType.BINARY},
+     exp.DateFromUnixDate: {"returns": exp.DType.DATE},
++    exp.Div: {"returns": exp.DType.BIGINT},
+     # 2-arg `date_add(startDate, numDays)` / `date_sub` are routed to
+     # TsOrDsAdd by Hive/Spark parsers; both return DATE per the Spark
+     # and Databricks contracts.

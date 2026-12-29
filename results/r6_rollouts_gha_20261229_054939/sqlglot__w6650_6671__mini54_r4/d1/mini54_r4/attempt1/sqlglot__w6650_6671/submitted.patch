@@ -1,0 +1,77 @@
+diff --git a/sqlglot/dialects/druid.py b/sqlglot/dialects/druid.py
+index 8b95abb..c47d4d7 100644
+--- a/sqlglot/dialects/druid.py
++++ b/sqlglot/dialects/druid.py
+@@ -15,6 +15,7 @@ class Druid(Dialect):
+ 
+         TRANSFORMS = {
+             **generator.Generator.TRANSFORMS,
++            exp.Array: lambda self, e: f"ARRAY[{self.expressions(e, flat=True)}]",
+             exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+             exp.Mod: rename_func("MOD"),
+         }
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 65fc9d0..d6704ad 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1321,7 +1321,7 @@ class DuckDB(Dialect):
+             exp.DataType: _datatype_sql,
+             exp.Date: _date_sql,
+             exp.DateAdd: _date_delta_to_binary_interval_op(),
+-            exp.DateFromParts: rename_func("MAKE_DATE"),
++            exp.DateFromParts: lambda self, e: f"CAST(MAKE_DATE({self.sql(e.args.get('year'))}, 1, 1) + INTERVAL ({self.sql(e.args.get('month'))} - 1) MONTH + INTERVAL ({self.sql(e.args.get('day'))} - 1) DAY AS DATE)",
+             exp.DateSub: _date_delta_to_binary_interval_op(),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index ddc07de..f496ab7 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -851,6 +851,15 @@ class Snowflake(Dialect):
+             "TRY_TO_TIMESTAMP": _build_datetime(
+                 "TRY_TO_TIMESTAMP", exp.DataType.Type.TIMESTAMP, safe=True
+             ),
++            "TRY_TO_TIMESTAMP_LTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_LTZ", exp.DataType.Type.TIMESTAMPLTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_NTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_NTZ", exp.DataType.Type.TIMESTAMPNTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_TZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_TZ", exp.DataType.Type.TIMESTAMPTZ, safe=True
++            ),
+             "TO_CHAR": build_timetostr_or_tochar,
+             "TO_DATE": _build_datetime("TO_DATE", exp.DataType.Type.DATE),
+             **dict.fromkeys(
+@@ -879,6 +888,7 @@ class Snowflake(Dialect):
+             "SEARCH": _build_search,
+             "SKEW": exp.Skewness.from_arg_list,
+             "SYSTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
++            "LOCALTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
+             "WEEKISO": exp.WeekOfYear.from_arg_list,
+             "WEEKOFYEAR": exp.Week.from_arg_list,
+         }
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index bf3ce07..9b97770 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -296,7 +296,7 @@ class Parser(metaclass=_Parser):
+         TokenType.CURRENT_TIMESTAMP: exp.CurrentTimestamp,
+         TokenType.CURRENT_USER: exp.CurrentUser,
+         TokenType.LOCALTIME: exp.Localtime,
+-        TokenType.LOCALTIMESTAMP: exp.Localtimestamp,
++        TokenType.LOCALTIMESTAMP: exp.CurrentTimestamp,
+         TokenType.CURRENT_ROLE: exp.CurrentRole,
+     }
+ 
+diff --git a/sqlglot/typing/snowflake.py b/sqlglot/typing/snowflake.py
+index 720757f..b2e084f 100644
+--- a/sqlglot/typing/snowflake.py
++++ b/sqlglot/typing/snowflake.py
+@@ -532,5 +532,6 @@ EXPRESSION_METADATA = {
+     exp.StrToTime: {"annotator": _annotate_str_to_time},
+     exp.TimeAdd: {"annotator": _annotate_date_or_time_add},
+     exp.TimestampFromParts: {"annotator": _annotate_timestamp_from_parts},
++    exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPLTZ},
+     exp.WithinGroup: {"annotator": _annotate_within_group},
+ }

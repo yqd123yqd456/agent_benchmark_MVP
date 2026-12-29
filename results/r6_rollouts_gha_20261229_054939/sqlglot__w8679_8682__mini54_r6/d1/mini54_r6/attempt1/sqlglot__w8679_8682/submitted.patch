@@ -1,0 +1,208 @@
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index ef52652..78e70dd 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -69,10 +69,14 @@ class MySQLParser(parser.Parser):
+         TokenType.CHARACTER_SET,
+     }
+ 
++    UNARY_PARSERS = {
++        **parser.Parser.UNARY_PARSERS,
++        TokenType.NOT: lambda self: self.expression(exp.Not(this=self._parse_unary())),
++    }
++
+     CONJUNCTION = {
+         **parser.Parser.CONJUNCTION,
+         TokenType.DAMP: exp.And,
+-        TokenType.XOR: exp.Xor,
+     }
+ 
+     DISJUNCTION = {
+@@ -80,6 +84,126 @@ class MySQLParser(parser.Parser):
+         TokenType.DPIPE: exp.Or,
+     }
+ 
++    def _parse_disjunction(self) -> exp.Expr | None:
++        this = self._parse_xor()
++        while self._match_set(self.DISJUNCTION):
++            comments = self._prev_comments
++            this = self.expression(
++                self.DISJUNCTION[self._prev.token_type](this=this, expression=self._parse_xor()),
++                comments=comments,
++            )
++        return this
++
++    def _parse_xor(self) -> exp.Expr | None:
++        this = self._parse_conjunction()
++        while self._match(TokenType.XOR):
++            comments = self._prev_comments
++            this = self.expression(exp.Xor(this=this, expression=self._parse_conjunction()), comments=comments)
++        return this
++
++    def _parse_conjunction(self) -> exp.Expr | None:
++        this = self._parse_equality()
++        while self._match_set(self.CONJUNCTION):
++            comments = self._prev_comments
++            this = self.expression(
++                self.CONJUNCTION[self._prev.token_type](this=this, expression=self._parse_equality()),
++                comments=comments,
++            )
++        return this
++
++    def _parse_bitwise(self) -> exp.Expr | None:
++        this = self._parse_term()
++
++        while True:
++            if self._match_set(self.BITWISE):
++                this = self.expression(
++                    self.BITWISE[self._prev.token_type](this=this, expression=self._parse_term())
++                )
++            elif self.dialect.DPIPE_IS_STRING_CONCAT and self._match(TokenType.DPIPE):
++                this = self.expression(
++                    exp.DPipe(
++                        this=this,
++                        expression=self._parse_term(),
++                        safe=not self.dialect.STRICT_STRING_CONCAT,
++                    )
++                )
++            elif self._match(TokenType.DQMARK):
++                this = self.expression(
++                    exp.Coalesce(this=this, expressions=ensure_list(self._parse_term()))
++                )
++            elif self._match_pair(TokenType.LT, TokenType.LT):
++                this = self.expression(
++                    exp.BitwiseLeftShift(this=this, expression=self._parse_term())
++                )
++            elif self._match_pair(TokenType.GT, TokenType.GT):
++                this = self.expression(
++                    exp.BitwiseRightShift(this=this, expression=self._parse_term())
++                )
++            elif self.JSON_OPERATORS and self._match_set(self.JSON_OPERATORS):
++                this = self.JSON_OPERATORS[self._prev.token_type](self, this, self._parse_term())
++            else:
++                break
++
++        return this
++
++    def _parse_term(self, parse_mod: bool = True) -> exp.Expr | None:
++        this = self._parse_factor(parse_mod=parse_mod)
++
++        while self._match_set(self.TERM):
++            klass = self.TERM[self._prev.token_type]
++            comments = self._prev_comments
++            expression = self._parse_factor(parse_mod=parse_mod)
++
++            this = self.expression(klass(this=this, expression=expression), comments=comments)
++
++            if isinstance(this, exp.Collate):
++                self._normalize_collate(this)
++
++        return this
++
++    def _parse_factor(self, parse_mod: bool = True) -> exp.Expr | None:
++        parse_method = self._parse_factor_operand
++        this = self._parse_at_time_zone(parse_method())
++
++        while self._match_set(self.FACTOR, advance=False):
++            if not parse_mod and self._curr.token_type == TokenType.MOD:
++                break
++
++            self._advance()
++            klass = self.FACTOR[self._prev.token_type]
++            comments = self._prev_comments
++            expression = parse_method()
++
++            if not expression and klass is exp.IntDiv and self._prev.text.isalpha():
++                self._retreat(self._index - 1)
++                return this
++
++            this = self.expression(klass(this=this, expression=expression), comments=comments)
++
++            if isinstance(this, exp.Div):
++                this.set("typed", self.dialect.TYPED_DIVISION)
++                this.set("safe", self.dialect.SAFE_DIVISION)
++
++        return this
++
++    def _parse_factor_operand(self) -> exp.Expr | None:
++        return self._parse_exponent() if self.EXPONENT else self._parse_unary()
++
++    def _parse_exponent(self) -> exp.Expr | None:
++        this = self._parse_unary()
++        while self._match_set(self.EXPONENT):
++            comments = self._prev_comments
++            this = self.expression(
++                self.EXPONENT[self._prev.token_type](this=this, expression=self._parse_unary()),
++                comments=comments,
++            )
++        return this
++
++    def _parse_unary(self) -> exp.Expr | None:
++        if self._match_set(self.UNARY_PARSERS):
++            return self.UNARY_PARSERS[self._prev.token_type](self)
++        return self._parse_type()
++
+     TABLE_ALIAS_TOKENS = (
+         (parser.Parser.TABLE_ALIAS_TOKENS | {TokenType.ANTI, TokenType.SEMI})
+         - parser.Parser.TABLE_INDEX_HINT_TOKENS
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..a98c8ec 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -42,6 +42,7 @@ def _build_time_slice(args: list[exp.Expr]) -> exp.TimeSlice | None:
+ 
+ 
+ class StarRocksParser(MySQLParser):
++    MAP_KEYS_ARE_ARBITRARY_EXPRESSIONS = True
+     # Unlike MySQL, dropping a column requires the COLUMN keyword
+     ALTER_DROP_REQUIRES_COLUMN = True
+ 
+@@ -49,6 +50,27 @@ class StarRocksParser(MySQLParser):
+     # https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_JOIN/
+     TABLE_ALIAS_TOKENS = MySQLParser.TABLE_ALIAS_TOKENS - {TokenType.ANTI, TokenType.SEMI}
+ 
++    COMMAND_START_KEYWORDS = {
++        "ADMIN",
++        "BACKUP",
++        "RESTORE",
++        "RECOVER",
++        "CANCEL",
++        "EXPORT",
++        "SUBMIT",
++        "PAUSE",
++        "RESUME",
++        "STOP",
++        "DEALLOCATE",
++        "INSTALL",
++        "UNINSTALL",
++    }
++
++    NO_PAREN_FUNCTIONS = {
++        **MySQLParser.NO_PAREN_FUNCTIONS,
++        "MAP": lambda self: self._parse_map(),
++    }
++
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
+         "ADDDATE": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+@@ -88,6 +110,20 @@ class StarRocksParser(MySQLParser):
+         ),
+     }
+ 
++
++    def _parse_command(self) -> exp.Command:
++        self._warn_unsupported()
++        comments = self._prev_comments
++        return self.expression(
++            exp.Command(this=self._prev.text.upper(), expression=self._parse_string()),
++            comments=comments,
++        )
++
++    def _parse_map(self) -> exp.ToMap:
++        if self._match(TokenType.L_BRACE, advance=False):
++            return self.expression(exp.ToMap(this=self._parse_bracket()))
++        return super()._parse_map()
++
+     def _parse_rollup_property(self) -> exp.RollupProperty:
+         # ROLLUP (rollup_name (col1, col2) [FROM from_index] [PROPERTIES (...)], ...)
+         def parse_rollup_index() -> exp.RollupIndex:

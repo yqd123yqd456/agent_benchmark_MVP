@@ -1,0 +1,125 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 850dee2..2e42474 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3701,10 +3701,9 @@ class Generator:
+         alias = expression.args.get("alias")
+         offset = expression.args.get("offset")
+ 
+-        if self.UNNEST_WITH_ORDINALITY:
+-            if alias and isinstance(offset, exp.Expr):
+-                alias.append("columns", offset)
+-                expression.set("offset", None)
++        if self.UNNEST_WITH_ORDINALITY and alias and isinstance(offset, exp.Expr):
++            alias = alias.copy()
++            alias.append("columns", offset.copy())
+ 
+         if alias and self.dialect.UNNEST_COLUMN_ONLY:
+             columns = alias.columns
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 4550f7e..1d4e93c 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -137,6 +137,44 @@ class DatabricksGenerator(SparkGenerator):
+ 
+         return self.func("UNIFORM", expression.this, expression.expression, seed)
+ 
++    def unnest_sql(self, expression: exp.Unnest) -> str:
++        return self._unnest_sql(expression, parent_is_join=isinstance(expression.parent, exp.Join))
++
++    def lateral_sql(self, expression: exp.Lateral) -> str:
++        if isinstance(expression.this, exp.Unnest):
++            return self._unnest_sql(expression.this, parent_is_lateral=True, alias=expression.args.get("alias"))
++        return super().lateral_sql(expression)
++
++    def _unnest_sql(
++        self,
++        expression: exp.Unnest,
++        parent_is_join: bool = False,
++        parent_is_lateral: bool = False,
++        alias: exp.TableAlias | None = None,
++    ) -> str:
++        args = self.expressions(expression, flat=True)
++        alias = alias or expression.args.get("alias")
++        offset = expression.args.get("offset")
++
++        if self.UNNEST_WITH_ORDINALITY and isinstance(offset, exp.Expr):
++            alias = alias.copy() if alias else None
++            if alias:
++                alias.append("columns", offset.copy())
++            offset_sql = self.sql(offset)
++            derived = f"(SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS {offset_sql} FROM POSEXPLODE({args}))"
++            alias_sql = self.sql(alias)
++            alias_sql = f" AS {alias_sql}" if alias_sql else ""
++            if parent_is_join or parent_is_lateral:
++                return f"LATERAL {derived}{alias_sql}"
++            return f"{derived}{alias_sql}"
++
++        if parent_is_join or parent_is_lateral:
++            alias_sql = self.sql(alias)
++            alias_sql = f" AS {alias_sql}" if alias_sql else ""
++            return f"LATERAL EXPLODE({args}){alias_sql}"
++
++        return super().unnest_sql(expression)
++
+     def _regr_sql(self, expression: exp.RegrAvgx | exp.RegrSxx | exp.RegrSyy) -> str:
+         name = expression.sql_name()
+         x = expression.expression
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index b0500b4..66a7379 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -498,12 +498,16 @@ class PostgresGenerator(generator.Generator):
+         return ""
+ 
+     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+-        # PostgreSQL places parameter modes BEFORE parameter name
++        # PostgreSQL places parameter modes before the parameter name.
+         param_constraint = expression.find(exp.InOutColumnConstraint)
+ 
+         if param_constraint:
+             mode_sql = self.sql(param_constraint)
+-            param_constraint.pop()  # Remove to prevent double-rendering
++            expression = expression.copy()
++            expression.set(
++                "constraints",
++                [c for c in (expression.args.get("constraints") or []) if c is not param_constraint],
++            )
+             base_sql = super().columndef_sql(expression, sep)
+             return f"{mode_sql} {base_sql}"
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 474051b..51a6bf8 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -7945,6 +7945,7 @@ class Parser:
+             constraint = self._parse_column_constraint()
+             if not constraint:
+                 break
++            constraint.index = len(constraints)
+             constraints.append(constraint)
+ 
+         if not kind and not constraints:
+@@ -8642,12 +8643,17 @@ class Parser:
+ 
+         if self._match(TokenType.USING):
+             to: exp.Expr | None = exp.DType.CHARACTER_SET.into_expr(kind=self._parse_charset_name())
+-        elif self._match(TokenType.COMMA):
+-            to = self._parse_char_charset(self._parse_types())
+-        else:
+-            to = None
++            return self.build_cast(strict=strict, this=this, to=to, safe=safe)
++
++        if self._match(TokenType.COMMA):
++            source = self._parse_var_or_string()
++            if self._match(TokenType.COMMA):
++                dest = self._parse_var_or_string()
++                return self.expression(exp.ConvertToCharset(this=this, source=source, dest=dest))
++            to = self._parse_char_charset(source)
++            return self.build_cast(strict=strict, this=this, to=to, safe=safe)
+ 
+-        return self.build_cast(strict=strict, this=this, to=to, safe=safe)
++        return self.build_cast(strict=strict, this=this, to=None, safe=safe)
+ 
+     def _parse_char_charset(self, to: exp.Expr | None) -> exp.Expr | None:
+         # MySQL: CHAR[(N)] CHARACTER SET charset_name, the length is kept

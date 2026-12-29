@@ -1,0 +1,65 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index ab3dca5..d290874 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1473,7 +1473,11 @@ class DuckDB(Dialect):
+             exp.ArrayFilter: rename_func("LIST_FILTER"),
+             exp.ArrayRemove: remove_from_array_using_filter,
+             exp.ArraySort: _array_sort_sql,
+-            exp.ArrayPrepend: lambda self, e: self.func("LIST_PREPEND", e.expression, e.this),
++            exp.ArrayPrepend: lambda self, e: self.sql(
++                exp.case()
++                .when(e.this.is_(exp.null()), exp.null())
++                .else_(exp.func("LIST_PREPEND", e.expression, e.this))
++            ),
+             exp.ArraySum: rename_func("LIST_SUM"),
+             exp.ArrayUniqueAgg: lambda self, e: self.func(
+                 "LIST", exp.Distinct(expressions=[e.this])
+@@ -1654,6 +1658,7 @@ class DuckDB(Dialect):
+             exp.JSONObjectAgg: rename_func("JSON_GROUP_OBJECT"),
+             exp.JSONBObjectAgg: rename_func("JSON_GROUP_OBJECT"),
+             exp.DateBin: rename_func("TIME_BUCKET"),
++            exp.TimeSlice: lambda self, e: self.func("TIME_BUCKET", exp.Interval(this=e.this, unit=e.args.get("unit")), e.expression),
+             exp.LastDay: _last_day_sql,
+         }
+ 
+diff --git a/sqlglot/dialects/hive.py b/sqlglot/dialects/hive.py
+index 8f03d70..5fcefe2 100644
+--- a/sqlglot/dialects/hive.py
++++ b/sqlglot/dialects/hive.py
+@@ -58,6 +58,13 @@ DATE_DELTA_INTERVAL = {
+     "DAY": ("DATE_ADD", 1),
+ }
+ 
++def _build_approx_quantile(args):
++    return exp.ApproxQuantile(
++        this=seq_get(args, 0),
++        quantile=seq_get(args, 1),
++        accuracy=seq_get(args, 2),
++    )
++
+ TIME_DIFF_FACTOR = {
+     "MILLISECOND": " * 1000",
+     "SECOND": "",
+@@ -351,7 +358,7 @@ class Hive(Dialect):
+             "LAST_VALUE": _build_with_ignore_nulls(exp.LastValue),
+             "MAP": parser.build_var_map,
+             "MONTH": lambda args: exp.Month(this=exp.TsOrDsToDate.from_arg_list(args)),
+-            "PERCENTILE_APPROX": exp.ApproxQuantile.from_arg_list,
++            "PERCENTILE_APPROX": _build_approx_quantile,
+             "REGEXP_EXTRACT": build_regexp_extract(exp.RegexpExtract),
+             "REGEXP_EXTRACT_ALL": build_regexp_extract(exp.RegexpExtractAll),
+             "SEQUENCE": exp.GenerateSeries.from_arg_list,
+diff --git a/sqlglot/dialects/spark2.py b/sqlglot/dialects/spark2.py
+index 5b0903f..8430db5 100644
+--- a/sqlglot/dialects/spark2.py
++++ b/sqlglot/dialects/spark2.py
+@@ -139,7 +139,7 @@ class Spark2(Hive):
+         FUNCTIONS = {
+             **Hive.Parser.FUNCTIONS,
+             "AGGREGATE": exp.Reduce.from_arg_list,
+-            "APPROX_PERCENTILE": exp.ApproxQuantile.from_arg_list,
++            "APPROX_PERCENTILE": _build_approx_quantile,
+             "BOOLEAN": _build_as_cast("boolean"),
+             "DATE": _build_as_cast("date"),
+             "DATE_TRUNC": lambda args: exp.TimestampTrunc(

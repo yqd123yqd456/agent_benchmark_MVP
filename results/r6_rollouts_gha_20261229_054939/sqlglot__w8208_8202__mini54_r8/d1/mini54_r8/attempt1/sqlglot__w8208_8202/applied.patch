@@ -1,0 +1,84 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index dfa215f..a44ef7f 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -501,6 +501,9 @@ class PythonExecutor:
+         if not math.isinf(step.limit):
+             sort_ctx.table.rows = sort_ctx.table.rows[0 : step.limit]
+ 
++        if isinstance(step.source, exp.SetOperation):
++            return self.context({step.name: sort_ctx.table})
++
+         output = Table(
+             projection_columns,
+             rows=[r[len(context.columns) : len(all_columns)] for r in sort_ctx.table.rows],
+@@ -536,7 +539,7 @@ class PythonExecutor:
+         else:
+             sink.rows = left.rows + right.rows
+ 
+-        if not math.isinf(step.limit):
++        if not math.isinf(step.limit) and not step.sort:
+             sink.rows = sink.rows[0 : step.limit]
+ 
+         return self.context({step.name: sink})
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..d07d21e 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -651,6 +651,39 @@ def _qualify_columns(
+         column_table = column.table
+         column_name = column.name
+ 
++        positional_index = None
++        if resolver.dialect.__class__.__name__.lower() == "snowflake" and column_table and column_table in scope.selected_sources:
++            if column.sql().endswith(":@1") or column.sql().endswith(":@2"):
++                pass
++            if column.parts and len(column.parts) == 2 and column.parts[1].name.isdigit():
++                positional_index = int(column.parts[1].name) - 1
++                column_name = f"${column.parts[1].name}"
++        if positional_index is not None:
++            source = scope.selected_sources[column_table][0]
++            if isinstance(source, exp.Expr):
++                source_columns = resolver.get_source_columns(column_table, only_visible=True)
++                index = positional_index
++                if 0 <= index < len(source_columns):
++                    source_column = source_columns[index]
++                    if source_column in source_columns[:index] + source_columns[index + 1 :]:
++                        if not allow_partial_qualification:
++                            raise OptimizeError(
++                                f"Positional reference {column_name} is out of range for source '{column_table}'"
++                            )
++                        continue
++                    if isinstance(source, exp.Table) and source.args.get("pivots"):
++                        pivot = source.args["pivots"][-1]
++                        if pivot.alias != column_table:
++                            column.set("table", exp.to_identifier(pivot.alias))
++                            continue
++                    column.replace(exp.column(source_column, table=column_table))
++                    continue
++                if not allow_partial_qualification:
++                    raise OptimizeError(
++                        f"Positional reference ${index + 1} is out of range for source '{column_table}'"
++                    )
++                continue
++
+         if column_table and column_table in scope.sources:
+             column_source = scope.sources[column_table]
+             source_columns = resolver.get_source_columns(column_table)
+diff --git a/sqlglot/typing/postgres.py b/sqlglot/typing/postgres.py
+index 98c2298..6fda441 100644
+--- a/sqlglot/typing/postgres.py
++++ b/sqlglot/typing/postgres.py
+@@ -24,8 +24,12 @@ EXPRESSION_METADATA = {
+             exp.Format,
+             exp.Hex,
+             exp.SplitPart,
++            exp.Normalize,
+         }
+     },
++    **{
++        exp.ToNumber: {"returns": exp.DType.DECIMAL},
++    },
+     **{
+         expr_type: {"returns": exp.DType.VARBINARY}
+         for expr_type in {

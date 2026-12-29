@@ -1,0 +1,148 @@
+diff --git a/sqlglot/dialects/databricks.py b/sqlglot/dialects/databricks.py
+index b1cfb8f..f616c94 100644
+--- a/sqlglot/dialects/databricks.py
++++ b/sqlglot/dialects/databricks.py
+@@ -26,6 +26,12 @@ def _jsonextract_sql(
+ 
+ 
+ class Databricks(Spark):
++    EXPRESSION_METADATA = {
++        **Spark.EXPRESSION_METADATA,
++        exp.Acos: {"returns": exp.DataType.Type.DOUBLE},
++        exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
++    }
++
+     SAFE_DIVISION = False
+     COPY_PARAMS_ARE_CSV = False
+ 
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 03a71ea..49d964f 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -88,6 +88,76 @@ WEEK_START_DAY_TO_DOW = {
+     "SUNDAY": 7,
+ }
+ 
++
++def _day_name_number_sql(name: exp.Expression) -> exp.Expression:
++    if isinstance(name, exp.Literal) and name.is_string:
++        day_name = name.name.upper()[:2]
++        return exp.Literal.number({
++            "MO": 1,
++            "TU": 2,
++            "WE": 3,
++            "TH": 4,
++            "FR": 5,
++            "SA": 6,
++            "SU": 7,
++        }[day_name])
++
++    cases = exp.case()
++    for day_name, day_number in (
++        ("MO", 1),
++        ("TU", 2),
++        ("WE", 3),
++        ("TH", 4),
++        ("FR", 5),
++        ("SA", 6),
++        ("SU", 7),
++    ):
++        cases = cases.when(
++            exp.StartsWith(this=exp.func("UPPER", name.copy()), expression=exp.Literal.string(day_name)),
++            exp.Literal.number(day_number),
++        )
++    return cases
++
++
++def _day_name_sql(self: DuckDB.Generator, expression: exp.Expression, sign: int) -> str:
++    date_expr = expression.this
++    day_name = _day_name_number_sql(expression.expression)
++    dow = exp.func("ISODOW", date_expr)
++    if sign > 0:
++        offset = exp.Add(
++            this=exp.Paren(
++                this=exp.Mod(
++                    this=exp.Paren(
++                        this=exp.Add(
++                            this=exp.Paren(this=exp.Sub(this=day_name, expression=dow)),
++                            expression=exp.Literal.number(6),
++                        )
++                    ),
++                    expression=exp.Literal.number(7),
++                )
++            ),
++            expression=exp.Literal.number(1),
++        )
++        interval = exp.Interval(this=offset, unit=exp.var("DAY"))
++        return self.sql(exp.cast(exp.Add(this=date_expr, expression=interval), exp.DataType.Type.DATE))
++
++    offset = exp.Add(
++        this=exp.Paren(
++            this=exp.Mod(
++                this=exp.Paren(
++                    this=exp.Add(
++                        this=exp.Paren(this=exp.Sub(this=dow, expression=day_name)),
++                        expression=exp.Literal.number(6),
++                    )
++                ),
++                expression=exp.Literal.number(7),
++            )
++        ),
++        expression=exp.Literal.number(1),
++    )
++    interval = exp.Interval(this=offset, unit=exp.var("DAY"))
++    return self.sql(exp.cast(exp.Sub(this=date_expr, expression=interval), exp.DataType.Type.DATE))
++
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
+@@ -1427,6 +1497,8 @@ class DuckDB(Dialect):
+             exp.DayOfWeek: rename_func("DAYOFWEEK"),
+             exp.DayOfWeekIso: rename_func("ISODOW"),
+             exp.DayOfYear: rename_func("DAYOFYEAR"),
++            exp.NextDay: lambda self, e: _day_name_sql(self, e, 1),
++            exp.PreviousDay: lambda self, e: _day_name_sql(self, e, -1),
+             exp.Dayname: lambda self, e: (
+                 self.func("STRFTIME", e.this, exp.Literal.string("%a"))
+                 if e.args.get("abbreviated")
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..e5f9923 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -40,6 +40,12 @@ def unnest(select, parent_select, next_alias_name):
+     if len(select.selects) > 1:
+         return
+ 
++    ancestor = select.parent
++    while ancestor:
++        if isinstance(ancestor, exp.GenerateSeries):
++            return
++        ancestor = ancestor.parent
++
+     predicate = select.find_ancestor(exp.Condition)
+     if (
+         not predicate
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 4db07af..18c50aa 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -48,6 +48,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+             exp.Atan2,
++            exp.Acos,
+             exp.Cot,
+         }
+     },

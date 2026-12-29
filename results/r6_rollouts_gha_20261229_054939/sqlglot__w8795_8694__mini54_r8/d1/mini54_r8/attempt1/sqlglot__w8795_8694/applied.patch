@@ -1,0 +1,48 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 4c1c41a..575481a 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -233,6 +233,18 @@ class TypeAnnotator:
+             tuple[Scope, str], dict[str, exp.DataType | exp.DType]
+         ] = {}
+ 
++
++    def _row_type(self, scope: Scope, source_name: str) -> exp.DataType | exp.DType | None:
++        types = self._scope_source_selects.get((scope, source_name))
++        if not types:
++            return None
++        fields = []
++        for name, dtype in types.items():
++            if dtype is None or dtype == exp.DType.UNKNOWN:
++                return exp.DType.UNKNOWN
++            fields.append(exp.DataType.build(dtype, dialect=self.dialect).as_(name))
++        return exp.DataType.build(exp.DataType.Type.STRUCT, expressions=fields, dialect=self.dialect)
++
+     def clear(self) -> None:
+         self._visited.clear()
+         self._null_expressions.clear()
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b432581..5a3cf3d 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -96,6 +96,7 @@ def unnest(select, parent_select, next_alias_name):
+                 parent_select.args.get("group")
+                 or any(find_in_scope(select, exp.AggFunc) for select in parent_select.selects)
+             )
++            and not column.find_ancestor(exp.AggFunc)
+         ):
+             column = exp.Max(this=column)
+         elif not isinstance(select.parent, exp.Subquery):
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 933b4e3..c4b1d49 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -259,7 +259,7 @@ class DuckDBParser(parser.Parser):
+     PLACEHOLDER_PARSERS = {
+         **parser.Parser.PLACEHOLDER_PARSERS,
+         TokenType.PARAMETER: lambda self: (
+-            self.expression(exp.Placeholder(this=self._prev.text))
++            self.expression(exp.Placeholder(this=exp.to_identifier(self._prev.text, quoted=True)))
+             if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS)
+             else None
+         ),

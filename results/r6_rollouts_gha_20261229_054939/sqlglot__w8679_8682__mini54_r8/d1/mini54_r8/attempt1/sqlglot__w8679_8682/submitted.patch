@@ -1,0 +1,78 @@
+diff --git a/sqlglot/generators/starrocks.py b/sqlglot/generators/starrocks.py
+index 84f1963..cd83b05 100644
+--- a/sqlglot/generators/starrocks.py
++++ b/sqlglot/generators/starrocks.py
+@@ -42,6 +42,19 @@ def _eliminate_between_in_delete(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ # https://docs.starrocks.io/docs/sql-reference/sql-functions/spatial-functions/st_distance_sphere/
++
++
++def _tomap_sql(self, expression: exp.ToMap) -> str:
++    if isinstance(expression.this, exp.Map):
++        keys = expression.this.args.get("keys")
++        values = expression.this.args.get("values")
++        if isinstance(keys, exp.Array) and isinstance(values, exp.Array):
++            pairs = []
++            for key, value in zip(keys.expressions, values.expressions):
++                pairs.append(f"{self.sql(key)}:{self.sql(value)}")
++            return f"MAP{{{', '.join(pairs)}}}"
++    return self.func("MAP", self.sql(expression.this))
++
+ def st_distance_sphere(self, expression: exp.StDistance) -> str:
+     point1 = expression.this
+     point2 = expression.expression
+@@ -123,6 +136,7 @@ class StarRocksGenerator(MySQLGenerator):
+         # Both MAP forms (two-array MAP([keys], [values]) and variadic MAP(k1, v1, ...))
+         # generate StarRocks' variadic MAP(k1, v1, k2, v2, ...) constructor
+         exp.Map: lambda self, e: var_map_sql(self, e, "MAP"),
++        exp.ToMap: _tomap_sql,
+         exp.Property: property_sql,
+         exp.RegexpLike: rename_func("REGEXP"),
+         # Inherited from MySQL, minus operations StarRocks supports natively
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index ef52652..f05a2ee 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -72,7 +72,6 @@ class MySQLParser(parser.Parser):
+     CONJUNCTION = {
+         **parser.Parser.CONJUNCTION,
+         TokenType.DAMP: exp.And,
+-        TokenType.XOR: exp.Xor,
+     }
+ 
+     DISJUNCTION = {
+@@ -80,6 +79,19 @@ class MySQLParser(parser.Parser):
+         TokenType.DPIPE: exp.Or,
+     }
+ 
++    BITWISE = {
++        TokenType.PIPE: exp.BitwiseOr,
++        TokenType.AMP: exp.BitwiseAnd,
++        TokenType.LT: exp.BitwiseLeftShift,
++        TokenType.GT: exp.BitwiseRightShift,
++        TokenType.CARET: exp.BitwiseXor,
++    }
++
++    UNARY_PARSERS = {
++        **parser.Parser.UNARY_PARSERS,
++        TokenType.EXCLAMATION: lambda self: self.expression(exp.Not(this=self._parse_unary())),
++    }
++
+     TABLE_ALIAS_TOKENS = (
+         (parser.Parser.TABLE_ALIAS_TOKENS | {TokenType.ANTI, TokenType.SEMI})
+         - parser.Parser.TABLE_INDEX_HINT_TOKENS
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..bcfb312 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -108,6 +108,9 @@ class StarRocksParser(MySQLParser):
+             exp.RollupProperty(expressions=self._parse_wrapped_csv(parse_rollup_index))
+         )
+ 
++    def _parse_command(self) -> exp.Command:
++        return super()._parse_command()
++
+     def _parse_create(self) -> exp.Create | exp.Command:
+         create = super()._parse_create()
+ 

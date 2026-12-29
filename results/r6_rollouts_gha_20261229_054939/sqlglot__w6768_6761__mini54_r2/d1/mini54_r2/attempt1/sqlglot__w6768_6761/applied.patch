@@ -1,0 +1,150 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index a1dfbc6..cb996d0 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -1204,6 +1204,7 @@ class BigQuery(Dialect):
+             exp.ReturnsProperty: _returnsproperty_sql,
+             exp.Rollback: lambda *_: "ROLLBACK TRANSACTION",
+             exp.ParseTime: lambda self, e: self.func("PARSE_TIME", self.format_time(e), e.this),
++            exp.StrToDate: lambda self, e: self.func("PARSE_DATE", self.format_time(e), e.this),
+             exp.ParseDatetime: lambda self, e: self.func(
+                 "PARSE_DATETIME", self.format_time(e), e.this
+             ),
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..dd7a74b 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -1600,6 +1600,8 @@ class DuckDB(Dialect):
+                 "EPOCH", exp.cast(e.this, exp.DataType.Type.TIMESTAMP)
+             ),
+             exp.TimeToStr: lambda self, e: self.func("STRFTIME", e.this, self.format_time(e)),
++            exp.IsNullValue: lambda self, e: f"JSON_TYPE({self.sql(e, 'this')}) = 'NULL'",
++            exp.EqualNull: lambda self, e: f"{self.sql(e, 'this')} IS NOT DISTINCT FROM {self.sql(e, 'expression')}",
+             exp.ToBoolean: _to_boolean_sql,
+             exp.TimeToUnix: rename_func("EPOCH"),
+             exp.TsOrDiToDi: lambda self,
+@@ -2262,13 +2264,22 @@ class DuckDB(Dialect):
+             return self.sql(result)
+ 
+         def timefromparts_sql(self, expression: exp.TimeFromParts) -> str:
++            hour, minute, sec = expression.args["hour"], expression.args["minute"], expression.args["sec"]
+             nano = expression.args.get("nano")
+-            if nano is not None:
+-                expression.set(
+-                    "sec", expression.args["sec"] + nano.pop() / exp.Literal.number(1000000000.0)
+-                )
++            if (
++                nano is None
++                and all(isinstance(arg, exp.Literal) and arg.is_number for arg in (hour, minute, sec))
++                and 0 <= int(hour.this) <= 23
++                and 0 <= int(minute.this) <= 59
++                and 0 <= int(sec.this) <= 59
++            ):
++                return rename_func("MAKE_TIME")(self, expression)
+ 
+-            return rename_func("MAKE_TIME")(self, expression)
++            total = f"(({self.sql(hour)} * 3600) + ({self.sql(minute)} * 60) + {self.sql(sec)}"
++            if nano is not None:
++                total += f" + ({self.sql(nano)} / 1000000000.0)"
++            total += ")"
++            return f"CAST('00:00:00' AS TIME) + INTERVAL {total} SECOND"
+ 
+         def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
+             sec = expression.args["sec"]
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index d2daf8f..ab65edb 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -284,6 +284,9 @@ class Expression(metaclass=_Expression):
+ 
+     @type.setter
+     def type(self, dtype: t.Optional[DataType | DataType.Type | str]) -> None:
++        if isinstance(self, Cast) and dtype is self.args.get("to"):
++            self._type = dtype  # type: ignore
++            return
+         if dtype and not isinstance(dtype, DataType):
+             dtype = DataType.build(dtype)
+         self._type = dtype  # type: ignore
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 015129d..f79045a 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -154,6 +154,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+     # Coercion functions for binary operations.
+     # Map of type pairs to a callable that takes both sides of the binary operation and returns the resulting type.
+     BINARY_COERCIONS: BinaryCoercions = {
++
+         **swap_all(
+             {
+                 (t, exp.DataType.Type.INTERVAL): lambda l, r: _coerce_date_literal(
+@@ -413,6 +414,15 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                     expr.meta["nonnull"] = True
+                 continue
+ 
++            if isinstance(expr, exp.Atan):
++                self._set_type(expr, exp.DataType.Type.DOUBLE)
++                continue
++            if isinstance(expr, exp.Atanh):
++                self._set_type(expr, exp.DataType.Type.DOUBLE)
++                continue
++            if isinstance(expr, exp.Sec):
++                self._set_type(expr, exp.DataType.Type.DOUBLE)
++                continue
+             spec = self.expression_metadata.get(expr.__class__)
+ 
+             if spec and (annotator := spec.get("annotator")):
+diff --git a/sqlglot/typing/bigquery.py b/sqlglot/typing/bigquery.py
+index cbb1da4..1aa90cd 100644
+--- a/sqlglot/typing/bigquery.py
++++ b/sqlglot/typing/bigquery.py
+@@ -245,6 +245,10 @@ EXPRESSION_METADATA = {
+             exp.TimestampFromParts,
+         }
+     },
++    exp.ParseDatetime: {"returns": exp.DataType.Type.DATETIME},
++    exp.ParseTime: {"returns": exp.DataType.Type.TIME},
++    exp.StrToDate: {"returns": exp.DataType.Type.DATE},
++    exp.StrToTime: {"returns": exp.DataType.Type.TIME},
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 47b88fb..2567f78 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -9,4 +9,6 @@ EXPRESSION_METADATA = {
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Sec: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atanh: {"returns": exp.DataType.Type.DOUBLE},
+ }
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 2e0ca6b..dccd611 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -44,6 +44,7 @@ def _annotate_by_similar_args(
+ 
+ EXPRESSION_METADATA: ExpressionMetadataType = {
+     **HIVE_EXPRESSION_METADATA,
++    exp.Atan: {"returns": exp.DataType.Type.DOUBLE},
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
+@@ -52,15 +53,11 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+             exp.Randn,
+         }
+     },
+-    exp.Concat: {
+-        "annotator": lambda self, e: _annotate_by_similar_args(
+-            self, e, "expressions", target_type=exp.DataType.Type.TEXT
+-        )
+-    },
+     exp.Pad: {
+         "annotator": lambda self, e: _annotate_by_similar_args(
+             self, e, "this", "fill_pattern", target_type=exp.DataType.Type.TEXT
+         )
+     },
+     exp.Substring: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
++    exp.Atan: {"returns": exp.DataType.Type.DOUBLE},
+ }

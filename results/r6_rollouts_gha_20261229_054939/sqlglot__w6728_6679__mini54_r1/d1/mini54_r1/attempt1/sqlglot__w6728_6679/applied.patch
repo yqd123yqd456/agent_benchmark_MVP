@@ -1,0 +1,51 @@
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index 3600dde..67190d4 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -1561,6 +1561,8 @@ class Snowflake(Dialect):
+             exp.GenerateSeries: lambda self, e: self.func(
+                 "ARRAY_GENERATE_RANGE", e.args["start"], e.args["end"] + 1, e.args.get("step")
+             ),
++            exp.NextDay: lambda self, e: self._next_previous_day_sql(e, is_next=True),
++            exp.PreviousDay: lambda self, e: self._next_previous_day_sql(e, is_next=False),
+             exp.GetExtract: rename_func("GET"),
+             exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, sep=""),
+             exp.If: if_sql(name="IFF", false_value="NULL"),
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b723b2f..5f16d03 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -25,6 +25,8 @@ def unnest_subqueries(expression):
+ 
+     for scope in traverse_scope(expression):
+         select = scope.expression
++        if isinstance(scope.expression.parent, exp.GenerateSeries):
++            continue
+         parent = select.parent_select
+         if not parent:
+             continue
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index b6cc884..8d6e80e 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -8,6 +8,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.DOUBLE}
+         for expr_type in {
++            exp.Acos,
+             exp.Cosh,
+             exp.Sinh,
+             exp.Tanh,
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 9bb9d17..eca2695 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -5,6 +5,8 @@ from sqlglot.typing.spark2 import EXPRESSION_METADATA
+ 
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
++    exp.Acos: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
+     exp.CurrentTimezone: {"returns": exp.DataType.Type.VARCHAR},
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},

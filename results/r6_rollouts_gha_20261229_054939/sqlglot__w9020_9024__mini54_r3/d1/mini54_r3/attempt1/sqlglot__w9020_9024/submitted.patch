@@ -1,0 +1,188 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 850dee2..9bd43bf 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3703,8 +3703,9 @@ class Generator:
+ 
+         if self.UNNEST_WITH_ORDINALITY:
+             if alias and isinstance(offset, exp.Expr):
+-                alias.append("columns", offset)
+-                expression.set("offset", None)
++                alias = alias.copy()
++                alias.append("columns", offset.copy())
++                offset = None
+ 
+         if alias and self.dialect.UNNEST_COLUMN_ONLY:
+             columns = alias.columns
+diff --git a/sqlglot/generators/databricks.py b/sqlglot/generators/databricks.py
+index 4550f7e..4c08375 100644
+--- a/sqlglot/generators/databricks.py
++++ b/sqlglot/generators/databricks.py
+@@ -1,6 +1,5 @@
+ from __future__ import annotations
+ 
+-
+ from sqlglot import exp, transforms
+ from sqlglot.dialects.dialect import (
+     date_delta_sql,
+@@ -38,9 +37,7 @@ class DatabricksGenerator(SparkGenerator):
+             exp.CurrentVersion: lambda *_: "CURRENT_VERSION()",
+             exp.DateAdd: date_delta_sql("DATEADD"),
+             exp.DateDiff: date_delta_sql("DATEDIFF"),
+-            exp.DatetimeAdd: lambda self, e: self.func(
+-                "TIMESTAMPADD", e.unit, e.expression, e.this
+-            ),
++            exp.DatetimeAdd: lambda self, e: self.func("TIMESTAMPADD", e.unit, e.expression, e.this),
+             exp.DatetimeSub: lambda self, e: self.func(
+                 "TIMESTAMPADD",
+                 e.unit,
+@@ -49,22 +46,14 @@ class DatabricksGenerator(SparkGenerator):
+             ),
+             exp.DatetimeTrunc: timestamptrunc_sql(),
+             exp.GroupConcat: groupconcat_sql,
+-            exp.Select: transforms.preprocess(
+-                [
+-                    transforms.eliminate_distinct_on,
+-                    transforms.unnest_to_explode,
+-                    transforms.any_to_exists,
+-                ]
+-            ),
++            exp.Select: transforms.preprocess([
++                transforms.eliminate_distinct_on,
++                transforms.unnest_to_explode,
++                transforms.any_to_exists,
++            ]),
+             exp.JSONExtract: lambda self, e: f"{self.sql(e, 'this')}:{self.sql(e, 'expression')}",
+-            exp.JSONPathRoot: lambda self, e: (
+-                "$" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else ""
+-            ),
+-            exp.ToChar: lambda self, e: (
+-                self.cast_sql(exp.Cast(this=e.this, to=exp.DataType(this="STRING")))
+-                if e.args.get("is_numeric")
+-                else self.function_fallback_sql(e)
+-            ),
++            exp.JSONPathRoot: lambda self, e: "$" if isinstance(e.parent and e.parent.parent, exp.JSONExtractScalar) else "",
++            exp.ToChar: lambda self, e: self.cast_sql(exp.Cast(this=e.this, to=exp.DataType(this="STRING"))) if e.args.get("is_numeric") else self.function_fallback_sql(e),
+             exp.CurrentCatalog: lambda *_: "CURRENT_CATALOG()",
+             exp.RegexpLike: None,
+             exp.TryCast: None,
+@@ -75,44 +64,61 @@ class DatabricksGenerator(SparkGenerator):
+         if v is not None
+     }
+ 
+-    TYPE_MAPPING = {
+-        **SparkGenerator.TYPE_MAPPING,
+-        exp.DType.NULL: "VOID",
+-    }
++    TYPE_MAPPING = {**SparkGenerator.TYPE_MAPPING, exp.DType.NULL: "VOID"}
++
++    def unnest_sql(self, expression: exp.Unnest) -> str:
++        if expression.parent and isinstance(expression.parent, exp.Join):
++            return self._unnest_join_sql(expression)
++        return super().unnest_sql(expression)
++
++    def _unnest_join_sql(self, expression: exp.Unnest) -> str:
++        alias = expression.args.get("alias")
++        offset = expression.args.get("offset")
++        args = self.expressions(expression, flat=True)
++
++        if len(expression.expressions) > 1:
++            return f"INLINE(ARRAYS_ZIP({args}))"
++
++        alias_sql = self.sql(alias) if alias else ""
++        if alias_sql:
++            alias_sql = f" AS {alias_sql}"
++
++        if isinstance(offset, exp.Identifier):
++            ordinality = offset.copy()
++            inner_alias = ordinality.this
++            col_sql = f"CAST(pos AS BIGINT) + 1 AS {self.sql(ordinality)}"
++            derived = f"(SELECT * EXCEPT (pos), {col_sql} FROM POSEXPLODE({self.sql(expression.this)}))"
++        elif offset:
++            inner_alias = exp.to_identifier("offset")
++            derived = f"(SELECT * EXCEPT (pos), pos AS {self.sql(inner_alias)} FROM POSEXPLODE({self.sql(expression.this)}))"
++        else:
++            return f"LATERAL EXPLODE({self.sql(expression.this)}){alias_sql}"
++
++        if alias and not alias.args.get("columns"):
++            alias = alias.copy()
++            alias.append("columns", exp.to_identifier("ref") if not alias.columns else alias.columns[0])
++
++        return f"LATERAL {derived}{alias_sql}"
+ 
+     def datatype_sql(self, expression: exp.DataType) -> str:
+-        # Databricks only supports a timestamp precision of 6 (microseconds) or 7 to 9
+-        # (nanoseconds), so drop any other precision it would reject, e.g. TIMESTAMP(0)
+         if expression.this in TIMESTAMP_TYPES and expression.expressions:
+             param = expression.expressions[0]
+             param = param.this if isinstance(param, exp.DataTypeParam) else param
+             if param.is_int and not 6 <= param.to_py() <= 9:
+                 expression.set("expressions", None)
+-
+         return super().datatype_sql(expression)
+ 
+     def create_sql(self, expression: exp.Create) -> str:
+         body = expression.expression
+-        if (
+-            body
+-            and not isinstance(body, exp.Return)
+-            and expression.kind == "FUNCTION"
+-            and any(p.args.get("is_table") for p in expression.find_all(exp.ReturnsProperty))
+-        ):
++        if body and not isinstance(body, exp.Return) and expression.kind == "FUNCTION" and any(p.args.get("is_table") for p in expression.find_all(exp.ReturnsProperty)):
+             expression.set("expression", exp.Return(this=body))
+         return super().create_sql(expression)
+ 
+     def columndef_sql(self, expression: exp.ColumnDef, sep: str = " ") -> str:
+         constraint = expression.find(exp.GeneratedAsIdentityColumnConstraint)
+         kind = expression.kind
+-        if (
+-            constraint
+-            and isinstance(kind, exp.DataType)
+-            and kind.this in exp.DataType.INTEGER_TYPES
+-        ):
+-            # only BIGINT generated identity constraints are supported
++        if constraint and isinstance(kind, exp.DataType) and kind.this in exp.DataType.INTEGER_TYPES:
+             expression.set("kind", exp.DType.BIGINT.into_expr())
+-
+         return super().columndef_sql(expression, sep)
+ 
+     def timeserieskey_sql(self, expression: exp.TimeseriesKey) -> str:
+@@ -120,21 +126,16 @@ class DatabricksGenerator(SparkGenerator):
+ 
+     def jsonpath_sql(self, expression: exp.JSONPath) -> str:
+         path = super().jsonpath_sql(expression)
+-
+         if isinstance(expression.parent, exp.JSONExtractScalar):
+             path = self.escape_str(path)
+             return f"{self.dialect.QUOTE_START}{path}{self.dialect.QUOTE_END}"
+-
+         return path
+ 
+     def uniform_sql(self, expression: exp.Uniform) -> str:
+         gen = expression.args.get("gen")
+         seed = expression.args.get("seed")
+-
+-        # From Snowflake UNIFORM(min, max, gen) as RANDOM(), RANDOM(seed), or constant value -> Extract seed
+         if gen:
+             seed = gen.this
+-
+         return self.func("UNIFORM", expression.this, expression.expression, seed)
+ 
+     def _regr_sql(self, expression: exp.RegrAvgx | exp.RegrSxx | exp.RegrSyy) -> str:
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index dc5362b..f812d90 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -106,6 +106,11 @@ def _build_levenshtein_less_equal(args: list) -> exp.Levenshtein:
+ 
+ 
+ class PostgresParser(parser.Parser):
++    FUNCTION_PARSERS = {
++        **parser.Parser.FUNCTION_PARSERS,
++        "CONVERT": lambda self: self._parse_convert(self.STRICT_CAST),
++    }
++
+     SUPPORTS_TABLE_QUERY = True
+ 
+     IS_PREDICATE_PRECEDENCE = IsPredicatePrecedence.LOW

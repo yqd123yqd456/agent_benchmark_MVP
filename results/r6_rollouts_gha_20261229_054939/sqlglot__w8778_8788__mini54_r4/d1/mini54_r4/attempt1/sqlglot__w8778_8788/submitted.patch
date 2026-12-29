@@ -1,0 +1,102 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 2cfd1a7..85bc0bb 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3133,9 +3133,12 @@ class Generator:
+     def literal_sql(self, expression: exp.Literal) -> str:
+         text = expression.this or ""
+         if expression.is_string:
+-            text = f"{self.dialect.QUOTE_START}{self.escape_str(text)}{self.dialect.QUOTE_END}"
++            text = self.string_literal_sql(text)
+         return text
+ 
++    def string_literal_sql(self, text: str) -> str:
++        return f"{self.dialect.QUOTE_START}{self.escape_str(text)}{self.dialect.QUOTE_END}"
++
+     def escape_str(
+         self,
+         text: str,
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 5af8cd9..dfa151c 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -435,9 +435,8 @@ class ClickHouseGenerator(generator.Generator):
+     def contains_sql(self, expression: exp.Contains) -> str:
+         # ClickHouse has no CONTAINS; the comparison needs parentheses inside another operator
+         result = exp.StrPosition(this=expression.this, substr=expression.expression) > 0
+-        if isinstance(expression.parent, exp.Binary) and not isinstance(
+-            expression.parent, exp.Connector
+-        ):
++        parent = expression.parent
++        if isinstance(parent, exp.Unary) or (isinstance(parent, exp.Binary) and not isinstance(parent, exp.Connector)):
+             return self.sql(exp.paren(result, copy=False))
+         return self.sql(result)
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 6903984..2419068 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -10314,37 +10314,40 @@ class Parser:
+     def _parse_copy(self) -> exp.Copy | exp.Command:
+         start = self._prev
+ 
+-        self._match(TokenType.INTO)
++        try:
++            self._match(TokenType.INTO)
+ 
+-        this = (
+-            self._parse_select(nested=True, parse_subquery_alias=False)
+-            if self._match(TokenType.L_PAREN, advance=False)
+-            else self._parse_table(schema=True)
+-        )
++            this = (
++                self._parse_select(nested=True, parse_subquery_alias=False)
++                if self._match(TokenType.L_PAREN, advance=False)
++                else self._parse_table(schema=True)
++            )
+ 
+-        kind = self._match(TokenType.FROM) or not self._match_text_seq("TO")
++            kind = self._match(TokenType.FROM) or not self._match_text_seq("TO")
+ 
+-        files = self._parse_csv(self._parse_file_location)
+-        if self._match(TokenType.EQ, advance=False):
+-            # Backtrack one token since we've consumed the lhs of a parameter assignment here.
+-            # This can happen for Snowflake dialect. Instead, we'd like to parse the parameter
+-            # list via `_parse_wrapped(..)` below.
+-            self._advance(-1)
+-            files = []
++            files = self._parse_csv(self._parse_file_location)
++            if self._match(TokenType.EQ, advance=False):
++                # Backtrack one token since we've consumed the lhs of a parameter assignment here.
++                # This can happen for Snowflake dialect. Instead, we'd like to parse the parameter
++                # list via `_parse_wrapped(..)` below.
++                self._advance(-1)
++                files = []
+ 
+-        credentials = self._parse_credentials()
++            credentials = self._parse_credentials()
+ 
+-        self._match_text_seq("WITH")
++            self._match_text_seq("WITH")
+ 
+-        params = self._parse_wrapped(self._parse_copy_parameters, optional=True)
++            params = self._parse_wrapped(self._parse_copy_parameters, optional=True)
+ 
+-        # Fallback case
+-        if self._curr:
+-            return self._parse_as_command(start)
++            # Fallback case
++            if self._curr:
++                return self._parse_as_command(start)
+ 
+-        return self.expression(
+-            exp.Copy(this=this, kind=kind, credentials=credentials, files=files, params=params)
+-        )
++            return self.expression(
++                exp.Copy(this=this, kind=kind, credentials=credentials, files=files, params=params)
++            )
++        except Exception:
++            return self._parse_as_command(start)
+ 
+     def _parse_normalize(self) -> exp.Normalize:
+         return self.expression(

@@ -1,0 +1,122 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..8c89b1d 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -148,6 +148,32 @@ def _is_nanosecond_unit(unit: t.Optional[exp.Expression]) -> bool:
+     return isinstance(unit, (exp.Var, exp.Literal)) and unit.name.upper() == "NANOSECOND"
+ 
+ 
++def _time_from_parts_sql(self: DuckDB.Generator, expression: exp.TimeFromParts) -> str:
++    hour, minute, second = expression.expressions[:3]
++    nanosecond = expression.expressions[3] if len(expression.expressions) > 3 else None
++
++    if (
++        nanosecond is None
++        and all(isinstance(x, exp.Literal) and x.is_number for x in (hour, minute, second))
++        and 0 <= int(hour.this) < 24
++        and 0 <= int(minute.this) < 60
++        and 0 <= int(second.this) < 60
++    ):
++        return self.func("MAKE_TIME", hour, minute, second)
++
++    total = exp.Add(
++        this=exp.Add(
++            this=exp.Paren(this=exp.Mul(this=hour, expression=exp.Literal.number(3600))),
++            expression=exp.Paren(this=exp.Mul(this=minute, expression=exp.Literal.number(60))),
++        ),
++        expression=second if nanosecond is None else exp.Add(
++            this=second,
++            expression=exp.Paren(this=exp.Div(this=nanosecond, expression=exp.Literal.number(1000000000.0))),
++        ),
++    )
++    return f"CAST('00:00:00' AS TIME) + INTERVAL ({self.sql(total)}) SECOND"
++
++
+ def _handle_nanosecond_diff(
+     self: DuckDB.Generator,
+     end_time: exp.Expression,
+@@ -2170,6 +2196,16 @@ class DuckDB(Dialect):
+ 
+             return self.sql(cast_expr(this=this, to=time_type))
+ 
++        def isnullvalue_sql(self, expression: exp.IsNullValue) -> str:
++            if self.dialect == "duckdb":
++                return f"JSON_TYPE({self.sql(expression.this)}) = 'NULL'"
++            return self.func("IS_NULL_VALUE", expression.this)
++
++        def equalnull_sql(self, expression: exp.EqualNull) -> str:
++            if self.dialect == "duckdb":
++                return f"{self.sql(expression.this)} IS NOT DISTINCT FROM {self.sql(expression.expression)}"
++            return self.func("EQUAL_NULL", expression.this, expression.expression)
++
+         def currentdate_sql(self, expression: exp.CurrentDate) -> str:
+             if not expression.this:
+                 return "CURRENT_DATE"
+@@ -2262,13 +2298,31 @@ class DuckDB(Dialect):
+             return self.sql(result)
+ 
+         def timefromparts_sql(self, expression: exp.TimeFromParts) -> str:
++            hour = expression.args.get("hour")
++            minute = expression.args.get("min") or expression.args.get("minute")
++            sec = expression.args.get("sec")
+             nano = expression.args.get("nano")
+-            if nano is not None:
+-                expression.set(
+-                    "sec", expression.args["sec"] + nano.pop() / exp.Literal.number(1000000000.0)
+-                )
+ 
+-            return rename_func("MAKE_TIME")(self, expression)
++            if (
++                nano is None
++                and all(isinstance(x, exp.Literal) and x.is_number for x in (hour, minute, sec))
++                and 0 <= int(hour.this) < 24
++                and 0 <= int(minute.this) < 60
++                and 0 <= int(sec.this) < 60
++            ):
++                return self.func("MAKE_TIME", hour, minute, sec)
++
++            total = exp.Add(
++                this=exp.Add(
++                    this=exp.Paren(this=exp.Mul(this=hour, expression=exp.Literal.number(3600))),
++                    expression=exp.Paren(this=exp.Mul(this=minute, expression=exp.Literal.number(60))),
++                ),
++                expression=sec if nano is None else exp.Add(
++                    this=sec,
++                    expression=exp.Paren(this=exp.Div(this=nano, expression=exp.Literal.number(1000000000.0))),
++                ),
++            )
++            return f"CAST('00:00:00' AS TIME) + INTERVAL ({self.sql(total)}) SECOND"
+ 
+         def timestampfromparts_sql(self, expression: exp.TimestampFromParts) -> str:
+             sec = expression.args["sec"]
+@@ -2714,6 +2768,8 @@ class DuckDB(Dialect):
+                     date = annotate_types(date, dialect=self.dialect)
+ 
+                 if date.type and date.is_type(*exp.DataType.TEMPORAL_TYPES):
++                    if date.is_type(exp.DataType.Type.DATE):
++                        return result
+                     return self.sql(exp.Cast(this=result, to=date.type))
+             return result
+ 
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 706dc00..7bfab9b 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -24,4 +24,5 @@ EXPRESSION_METADATA = {
+     exp.Encode: {"returns": exp.DataType.Type.BINARY},
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+     exp.StrToUnix: {"returns": exp.DataType.Type.BIGINT},
++    exp.Atan: {"returns": exp.DataType.Type.DOUBLE},
+ }
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 47b88fb..87e6ecb 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -9,4 +9,7 @@ EXPRESSION_METADATA = {
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atan: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atanh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Sec: {"returns": exp.DataType.Type.DOUBLE},
+ }

@@ -1,0 +1,153 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index ab3dca5..3a4b074 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -92,6 +92,25 @@ WEEK_START_DAY_TO_DOW = {
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
++def _time_slice_sql(self: DuckDB.Generator, expression: exp.TimeSlice) -> str:
++    unit = unit_to_str(expression)
++    slice_length = expression.expression
++    this = expression.this
++    kind = expression.args.get("kind")
++
++    if not unit or not slice_length:
++        return self.function_fallback_sql(expression)
++
++    interval = exp.Interval(this=slice_length, unit=exp.var(unit))
++    bucket = exp.func("TIME_BUCKET", interval, this)
++
++    if kind and kind.name.upper() == "END":
++        end = exp.Add(this=bucket, expression=interval.copy())
++        return self.sql(exp.Cast(this=end, to=exp.DataType.Type.DATE)) if this.is_type(exp.DataType.Type.DATE) else self.sql(end)
++
++    return self.sql(bucket)
++
++
+ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     """
+     DuckDB's LAST_DAY only supports finding the last day of a month.
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index adcfee3..a360298 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -152,6 +152,17 @@ def _build_object_construct(args: t.List) -> t.Union[exp.StarMap, exp.Struct]:
+     )
+ 
+ 
++def _build_approx_percentile(args: t.List) -> exp.ApproxQuantile:
++    this = seq_get(args, 0)
++    if isinstance(this, exp.Column) and this.args.get("quantifier"):
++        quantifier = this.args.pop("quantifier")
++        if quantifier == "DISTINCT":
++            this = exp.Distinct(this=this)
++    quantile = seq_get(args, 1)
++    accuracy = seq_get(args, 2)
++    return exp.ApproxQuantile(this=this, quantile=quantile, accuracy=accuracy)
++
++
+ def _build_datediff(args: t.List) -> exp.DateDiff:
+     return exp.DateDiff(
+         this=seq_get(args, 2),
+@@ -757,7 +768,8 @@ class Snowflake(Dialect):
+                 expression=seq_get(args, 1),
+                 preserve_end_of_month=True,
+             ),
+-            "APPROX_PERCENTILE": exp.ApproxQuantile.from_arg_list,
++            "APPROX_PERCENTILE": _build_approx_percentile,
++            "PERCENTILE_APPROX": _build_approx_percentile,
+             "APPROX_TOP_K": _build_approx_top_k,
+             "ARRAY_CONSTRUCT": lambda args: exp.Array(expressions=args),
+             "ARRAY_CONTAINS": lambda args: exp.ArrayContains(
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 7a21733..dac5257 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -59,6 +59,7 @@ class StarRocks(MySQL):
+             "PARTITION BY": lambda self: self._parse_partition_by_opt_range(),
+             "PROPERTIES": lambda self: self._parse_wrapped_properties(),
+             "UNIQUE": lambda self: self._parse_composite_key_property(exp.UniqueKeyProperty),
++            "ROLLUP": lambda self: self._parse_rollup_property(),
+         }
+ 
+         def _parse_create(self) -> exp.Create | exp.Command:
+@@ -94,6 +95,23 @@ class StarRocks(MySQL):
+ 
+             return unnest
+ 
++
++        def _parse_rollup_property(self) -> exp.RollupProperty:
++            indexes = []
++            while True:
++                name = self._parse_id_var(any_token=True)
++                columns = self._parse_wrapped_csv(self._parse_column)
++                base = None
++                properties = None
++                if self._match_text_seq("FROM"):
++                    base = self._parse_id_var(any_token=True)
++                if self._match_text_seq("PROPERTIES"):
++                    properties = self._parse_properties()
++                indexes.append(exp.Rollup(this=name, expressions=columns, base=base, properties=properties))
++                if not self._match(TokenType.COMMA):
++                    break
++            return self.expression(exp.RollupProperty, expressions=indexes)
++
+         def _parse_partitioning_granularity_dynamic(self) -> exp.PartitionByRangePropertyDynamic:
+             self._match_text_seq("START")
+             start = self._parse_wrapped(self._parse_string)
+@@ -147,6 +165,7 @@ class StarRocks(MySQL):
+             exp.PrimaryKey: exp.Properties.Location.POST_SCHEMA,
+             exp.UniqueKeyProperty: exp.Properties.Location.POST_SCHEMA,
+             exp.PartitionByRangeProperty: exp.Properties.Location.POST_SCHEMA,
++            exp.RollupProperty: exp.Properties.Location.POST_SCHEMA,
+         }
+ 
+         TRANSFORMS = {
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index bff0c96..806be22 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -2574,6 +2574,10 @@ class Cube(Expression):
+     arg_types = {"expressions": False}
+ 
+ 
++class RollupProperty(Expression):
++    arg_types = {"this": True, "base": False, "properties": False}
++
++
+ class Rollup(Expression):
+     arg_types = {"expressions": False}
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 0745fdc..c919520 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -4672,6 +4672,18 @@ class Parser(metaclass=_Parser):
+             exp.Where, comments=self._prev_comments, this=self._parse_disjunction()
+         )
+ 
++    def _parse_quantified(self, parse_method):
++        quantifier = None
++        if self._match(TokenType.ALL):
++            quantifier = "ALL"
++        elif self._match(TokenType.DISTINCT):
++            quantifier = "DISTINCT"
++
++        expr = parse_method()
++        if quantifier and expr:
++            expr = exp.Distinct(this=expr) if quantifier == "DISTINCT" else expr
++        return expr
++
+     def _parse_group(self, skip_group_by_token: bool = False) -> t.Optional[exp.Group]:
+         if not skip_group_by_token and not self._match(TokenType.GROUP_BY):
+             return None
+@@ -4694,7 +4706,7 @@ class Parser(metaclass=_Parser):
+                 self._parse_csv(
+                     lambda: None
+                     if self._match_set((TokenType.CUBE, TokenType.ROLLUP), advance=False)
+-                    else self._parse_disjunction()
++                    else self._parse_quantified(self._parse_disjunction)
+                 )
+             )
+ 

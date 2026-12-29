@@ -1,0 +1,86 @@
+diff --git a/sqlglot/expressions/functions.py b/sqlglot/expressions/functions.py
+index 8607ab2..dd3950f 100644
+--- a/sqlglot/expressions/functions.py
++++ b/sqlglot/expressions/functions.py
+@@ -553,3 +553,4 @@ class WidthBucket(Expression, Func):
+ 
+ class Zipf(Expression, Func):
+     arg_types = {"this": True, "elementcount": True, "gen": True}
++
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 6dd4294..6c06e31 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1962,6 +1962,14 @@ class Generator:
+         self.unsupported("IDENTIFIER() with non-literal arguments is not supported")
+         return self.func("IDENTIFIER", this)
+ 
++    def anonymous_sql(self, expression: exp.Anonymous) -> str:
++        if isinstance(expression.this, exp.DynamicIdentifier):
++            if self.dialect == "snowflake":
++                args = self.expressions(expression)
++                return f"{self.dynamicidentifier_sql(expression.this)}({args})"
++            self.unsupported("Dynamic function calls through IDENTIFIER() are not supported")
++        return super().anonymous_sql(expression)
++
+     def identifier_sql(self, expression: exp.Identifier) -> str:
+         text = expression.name
+         lower = text.lower()
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index d2b5381..e95b375 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -280,6 +280,7 @@ class ClickHouseGenerator(generator.Generator):
+         exp.ArrayConcat: rename_func("arrayConcat"),
+         exp.ArrayContains: rename_func("has"),
+         exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
++        exp.Transform: lambda self, e: self.func("arrayMap", e.expression, e.this),
+         exp.ArrayRemove: remove_from_array_using_filter,
+         exp.ArrayReverse: rename_func("arrayReverse"),
+         exp.ArraySlice: rename_func("arraySlice"),
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 57a645f..e8170be 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -7077,7 +7077,9 @@ class Parser:
+         # as a property.
+         properties = []
+         while True:
+-            if self._match_texts(self.PROPERTY_PARSERS):
++            if self._match_text_seq("CALLED", "ON", "NULL", "INPUT"):
++                prop = self.expression(exp.OriginProperty(this=exp.Literal.string("CALLED ON NULL INPUT")))
++            elif self._match_texts(self.PROPERTY_PARSERS):
+                 prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self)
+             elif self._match(TokenType.DEFAULT) and self._match_texts(self.PROPERTY_PARSERS):
+                 prop = self.PROPERTY_PARSERS[self._prev.text.upper()](self, default=True)
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 45bdf03..b40ff15 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -930,3 +930,4 @@ class ClickHouseParser(parser.Parser):
+                 sync=self._match_text_seq("SYNC"),
+             )
+         )
++
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 6a86fe7..0998828 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -54,6 +54,7 @@ EXPRESSION_METADATA = {
+         }
+     },
+     exp.PercentileDisc: {"returns": exp.DType.DOUBLE},
++    exp.IntDiv: {"returns": exp.DType.BIGINT},
+     **{
+         expr_type: {"annotator": lambda self, e: self._annotate_by_args(e, "this")}
+         for expr_type in {
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 08f786e..0e42e50 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -45,4 +45,5 @@ EXPRESSION_METADATA = {
+     # TsOrDsAdd by Hive/Spark parsers; both return DATE per the Spark
+     # and Databricks contracts.
+     exp.TsOrDsAdd: {"returns": exp.DType.DATE},
++    exp.IntDiv: {"returns": exp.DType.BIGINT},
+ }

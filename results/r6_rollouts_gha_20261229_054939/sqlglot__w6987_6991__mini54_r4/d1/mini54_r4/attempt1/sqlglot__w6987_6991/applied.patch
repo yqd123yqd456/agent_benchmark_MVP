@@ -1,0 +1,104 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index 8bf8ac9..66e6294 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -920,8 +920,10 @@ class ClickHouse(Dialect):
+         def _parse_primary_key(
+             self, wrapped_optional: bool = False, in_props: bool = False
+         ) -> exp.PrimaryKeyColumnConstraint | exp.PrimaryKey:
++            if not in_props and not wrapped_optional:
++                wrapped_optional = True
+             return super()._parse_primary_key(
+-                wrapped_optional=wrapped_optional or in_props, in_props=in_props
++                wrapped_optional=wrapped_optional, in_props=in_props
+             )
+ 
+         def _parse_on_property(self) -> t.Optional[exp.Expression]:
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 04d3bba..8fdac43 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -428,6 +428,7 @@ class Postgres(Dialect):
+ 
+         FUNCTIONS = {
+             **parser.Parser.FUNCTIONS,
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             "ARRAY_PREPEND": lambda args: exp.ArrayPrepend(
+                 this=seq_get(args, 1), expression=seq_get(args, 0)
+             ),
+diff --git a/sqlglot/dialects/redshift.py b/sqlglot/dialects/redshift.py
+index b988957..523784b 100644
+--- a/sqlglot/dialects/redshift.py
++++ b/sqlglot/dialects/redshift.py
+@@ -59,6 +59,7 @@ class Redshift(Postgres):
+     class Parser(Postgres.Parser):
+         FUNCTIONS = {
+             **Postgres.Parser.FUNCTIONS,
++            "VERSION": exp.CurrentVersion.from_arg_list,
+             "ADD_MONTHS": lambda args: exp.TsOrDsAdd(
+                 this=seq_get(args, 0),
+                 expression=seq_get(args, 1),
+diff --git a/sqlglot/dialects/trino.py b/sqlglot/dialects/trino.py
+index e12ca99..c537e56 100644
+--- a/sqlglot/dialects/trino.py
++++ b/sqlglot/dialects/trino.py
+@@ -26,6 +26,7 @@ class Trino(Presto):
+     class Parser(Presto.Parser):
+         FUNCTION_PARSERS = {
+             **Presto.Parser.FUNCTION_PARSERS,
++            "VERSION": lambda self: self.expression(exp.CurrentVersion),
+             "TRIM": lambda self: self._parse_trim(),
+             "JSON_QUERY": lambda self: self._parse_json_query(),
+             "JSON_VALUE": lambda self: self._parse_json_value(),
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 9ba8fd5..7feab3e 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6687,7 +6687,8 @@ class Parser(metaclass=_Parser):
+ 
+         this = None
+         if (
+-            self._curr.text.upper() not in self.CONSTRAINT_PARSERS
++            self.__class__.__name__ == "MySQL.Parser"
++            and self._curr.text.upper() not in self.CONSTRAINT_PARSERS
+             and self._next
+             and self._next.token_type == TokenType.L_PAREN
+         ):
+@@ -6700,9 +6701,12 @@ class Parser(metaclass=_Parser):
+                 options=self._parse_key_constraint_options(),
+             )
+ 
+-        expressions = self._parse_wrapped_csv(
+-            self._parse_primary_key_part, optional=wrapped_optional
+-        )
++        if in_props and not self.__class__.__name__.startswith("MySQL"):
++            expressions = self._parse_csv(self._parse_primary_key_part)
++        else:
++            expressions = self._parse_wrapped_csv(
++                self._parse_primary_key_part, optional=wrapped_optional
++            )
+ 
+         return self.expression(
+             exp.PrimaryKey,
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 72880a9..7212525 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -48,6 +48,7 @@ EXPRESSION_METADATA = {
+     exp.Coalesce: {
+         "annotator": lambda self, e: self._annotate_by_args(e, "this", "expressions", promote=True)
+     },
++    exp.Split: {"returns": exp.DataType.build("array<string>")},
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+     exp.Reverse: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
+ }
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index a83a18a..6d21015 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -28,4 +28,5 @@ EXPRESSION_METADATA = {
+     exp.DateFromUnixDate: {"returns": exp.DataType.Type.DATE},
+     exp.ArraySize: {"returns": exp.DataType.Type.INT},
+     exp.Overlay: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
++    exp.Split: {"returns": exp.DataType.build("array<string>")},
+ }

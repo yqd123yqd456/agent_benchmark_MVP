@@ -1,0 +1,105 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index d1798f7..590270a 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -357,6 +357,8 @@ class ClickHouse(Dialect):
+             },
+             "ANY": exp.AnyValue.from_arg_list,
+             "ARRAYCOMPACT": exp.ArrayCompact.from_arg_list,
++            "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
++            "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+             "ARRAYSUM": exp.ArraySum.from_arg_list,
+             "ARRAYMAX": exp.ArrayMax.from_arg_list,
+             "ARRAYMIN": exp.ArrayMin.from_arg_list,
+@@ -1158,6 +1160,7 @@ class ClickHouse(Dialect):
+             exp.AnyValue: rename_func("any"),
+             exp.ApproxDistinct: rename_func("uniq"),
+             exp.ArrayConcat: rename_func("arrayConcat"),
++            exp.ArrayDistinct: rename_func("arrayDistinct"),
+             exp.ArrayContains: rename_func("has"),
+             exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
+             exp.ArrayRemove: remove_from_array_using_filter,
+diff --git a/sqlglot/dialects/databricks.py b/sqlglot/dialects/databricks.py
+index 7572995..05db119 100644
+--- a/sqlglot/dialects/databricks.py
++++ b/sqlglot/dialects/databricks.py
+@@ -53,6 +53,11 @@ class Databricks(Spark):
+         STRICT_CAST = True
+         COLON_IS_VARIANT_EXTRACT = True
+ 
++        STATEMENT_PARSERS = {
++            **Spark.Parser.STATEMENT_PARSERS,
++            TokenType.DECLARE: lambda self: self._parse_declare(),
++        }
++
+         FUNCTIONS = {
+             **Spark.Parser.FUNCTIONS,
+             "GETDATE": exp.CurrentTimestamp.from_arg_list,
+@@ -86,6 +91,16 @@ class Databricks(Spark):
+             ),
+         }
+ 
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            self._match(TokenType.VAR, TokenType.VARIABLE)
++            expressions = self._try_parse(lambda: self._parse_csv(self._parse_declareitem))
++
++            if not expressions or self._curr:
++                return self._parse_as_command(start)
++
++            return self.expression(exp.Declare, expressions=expressions)
++
+         def _parse_curdate(self) -> exp.CurrentDate:
+             # CURDATE, an alias for CURRENT_DATE, has optional parentheses
+             if self._match(TokenType.L_PAREN):
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index 0f6840a..3abbf8a 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -1035,3 +1035,6 @@ class Exasol(Dialect):
+             if expression.args.get("expressions"):
+                 self.unsupported("Exasol does not support arguments in RANK")
+             return self.func("RANK")
++
++        def denserank_sql(self, expression: exp.DenseRank) -> str:
++            return self.func("DENSE_RANK")
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index f00f623..fe7427c 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -176,11 +176,26 @@ class Spark(Spark2):
+             self._match(TokenType.R_BRACE)
+             return self.expression(exp.Placeholder, this=this, widget=True)
+ 
++        STATEMENT_PARSERS = {
++            **Spark2.Parser.STATEMENT_PARSERS,
++            TokenType.DECLARE: lambda self: self._parse_declare(),
++        }
++
+         FUNCTION_PARSERS = {
+             **Spark2.Parser.FUNCTION_PARSERS,
+             "SUBSTR": lambda self: self._parse_substring(),
+         }
+ 
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            self._match(TokenType.VAR, TokenType.VARIABLE)
++            expressions = self._try_parse(lambda: self._parse_csv(self._parse_declareitem))
++
++            if not expressions or self._curr:
++                return self._parse_as_command(start)
++
++            return self.expression(exp.Declare, expressions=expressions)
++
+         def _parse_generated_as_identity(
+             self,
+         ) -> (
+@@ -218,6 +233,8 @@ class Spark(Spark2):
+ 
+         TRANSFORMS = {
+             **Spark2.Generator.TRANSFORMS,
++            exp.ArrayConcat: rename_func("arrayConcat"),
++            exp.ArrayDistinct: rename_func("arrayDistinct"),
+             exp.ArrayConstructCompact: lambda self, e: self.func(
+                 "ARRAY_COMPACT", self.func("ARRAY", *e.expressions)
+             ),

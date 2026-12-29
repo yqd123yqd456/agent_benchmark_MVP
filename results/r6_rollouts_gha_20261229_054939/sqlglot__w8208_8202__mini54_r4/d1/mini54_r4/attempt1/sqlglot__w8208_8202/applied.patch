@@ -1,0 +1,162 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index dfa215f..4368550 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -498,12 +498,13 @@ class PythonExecutor:
+         )
+         sort_ctx.sort(self.generate_tuple(step.key))
+ 
++        rows = sort_ctx.table.rows
+         if not math.isinf(step.limit):
+-            sort_ctx.table.rows = sort_ctx.table.rows[0 : step.limit]
++            rows = rows[0 : step.limit]
+ 
+         output = Table(
+             projection_columns,
+-            rows=[r[len(context.columns) : len(all_columns)] for r in sort_ctx.table.rows],
++            rows=[r[len(context.columns) : len(all_columns)] for r in rows],
+         )
+         return self.context({step.name: output})
+ 
+@@ -511,7 +512,8 @@ class PythonExecutor:
+         left = context.tables[step.left]
+         right = context.tables[step.right]
+ 
+-        sink = self.table(left.columns)
++        columns = list(left.columns) if left.columns else list(right.columns)
++        sink = self.table(columns)
+ 
+         if issubclass(step.op, exp.Intersect):
+             right_counts = collections.Counter(right.rows)
+@@ -536,9 +538,6 @@ class PythonExecutor:
+         else:
+             sink.rows = left.rows + right.rows
+ 
+-        if not math.isinf(step.limit):
+-            sink.rows = sink.rows[0 : step.limit]
+-
+         return self.context({step.name: sink})
+ 
+ 
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..ed3c34d 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -549,31 +549,11 @@ def _expand_positional_references(
+             if alias:
+                 new_nodes.append(exp.column(select.args["alias"].copy()))
+             else:
+-                # TODO (mypyc): use a separate variable to avoid reusing `select` (Alias) with a different type
+                 select_expr: exp.Expr = select.this
+-
+-                if dialect.PROJECTION_ALIASES_SHADOW_SOURCE_NAMES:
+-                    if ambiguous_projections is None:
+-                        # When a projection name is also a source name and it is referenced in the
+-                        # GROUP BY clause, BQ can't understand what the identifier corresponds to
+-                        ambiguous_projections = {
+-                            s.alias_or_name
+-                            for s in expression.selects
+-                            if s.alias_or_name in scope.selected_sources
+-                        }
+-
+-                    ambiguous = any(
+-                        column.parts[0].name in ambiguous_projections
+-                        for column in select_expr.find_all(exp.Column)
+-                    )
+-                else:
+-                    ambiguous = False
+-
+                 if (
+                     isinstance(select_expr, exp.CONSTANTS)
+                     or select_expr.is_number
+                     or select_expr.find(exp.Explode, exp.Unnest)
+-                    or ambiguous
+                 ):
+                     new_nodes.append(node)
+                 else:
+@@ -588,7 +568,28 @@ def _select_by_pos(expression: exp.Selectable, node: exp.Literal) -> exp.Alias:
+     try:
+         return expression.selects[int(node.this) - 1].assert_is(exp.Alias)
+     except IndexError:
+-        raise OptimizeError(f"Unknown output column: {node.name}")
++        raise OptimizeError(f"Positional reference ${node.this} is out of range for source '{expression.sql() if False else expression.alias_or_name}'")
++
++
++def _source_name(source: exp.Expr | Scope | None) -> str | None:
++    if isinstance(source, Scope):
++        source = source.expression
++    if isinstance(source, exp.Expr):
++        return source.alias_or_name
++    return None
++
++
++def _source_column_names(source: exp.Expr | Scope | None, resolver: Resolver) -> list[str] | None:
++    name = _source_name(source)
++    if not name:
++        return None
++
++    try:
++        columns = list(resolver.get_source_columns(name))
++    except OptimizeError:
++        return None
++
++    return columns if columns else None
+ 
+ 
+ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+@@ -650,15 +651,12 @@ def _qualify_columns(
+     for column in scope.columns:
+         column_table = column.table
+         column_name = column.name
++        is_positional = not column_name and len(column.parts) == 2 and column.parts[1].is_int
+ 
+-        if column_table and column_table in scope.sources:
++        if column_table and column_table in scope.sources and not is_positional:
+             column_source = scope.sources[column_table]
+             source_columns = resolver.get_source_columns(column_table)
+-            # For pivoted sources, source_columns are pre-pivot; validate against the post-pivot set.
+-            if isinstance(column_source, exp.Table) and (
+-                pivots := column_source.args.get("pivots")
+-            ):
+-                # Each operator's input is the previous one's output
++            if isinstance(column_source, exp.Table) and (pivots := column_source.args.get("pivots")):
+                 for pivot in pivots:
+                     source_columns = pivot.output_columns(source_columns)
+             if (
+@@ -669,10 +667,26 @@ def _qualify_columns(
+             ):
+                 raise OptimizeError(f"Unknown column: {column_name}")
+ 
++        if is_positional and resolver.dialect.name == "snowflake":
++            source = scope.sources.get(column_table) if column_table else None
++            if source is None and column_table:
++                source = scope.selected_sources.get(column_table, [None])[0]
++            source_columns = _source_column_names(source, resolver)
++            if source_columns is not None:
++                index = int(column.parts[1].name) - 1
++                if index >= len(source_columns):
++                    if allow_partial_qualification:
++                        continue
++                    raise OptimizeError(
++                        f"Positional reference ${index + 1} is out of range for source '{column_table}'"
++                    )
++                target = source_columns[index]
++                if target != column_name:
++                    column.replace(exp.column(target, table=exp.to_identifier(column_table) if column_table else None))
++                continue
++
+         if not column_table:
+             if scope.pivots and not column.find_ancestor(exp.Pivot):
+-                # If the column is under the Pivot expression, we need to qualify it
+-                # using the name of the pivoted source instead of the pivot's alias
+                 column.set("table", exp.to_identifier(scope.pivots[-1].alias))
+                 continue
+ 
+@@ -693,7 +707,6 @@ def _qualify_columns(
+                 and len(column.parts) == 1
+                 and column_name in scope.selected_sources
+             ):
+-                # BigQuery and Postgres allow tables to be referenced as columns, treating them as structs/records
+                 scope.replace(column, exp.TableColumn(this=column.this))
+ 
+     pivots = scope.pivots

@@ -1,0 +1,154 @@
+diff --git a/sqlglot/dialects/druid.py b/sqlglot/dialects/druid.py
+index 8b95abb..3355e6f 100644
+--- a/sqlglot/dialects/druid.py
++++ b/sqlglot/dialects/druid.py
+@@ -1,5 +1,5 @@
+ from sqlglot import exp, generator
+-from sqlglot.dialects.dialect import rename_func, Dialect
++from sqlglot.dialects.dialect import rename_func, Dialect, inline_array_sql
+ 
+ 
+ class Druid(Dialect):
+@@ -17,4 +17,5 @@ class Druid(Dialect):
+             **generator.Generator.TRANSFORMS,
+             exp.CurrentTimestamp: lambda *_: "CURRENT_TIMESTAMP",
+             exp.Mod: rename_func("MOD"),
++            exp.Array: inline_array_sql,
+         }
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 65fc9d0..71fd629 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -45,7 +45,7 @@ from sqlglot.dialects.dialect import (
+     sha2_digest_sql,
+ )
+ from sqlglot.generator import unsupported_args
+-from sqlglot.helper import is_date_unit, seq_get
++from sqlglot.helper import is_date_unit, seq_get, is_int
+ from sqlglot.tokens import TokenType
+ from sqlglot.parser import binary_range_parser
+ 
+@@ -90,6 +90,58 @@ WEEK_START_DAY_TO_DOW = {
+ MAX_BIT_POSITION = exp.Literal.number(32768)
+ 
+ 
++
++def _rand_sql(generator: exp.Expression) -> str:
++    if isinstance(generator, exp.Anonymous) and generator.name.upper() == "RANDOM":
++        return f"RANDOM({generator.sql('this')})" if generator.this else "RANDOM()"
++    return f"(ABS(HASH({generator.sql()})) % 1000000) / 1000000.0"
++
++
++def _uniform_sql(self: DuckDB.Generator, expression: exp.Uniform) -> str:
++    min_ = expression.this
++    max_ = expression.expression
++    gen = expression.args.get("gen")
++    if gen and isinstance(gen, exp.Anonymous) and gen.name.upper() == "RANDOM" and gen.this is None:
++        gen_sql = "RANDOM()"
++    elif gen and isinstance(gen, exp.Anonymous) and gen.name.upper() == "RANDOM":
++        gen_sql = f"RANDOM({self.sql(gen.this)})"
++    else:
++        gen_sql = f"(ABS(HASH({self.sql(gen)})) % 1000000) / 1000000.0"
++    return f"CAST(FLOOR({self.sql(min_)} + {gen_sql} * ({self.sql(max_)} - {self.sql(min_)} + 1)) AS BIGINT)"
++
++
++def _normal_sql(self: DuckDB.Generator, expression: exp.Normal) -> str:
++    mean = self.sql(expression.this)
++    stddev = self.sql(expression.expression)
++    gen = expression.args.get("gen")
++    if gen and isinstance(gen, exp.Anonymous) and gen.name.upper() == "RANDOM" and gen.this is None:
++        u1 = "RANDOM()"
++        u2 = "RANDOM()"
++    elif gen and isinstance(gen, exp.Anonymous) and gen.name.upper() == "RANDOM":
++        seed = self.sql(gen.this)
++        u1 = f"(ABS(HASH({seed})) % 1000000) / 1000000.0"
++        u2 = f"(ABS(HASH({seed} + 1)) % 1000000) / 1000000.0"
++    else:
++        seed = self.sql(gen)
++        u1 = f"(ABS(HASH({seed})) % 1000000) / 1000000.0"
++        u2 = f"(ABS(HASH({seed} + 1)) % 1000000) / 1000000.0"
++    return f"{mean} + ({stddev} * SQRT(-2 * LN(GREATEST({u1}, 1e-10))) * COS(2 * PI() * {u2}))"
++
++
++def _date_from_parts_sql(self: DuckDB.Generator, expression: exp.DateFromParts) -> str:
++    year = self.sql(expression, 'year')
++    month = expression.args.get('month')
++    day = expression.args.get('day')
++    def _offset_sql(arg: exp.Expression | None) -> str:
++        if arg is None:
++            return '0'
++        sql = self.sql(arg)
++        return f"{sql} - 1" if isinstance(arg, (exp.Literal, exp.Null, exp.Column)) else f"({sql}) - 1"
++
++    month_sql = _offset_sql(month)
++    day_sql = _offset_sql(day)
++    return f"CAST(MAKE_DATE({year}, 1, 1) + INTERVAL ({month_sql}) MONTH + INTERVAL ({day_sql}) DAY AS DATE)"
++
+ def _last_day_sql(self: DuckDB.Generator, expression: exp.LastDay) -> str:
+     """
+     DuckDB's LAST_DAY only supports finding the last day of a month.
+@@ -1321,7 +1373,7 @@ class DuckDB(Dialect):
+             exp.DataType: _datatype_sql,
+             exp.Date: _date_sql,
+             exp.DateAdd: _date_delta_to_binary_interval_op(),
+-            exp.DateFromParts: rename_func("MAKE_DATE"),
++            exp.DateFromParts: _date_from_parts_sql,
+             exp.DateSub: _date_delta_to_binary_interval_op(),
+             exp.DateDiff: _date_diff_sql,
+             exp.DateStrToDate: datestrtodate_sql,
+@@ -1433,6 +1485,8 @@ class DuckDB(Dialect):
+                 "DATE_TRUNC", unit_to_str(e), exp.cast(e.this, exp.DataType.Type.DATETIME)
+             ),
+             exp.UnixToTime: _unix_to_time_sql,
++            exp.Uniform: _uniform_sql,
++            exp.Normal: _normal_sql,
+             exp.UnixToTimeStr: lambda self, e: f"CAST(TO_TIMESTAMP({self.sql(e, 'this')}) AS TEXT)",
+             exp.VariancePop: rename_func("VAR_POP"),
+             exp.WeekOfYear: rename_func("WEEKOFYEAR"),
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index ddc07de..f496ab7 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -851,6 +851,15 @@ class Snowflake(Dialect):
+             "TRY_TO_TIMESTAMP": _build_datetime(
+                 "TRY_TO_TIMESTAMP", exp.DataType.Type.TIMESTAMP, safe=True
+             ),
++            "TRY_TO_TIMESTAMP_LTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_LTZ", exp.DataType.Type.TIMESTAMPLTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_NTZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_NTZ", exp.DataType.Type.TIMESTAMPNTZ, safe=True
++            ),
++            "TRY_TO_TIMESTAMP_TZ": _build_datetime(
++                "TRY_TO_TIMESTAMP_TZ", exp.DataType.Type.TIMESTAMPTZ, safe=True
++            ),
+             "TO_CHAR": build_timetostr_or_tochar,
+             "TO_DATE": _build_datetime("TO_DATE", exp.DataType.Type.DATE),
+             **dict.fromkeys(
+@@ -879,6 +888,7 @@ class Snowflake(Dialect):
+             "SEARCH": _build_search,
+             "SKEW": exp.Skewness.from_arg_list,
+             "SYSTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
++            "LOCALTIMESTAMP": exp.CurrentTimestamp.from_arg_list,
+             "WEEKISO": exp.WeekOfYear.from_arg_list,
+             "WEEKOFYEAR": exp.Week.from_arg_list,
+         }
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 12ecc78..b6bf9c6 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -5459,11 +5459,12 @@ class Generator(metaclass=_Generator):
+ 
+     def localtime_sql(self, expression: exp.Localtime) -> str:
+         this = expression.this
+-        return self.func("LOCALTIME", this) if this else "LOCALTIME"
++        return self.func("LOCALTIME", this) if this else "LOCALTIME()"
+ 
+     def localtimestamp_sql(self, expression: exp.Localtime) -> str:
+         this = expression.this
+-        return self.func("LOCALTIMESTAMP", this) if this else "LOCALTIMESTAMP"
++        return self.func("LOCALTIMESTAMP", this) if this else "LOCALTIMESTAMP()"
++
+ 
+     def weekstart_sql(self, expression: exp.WeekStart) -> str:
+         this = expression.this.name.upper()

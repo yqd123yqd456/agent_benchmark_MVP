@@ -1,0 +1,105 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 2cfd1a7..13f82c7 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3133,9 +3133,13 @@ class Generator:
+     def literal_sql(self, expression: exp.Literal) -> str:
+         text = expression.this or ""
+         if expression.is_string:
+-            text = f"{self.dialect.QUOTE_START}{self.escape_str(text)}{self.dialect.QUOTE_END}"
++            text = self.string_sql(text)
+         return text
+ 
++
++    def string_sql(self, text: str) -> str:
++        return f"{self.dialect.QUOTE_START}{self.escape_str(text)}{self.dialect.QUOTE_END}"
++
+     def escape_str(
+         self,
+         text: str,
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index cf74d65..90d1b47 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -196,6 +196,10 @@ def _extract_part(part: str) -> t.Callable[[BigQueryGenerator, exp.Func], str]:
+     return lambda self, e: self.sql(exp.func("EXTRACT", exp.var(part), e.this, copy=False))
+ 
+ 
++def _day_of_week_sql(self: BigQueryGenerator, expression: exp.DayOfWeek) -> str:
++    return self.func('EXTRACT', exp.var('DAYOFWEEK'), expression.this)
++
++
+ def _day_of_week_iso_sql(self: BigQueryGenerator, expression: exp.DayOfWeekIso) -> str:
+     # DAYOFWEEK is Sunday=1..Saturday=7, ISO is Monday=1..Sunday=7
+     template: exp.Expr = exp.maybe_parse("(MOD(EXTRACT(DAYOFWEEK FROM :this) + 5, 7) + 1)")
+@@ -429,6 +433,7 @@ class BigQueryGenerator(generator.Generator):
+         exp.DateFromUnixDate: rename_func("DATE_FROM_UNIX_DATE"),
+         exp.Day: _extract_part("DAY"),
+         exp.DayOfMonth: _extract_part("DAY"),
++        exp.DayOfWeek: _day_of_week_sql,
+         exp.DayOfWeekIso: _day_of_week_iso_sql,
+         exp.DayOfYear: _extract_part("DAYOFYEAR"),
+         exp.Filter: no_filter_sql,
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 79c109c..391e647 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -3187,7 +3187,7 @@ class DuckDBGenerator(generator.Generator):
+         this = expression.this
+         unit = expression.unit
+         if expression.args.get("fraction_in_string") and this and isinstance(unit, exp.Var):
+-            return f"INTERVAL '{this.name} {self.sql(unit)}'"
++            return f"INTERVAL {self.string_sql(f'{this.name} {self.sql(unit)}')}"
+ 
+         return super().interval_sql(expression)
+ 
+diff --git a/sqlglot/generators/tsql.py b/sqlglot/generators/tsql.py
+index 79ea261..65cf5b3 100644
+--- a/sqlglot/generators/tsql.py
++++ b/sqlglot/generators/tsql.py
+@@ -667,7 +667,7 @@ class TSQLGenerator(generator.Generator):
+     def alter_sql(self, expression: exp.Alter) -> str:
+         actions = expression.args.get("actions") or []
+         if len(actions) == 1 and isinstance(actions[0], exp.AlterRename):
+-            return f"EXEC sp_rename '{self.sql(expression.this)}', '{actions[0].this.name}'"
++            return f"EXEC sp_rename {self.string_sql(self.sql(expression.this))}, {self.string_sql(actions[0].this.name)}"
+         return super().alter_sql(expression)
+ 
+     def drop_sql(self, expression: exp.Drop) -> str:
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 6903984..a5e2c89 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -10251,13 +10251,18 @@ class Parser:
+ 
+         options = []
+         while self._curr and not self._match(TokenType.R_PAREN, advance=False):
++            index = self._index
+             option = self._parse_var(any_token=True)
+-            prev = self._prev.text.upper()
++            prev = self._prev.text.upper() if self._prev else ""
+ 
+             # Different dialects might separate options and values by white space, "=" and "AS"
+             self._match(TokenType.EQ)
+             self._match(TokenType.ALIAS)
+ 
++            if not option:
++                self._retreat(index)
++                return options
++
+             param = self.expression(exp.CopyParameter(this=option))
+ 
+             if prev in self.COPY_INTO_VARLEN_OPTIONS and self._match(
+@@ -10276,7 +10281,11 @@ class Parser:
+                 param.set("this", exp.var(f"FORMAT AS {self._prev.text.upper()}"))
+                 param.set("expression", self._parse_field())
+             else:
+-                param.set("expression", self._parse_unquoted_field() or self._parse_bracket())
++                expr = self._parse_unquoted_field() or self._parse_bracket()
++                if not expr:
++                    self._retreat(index)
++                    return options
++                param.set("expression", expr)
+ 
+             options.append(param)
+ 

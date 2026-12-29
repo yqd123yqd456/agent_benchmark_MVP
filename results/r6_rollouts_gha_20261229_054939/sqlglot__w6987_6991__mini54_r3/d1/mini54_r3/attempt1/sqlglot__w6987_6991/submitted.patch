@@ -1,0 +1,105 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index 8bf8ac9..4cae04e 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -359,7 +359,7 @@ class ClickHouse(Dialect):
+             "CURRENTSCHEMAS": exp.CurrentSchemas.from_arg_list,
+             "COUNTIF": _build_count_if,
+             "COSINEDISTANCE": exp.CosineDistance.from_arg_list,
+-            "VERSION": exp.CurrentVersion.from_arg_list,
++            "VERSION": lambda self: exp.CurrentVersion.from_arg_list(self._parse_csv(self._parse_expression)),
+             "DATE_ADD": build_date_delta(exp.DateAdd, default_unit=None),
+             "DATEADD": build_date_delta(exp.DateAdd, default_unit=None),
+             "DATE_DIFF": build_date_delta(exp.DateDiff, default_unit=None, supports_timezone=True),
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 04d3bba..a5a0d0c 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -477,6 +477,7 @@ class Postgres(Dialect):
+         }
+ 
+         FUNCTION_PARSERS = {
++            "VERSION": lambda self: exp.CurrentVersion.from_arg_list(self._parse_csv(self._parse_expression)),
+             **parser.Parser.FUNCTION_PARSERS,
+             "DATE_PART": lambda self: self._parse_date_part(),
+             "JSON_AGG": lambda self: self.expression(
+diff --git a/sqlglot/dialects/trino.py b/sqlglot/dialects/trino.py
+index e12ca99..7c9b84e 100644
+--- a/sqlglot/dialects/trino.py
++++ b/sqlglot/dialects/trino.py
+@@ -25,6 +25,7 @@ class Trino(Presto):
+ 
+     class Parser(Presto.Parser):
+         FUNCTION_PARSERS = {
++            "VERSION": lambda self: exp.CurrentVersion.from_arg_list(self._parse_csv(self._parse_expression)),
+             **Presto.Parser.FUNCTION_PARSERS,
+             "TRIM": lambda self: self._parse_trim(),
+             "JSON_QUERY": lambda self: self._parse_json_query(),
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 9ba8fd5..754f673 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -6688,6 +6688,7 @@ class Parser(metaclass=_Parser):
+         this = None
+         if (
+             self._curr.text.upper() not in self.CONSTRAINT_PARSERS
++            and self.dialect == "mysql"
+             and self._next
+             and self._next.token_type == TokenType.L_PAREN
+         ):
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 72880a9..845503f 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -3,6 +3,17 @@ from __future__ import annotations
+ from sqlglot import exp
+ from sqlglot.typing import EXPRESSION_METADATA
+ 
++if False:
++    from sqlglot.optimizer.annotate_types import TypeAnnotator
++
++def _annotate_regexp_split(self: TypeAnnotator, expression: exp.RegexpSplit) -> exp.RegexpSplit:
++    self._annotate_by_args(expression, "this", "expression", "limit")
++    self._set_type(
++        expression,
++        exp.DataType(this=exp.DataType.Type.ARRAY, expressions=[exp.DataType.build("VARCHAR")], nested=True),
++    )
++    return expression
++
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
+     **{
+@@ -22,6 +33,7 @@ EXPRESSION_METADATA = {
+     **{
+         expr_type: {"returns": exp.DataType.Type.VARCHAR}
+         for expr_type in {
++            exp.RegexpSplit,
+             exp.CurrentDatabase,
+             exp.CurrentSchema,
+             exp.CurrentUser,
+@@ -49,5 +61,6 @@ EXPRESSION_METADATA = {
+         "annotator": lambda self, e: self._annotate_by_args(e, "this", "expressions", promote=True)
+     },
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
++    exp.RegexpSplit: {"annotator": _annotate_regexp_split},
+     exp.Reverse: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
+ }
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index a83a18a..714a291 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -4,6 +4,14 @@ from sqlglot import exp
+ from sqlglot.typing.spark2 import EXPRESSION_METADATA
+ 
+ 
++def _annotate_regexp_split(self: TypeAnnotator, expression: exp.RegexpSplit) -> exp.RegexpSplit:
++    self._annotate_by_args(expression, "this", "expression", "limit")
++    self._set_type(
++        expression,
++        exp.DataType(this=exp.DataType.Type.ARRAY, expressions=[exp.DataType.build("VARCHAR")], nested=True),
++    )
++    return expression
++
+ EXPRESSION_METADATA = {
+     **EXPRESSION_METADATA,
+     **{

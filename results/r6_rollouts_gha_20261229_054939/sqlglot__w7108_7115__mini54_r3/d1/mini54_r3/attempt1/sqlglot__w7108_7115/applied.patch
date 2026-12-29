@@ -1,0 +1,99 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index d1798f7..6db91df 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -574,6 +574,8 @@ class ClickHouse(Dialect):
+             "QUANTILE": lambda self: self._parse_quantile(),
+             "MEDIAN": lambda self: self._parse_quantile(),
+             "COLUMNS": lambda self: self._parse_columns(),
++            "ARRAYCONCAT": lambda self: exp.ArrayConcat(expressions=self._parse_csv(self._parse_expression)),
++            "ARRAYDISTINCT": lambda self: exp.ArrayDistinct(this=self._parse_expression()),
+             "TUPLE": lambda self: exp.Struct.from_arg_list(self._parse_function_args(alias=True)),
+             "AND": lambda self: exp.and_(*self._parse_function_args(alias=False)),
+             "OR": lambda self: exp.or_(*self._parse_function_args(alias=False)),
+@@ -1158,6 +1160,7 @@ class ClickHouse(Dialect):
+             exp.AnyValue: rename_func("any"),
+             exp.ApproxDistinct: rename_func("uniq"),
+             exp.ArrayConcat: rename_func("arrayConcat"),
++            exp.ArrayDistinct: rename_func("arrayDistinct"),
+             exp.ArrayContains: rename_func("has"),
+             exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
+             exp.ArrayRemove: remove_from_array_using_filter,
+diff --git a/sqlglot/dialects/databricks.py b/sqlglot/dialects/databricks.py
+index 7572995..9338d9c 100644
+--- a/sqlglot/dialects/databricks.py
++++ b/sqlglot/dialects/databricks.py
+@@ -45,6 +45,7 @@ class Databricks(Spark):
+     class Tokenizer(Spark.Tokenizer):
+         KEYWORDS = {
+             **Spark.Tokenizer.KEYWORDS,
++            "DECLARE": TokenType.DECLARE,
+             "VOID": TokenType.VOID,
+         }
+ 
+@@ -53,6 +54,11 @@ class Databricks(Spark):
+         STRICT_CAST = True
+         COLON_IS_VARIANT_EXTRACT = True
+ 
++        STATEMENT_PARSERS = {
++            **Spark.Parser.STATEMENT_PARSERS,
++            TokenType.DECLARE: lambda self: self._parse_declare(),
++        }
++
+         FUNCTIONS = {
+             **Spark.Parser.FUNCTIONS,
+             "GETDATE": exp.CurrentTimestamp.from_arg_list,
+@@ -86,6 +92,18 @@ class Databricks(Spark):
+             ),
+         }
+ 
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            is_variable = self._match(TokenType.VAR) or self._match(TokenType.VARIABLE)
++            if is_variable:
++                start = self._prev
++
++            expressions = self._try_parse(lambda: self._parse_csv(self._parse_declareitem))
++            if not expressions:
++                return self._parse_as_command(start)
++
++            return self.expression(exp.Declare, expressions=expressions)
++
+         def _parse_curdate(self) -> exp.CurrentDate:
+             # CURDATE, an alias for CURRENT_DATE, has optional parentheses
+             if self._match(TokenType.L_PAREN):
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index f00f623..277382c 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -127,6 +127,11 @@ class Spark(Spark2):
+         ]
+ 
+     class Parser(Spark2.Parser):
++        STATEMENT_PARSERS = {
++            **Spark2.Parser.STATEMENT_PARSERS,
++            TokenType.DECLARE: lambda self: self._parse_declare(),
++        }
++
+         FUNCTIONS = {
+             **Spark2.Parser.FUNCTIONS,
+             "ANY_VALUE": _build_with_ignore_nulls(exp.AnyValue),
+@@ -199,6 +204,18 @@ class Spark(Spark2):
+             aggregate_expr = self._parse_function() or self._parse_disjunction()
+             return self._parse_alias(aggregate_expr)
+ 
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            is_variable = self._match(TokenType.VAR) or self._match(TokenType.VARIABLE)
++            if is_variable:
++                start = self._prev
++
++            expressions = self._try_parse(lambda: self._parse_csv(self._parse_declareitem))
++            if not expressions:
++                return self._parse_as_command(start)
++
++            return self.expression(exp.Declare, expressions=expressions)
++
+     class Generator(Spark2.Generator):
+         SUPPORTS_TO_NUMBER = True
+         PAD_FILL_PATTERN_IS_REQUIRED = False

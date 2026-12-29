@@ -1,0 +1,68 @@
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index 41e4995..2434de6 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -2713,6 +2713,9 @@ class DuckDB(Dialect):
+ 
+                     date = annotate_types(date, dialect=self.dialect)
+ 
++                if date.type and date.is_type(exp.DataType.Type.DATE):
++                    return result
++
+                 if date.type and date.is_type(*exp.DataType.TEMPORAL_TYPES):
+                     return self.sql(exp.Cast(this=result, to=date.type))
+             return result
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index 3600dde..40b9d58 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -251,6 +251,37 @@ def _regexpilike_sql(self: Snowflake.Generator, expression: exp.RegexpILike) ->
+     )
+ 
+ 
++
++def _time_from_parts_sql(self: Snowflake.Generator, expression: exp.TimeFromParts) -> str:
++    hour = expression.this
++    minute = expression.expression
++    second = expression.args.get("second")
++    nanosecond = expression.args.get("nanosecond")
++
++    if (
++        nanosecond is None
++        and all(isinstance(x, exp.Literal) and x.is_number for x in (hour, minute, second))
++        and 0 <= int(hour.this) <= 23
++        and 0 <= int(minute.this) <= 59
++        and 0 <= int(second.this) <= 59
++    ):
++        return self.func("MAKE_TIME", hour, minute, second)
++
++    total_seconds = exp.Add(
++        this=exp.Add(
++            this=exp.Mul(this=hour, expression=exp.Literal.number(3600)),
++            expression=exp.Mul(this=minute, expression=exp.Literal.number(60)),
++        ),
++        expression=second,
++    )
++    if nanosecond is not None:
++        total_seconds = exp.Add(
++            this=total_seconds,
++            expression=exp.Div(this=nanosecond, expression=exp.Literal.number(1000000000.0)),
++        )
++    return self.func("CAST", exp.Literal.string("00:00:00"), exp.DataType.build("TIME")) + " + INTERVAL (" + self.sql(total_seconds) + ") SECOND"
++
++
+ def _build_regexp_replace(args: t.List) -> exp.RegexpReplace:
+     regexp_replace = exp.RegexpReplace.from_arg_list(args)
+ 
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 47b88fb..87e6ecb 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -9,4 +9,7 @@ EXPRESSION_METADATA = {
+     exp.Localtimestamp: {"returns": exp.DataType.Type.TIMESTAMPNTZ},
+     exp.ToBinary: {"returns": exp.DataType.Type.BINARY},
+     exp.Acosh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atan: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Atanh: {"returns": exp.DataType.Type.DOUBLE},
++    exp.Sec: {"returns": exp.DataType.Type.DOUBLE},
+ }

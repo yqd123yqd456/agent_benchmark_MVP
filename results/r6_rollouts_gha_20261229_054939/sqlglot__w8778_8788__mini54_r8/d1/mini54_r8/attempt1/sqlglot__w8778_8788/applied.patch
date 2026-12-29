@@ -1,0 +1,120 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index 34ab2bb..26483ed 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -2717,7 +2717,7 @@ def no_make_interval_sql(self: Generator, expression: exp.MakeInterval, sep: str
+         if isinstance(value, exp.Kwarg):
+             value = value.expression
+ 
+-        args.append(f"{value} {unit}")
++        args.append(f"{self.quoted_literal(str(value.this if hasattr(value, 'this') else value))} {unit}")
+ 
+     return f"INTERVAL '{self.format_args(*args, sep=sep)}'"
+ 
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 2cfd1a7..f2d01c9 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3133,7 +3133,7 @@ class Generator:
+     def literal_sql(self, expression: exp.Literal) -> str:
+         text = expression.this or ""
+         if expression.is_string:
+-            text = f"{self.dialect.QUOTE_START}{self.escape_str(text)}{self.dialect.QUOTE_END}"
++            text = self.quoted_literal(text)
+         return text
+ 
+     def escape_str(
+@@ -3165,6 +3165,9 @@ class Generator:
+ 
+         return self._replace_line_breaks(text).replace(delimiter, escaped_delimiter)
+ 
++    def quoted_literal(self, text: str) -> str:
++        return f"{self.dialect.QUOTE_START}{self.escape_str(text)}{self.dialect.QUOTE_END}"
++
+     def loaddata_sql(self, expression: exp.LoadData) -> str:
+         is_overwrite = expression.args.get("overwrite")
+         overwrite = " OVERWRITE" if is_overwrite else ""
+diff --git a/sqlglot/generators/bigquery.py b/sqlglot/generators/bigquery.py
+index cf74d65..10ec3b8 100644
+--- a/sqlglot/generators/bigquery.py
++++ b/sqlglot/generators/bigquery.py
+@@ -202,6 +202,10 @@ def _day_of_week_iso_sql(self: BigQueryGenerator, expression: exp.DayOfWeekIso)
+     return self.sql(exp.replace_placeholders(template, this=expression.this))
+ 
+ 
++def _day_of_week_sql(self: BigQueryGenerator, expression: exp.DayOfWeek) -> str:
++    return self.sql(exp.func("EXTRACT", exp.var("DAYOFWEEK"), expression.this, copy=False))
++
++
+ def _array_agg_fold_sql(
+     self: BigQueryGenerator, expression: exp.ArrayDistinct | exp.ArraySort
+ ) -> str:
+@@ -429,6 +433,7 @@ class BigQueryGenerator(generator.Generator):
+         exp.DateFromUnixDate: rename_func("DATE_FROM_UNIX_DATE"),
+         exp.Day: _extract_part("DAY"),
+         exp.DayOfMonth: _extract_part("DAY"),
++        exp.DayOfWeek: _day_of_week_sql,
+         exp.DayOfWeekIso: _day_of_week_iso_sql,
+         exp.DayOfYear: _extract_part("DAYOFYEAR"),
+         exp.Filter: no_filter_sql,
+diff --git a/sqlglot/generators/clickhouse.py b/sqlglot/generators/clickhouse.py
+index 5af8cd9..252c79d 100644
+--- a/sqlglot/generators/clickhouse.py
++++ b/sqlglot/generators/clickhouse.py
+@@ -435,9 +435,9 @@ class ClickHouseGenerator(generator.Generator):
+     def contains_sql(self, expression: exp.Contains) -> str:
+         # ClickHouse has no CONTAINS; the comparison needs parentheses inside another operator
+         result = exp.StrPosition(this=expression.this, substr=expression.expression) > 0
+-        if isinstance(expression.parent, exp.Binary) and not isinstance(
+-            expression.parent, exp.Connector
+-        ):
++        if isinstance(expression.parent, exp.Unary):
++            return self.sql(exp.paren(result, copy=False))
++        if isinstance(expression.parent, exp.Binary) and not isinstance(expression.parent, exp.Connector):
+             return self.sql(exp.paren(result, copy=False))
+         return self.sql(result)
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 6903984..6d9da87 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -3583,7 +3583,7 @@ class Parser:
+ 
+             id_var = self._parse_id_var()
+             if not id_var:
+-                return None
++                return self._parse_as_command(start)
+ 
+             options.append(
+                 self.expression(exp.Property(this=this, value=exp.var(id_var.this.upper())))
+@@ -10239,8 +10239,7 @@ class Parser:
+                 option = self._parse_property()
+ 
+             if option is None:
+-                self.raise_error("Unable to parse option")
+-                break
++                return None
+ 
+             opts.extend(ensure_list(option))
+ 
+@@ -10324,7 +10323,10 @@ class Parser:
+ 
+         kind = self._match(TokenType.FROM) or not self._match_text_seq("TO")
+ 
++        before_files = self._index
+         files = self._parse_csv(self._parse_file_location)
++        if files is None or self._index == before_files:
++            return self._parse_as_command(start)
+         if self._match(TokenType.EQ, advance=False):
+             # Backtrack one token since we've consumed the lhs of a parameter assignment here.
+             # This can happen for Snowflake dialect. Instead, we'd like to parse the parameter
+@@ -10338,6 +10340,9 @@ class Parser:
+ 
+         params = self._parse_wrapped(self._parse_copy_parameters, optional=True)
+ 
++        if params is None:
++            return self._parse_as_command(start)
++
+         # Fallback case
+         if self._curr:
+             return self._parse_as_command(start)

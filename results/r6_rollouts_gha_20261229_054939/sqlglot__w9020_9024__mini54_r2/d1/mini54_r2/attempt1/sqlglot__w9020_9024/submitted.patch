@@ -1,0 +1,117 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 850dee2..6352c10 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3117,29 +3117,42 @@ class Generator:
+             op_sql = self.seg(f"LATERAL VIEW{' OUTER' if expression.args.get('outer') else ''}")
+             return f"{op_sql}{self.sep()}{this}{table}{columns}"
+ 
++        if self.dialect.name == "databricks" and isinstance(expression.this, exp.Unnest):
++            alias = expression.args.get("alias")
++            offset = expression.this.args.get("offset")
++            args = self.expressions(expression.this, flat=True)
++            if offset:
++                alias_cols = alias.columns if alias and alias.columns else []
++                ord_name = alias_cols[-1] if alias_cols else exp.to_identifier("ordinality")
++                alias_sql = f" AS {self.sql(alias)}" if alias else ""
++                if len(expression.this.expressions) > 1:
++                    inner = f"SELECT col.*, CAST(pos AS BIGINT) + 1 AS {self.sql(ord_name)} FROM POSEXPLODE(ARRAYS_ZIP({args}))"
++                else:
++                    inner = f"SELECT * EXCEPT (pos), CAST(pos AS BIGINT) + 1 AS {self.sql(ord_name)} FROM POSEXPLODE({args})"
++                if expression.parent and isinstance(expression.parent, exp.From):
++                    return f"({inner}){alias_sql}"
++                return f"LATERAL ({inner}){alias_sql}"
++            if expression.parent and isinstance(expression.parent, exp.From):
++                return f"UNNEST({args}){f' AS {self.sql(alias)}' if alias else ''}"
++            return f"LATERAL EXPLODE({args}){f' AS {self.sql(alias)}' if alias else ''}"
++
+         table_alias = expression.args.get("alias")
+         offset = expression.this.args.get("offset")
+-
+         if (
+             self.UNNEST_WITH_ORDINALITY
+             and table_alias
+             and isinstance(expression.this, exp.Unnest)
+             and isinstance(offset, exp.Identifier)
+         ):
+-            # UNNEST ... WITH ORDINALITY stores the ordinality column's name in Unnest.offset
+             table_alias = table_alias.copy()
+             table_alias.append("columns", offset.copy())
+-
+         alias = self.sql(table_alias)
+         alias = f" AS {alias}" if alias else ""
+-
+         ordinality = expression.args.get("ordinality") or ""
+         if ordinality:
+             ordinality = f" WITH ORDINALITY{alias}"
+             alias = ""
+-
+         return f"{self.lateral_op(expression)} {this}{alias}{ordinality}"
+-
+     def limit_sql(self, expression: exp.Limit, top: bool = False) -> str:
+         this = self.sql(expression, "this")
+ 
+@@ -3701,10 +3714,9 @@ class Generator:
+         alias = expression.args.get("alias")
+         offset = expression.args.get("offset")
+ 
+-        if self.UNNEST_WITH_ORDINALITY:
+-            if alias and isinstance(offset, exp.Expr):
+-                alias.append("columns", offset)
+-                expression.set("offset", None)
++        if self.UNNEST_WITH_ORDINALITY and alias and isinstance(offset, exp.Expr):
++            alias = alias.copy()
++            alias.append("columns", offset.copy())
+ 
+         if alias and self.dialect.UNNEST_COLUMN_ONLY:
+             columns = alias.columns
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index b0500b4..33bc488 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -503,8 +503,10 @@ class PostgresGenerator(generator.Generator):
+ 
+         if param_constraint:
+             mode_sql = self.sql(param_constraint)
+-            param_constraint.pop()  # Remove to prevent double-rendering
+-            base_sql = super().columndef_sql(expression, sep)
++            constraints = expression.args.get("constraints") or []
++            base_expression = expression.copy()
++            base_expression.set("constraints", [c for c in constraints if c is not param_constraint])
++            base_sql = super().columndef_sql(base_expression, sep)
+             return f"{mode_sql} {base_sql}"
+ 
+         return super().columndef_sql(expression, sep)
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index dc5362b..595dbd8 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -197,6 +197,7 @@ class PostgresParser(parser.Parser):
+ 
+     FUNCTION_PARSERS = {
+         **parser.Parser.FUNCTION_PARSERS,
++        "CONVERT": lambda self: self._parse_convert(),
+         "DATE_PART": lambda self: self._parse_date_part(),
+         "JSON_AGG": lambda self: self.expression(
+             exp.JSONArrayAgg(this=self._parse_lambda(), order=self._parse_order())
+@@ -205,6 +206,12 @@ class PostgresParser(parser.Parser):
+         "JSON_VALUE": lambda self: self._parse_json_value(json_path=False),
+     }
+ 
++    def _parse_convert(self) -> exp.Expr:
++        args = self._parse_csv(self._parse_assignment)
++        if len(args) == 3:
++            return exp.ConvertToCharset.from_arg_list(args)
++        return exp.Cast.from_arg_list(args)
++
+     BITWISE = {
+         **parser.Parser.BITWISE,
+         TokenType.HASH: exp.BitwiseXor,
+@@ -264,6 +271,7 @@ class PostgresParser(parser.Parser):
+         TokenType.PLACEHOLDER: parser.build_jsonb_contains_top_key,
+     }
+ 
++
+     ARG_MODE_TOKENS: t.ClassVar = {TokenType.IN, TokenType.OUT, TokenType.INOUT, TokenType.VARIADIC}
+ 
+     def _parse_parameter_mode(self) -> TokenType | None:

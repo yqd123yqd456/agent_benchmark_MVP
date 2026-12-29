@@ -1,0 +1,119 @@
+diff --git a/sqlglot/executor/python.py b/sqlglot/executor/python.py
+index dfa215f..ec80e8a 100644
+--- a/sqlglot/executor/python.py
++++ b/sqlglot/executor/python.py
+@@ -498,20 +498,19 @@ class PythonExecutor:
+         )
+         sort_ctx.sort(self.generate_tuple(step.key))
+ 
++        rows = [r[len(context.columns) : len(all_columns)] for r in sort_ctx.table.rows]
+         if not math.isinf(step.limit):
+-            sort_ctx.table.rows = sort_ctx.table.rows[0 : step.limit]
++            rows = rows[0 : step.limit]
+ 
+-        output = Table(
+-            projection_columns,
+-            rows=[r[len(context.columns) : len(all_columns)] for r in sort_ctx.table.rows],
+-        )
++        output = Table(projection_columns, rows=rows)
+         return self.context({step.name: output})
+ 
+     def set_operation(self, step, context):
+         left = context.tables[step.left]
+         right = context.tables[step.right]
+ 
+-        sink = self.table(left.columns)
++        sink = self.table(left.columns or right.columns)
++        sink.rows = left.rows
+ 
+         if issubclass(step.op, exp.Intersect):
+             right_counts = collections.Counter(right.rows)
+diff --git a/sqlglot/optimizer/qualify_columns.py b/sqlglot/optimizer/qualify_columns.py
+index 0fd2a10..ef107d8 100644
+--- a/sqlglot/optimizer/qualify_columns.py
++++ b/sqlglot/optimizer/qualify_columns.py
+@@ -90,6 +90,11 @@ def qualify_columns(
+             )
+ 
+         _convert_columns_to_dots(scope, resolver)
++        _resolve_snowflake_positional_references(
++            scope,
++            resolver,
++            allow_partial_qualification=allow_partial_qualification,
++        )
+         _qualify_columns(
+             scope,
+             resolver,
+@@ -549,31 +554,11 @@ def _expand_positional_references(
+             if alias:
+                 new_nodes.append(exp.column(select.args["alias"].copy()))
+             else:
+-                # TODO (mypyc): use a separate variable to avoid reusing `select` (Alias) with a different type
+                 select_expr: exp.Expr = select.this
+-
+-                if dialect.PROJECTION_ALIASES_SHADOW_SOURCE_NAMES:
+-                    if ambiguous_projections is None:
+-                        # When a projection name is also a source name and it is referenced in the
+-                        # GROUP BY clause, BQ can't understand what the identifier corresponds to
+-                        ambiguous_projections = {
+-                            s.alias_or_name
+-                            for s in expression.selects
+-                            if s.alias_or_name in scope.selected_sources
+-                        }
+-
+-                    ambiguous = any(
+-                        column.parts[0].name in ambiguous_projections
+-                        for column in select_expr.find_all(exp.Column)
+-                    )
+-                else:
+-                    ambiguous = False
+-
+                 if (
+                     isinstance(select_expr, exp.CONSTANTS)
+                     or select_expr.is_number
+                     or select_expr.find(exp.Explode, exp.Unnest)
+-                    or ambiguous
+                 ):
+                     new_nodes.append(node)
+                 else:
+@@ -641,6 +626,40 @@ def _convert_columns_to_dots(scope: Scope, resolver: Resolver) -> None:
+         scope.clear_cache()
+ 
+ 
++def _resolve_snowflake_positional_references(
++    scope: Scope,
++    resolver: Resolver,
++    allow_partial_qualification: bool,
++) -> None:
++    if resolver.dialect.__class__.__name__ != "Snowflake":
++        return
++
++    for column in list(scope.columns):
++        if not column.table or not column.name.startswith("$"):
++            continue
++
++        source_name = column.table
++        source = scope.sources.get(source_name)
++        if not source:
++            continue
++
++        try:
++            index = int(column.name[1:]) - 1
++        except ValueError:
++            continue
++
++        source_columns = resolver.get_source_columns(source_name)
++        if index >= len(source_columns):
++            if allow_partial_qualification:
++                continue
++            raise OptimizeError(
++                f"Positional reference {column.name} is out of range for source '{source_name}'"
++            )
++
++        name = source_columns[index]
++        replacement = exp.column(name, table=source_name, quoted=name.startswith('"'))
++        column.replace(replacement)
++
+ def _qualify_columns(
+     scope: Scope,
+     resolver: Resolver,

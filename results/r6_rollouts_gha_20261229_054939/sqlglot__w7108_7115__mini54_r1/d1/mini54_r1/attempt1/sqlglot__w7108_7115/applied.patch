@@ -1,0 +1,119 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index d1798f7..aabddb4 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -591,6 +591,11 @@ class ClickHouse(Dialect):
+         NO_PAREN_FUNCTION_PARSERS.pop("ANY")
+ 
+         NO_PAREN_FUNCTIONS = parser.Parser.NO_PAREN_FUNCTIONS.copy()
++        FUNCTIONS = {
++            **parser.Parser.FUNCTIONS,
++            "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
++            "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
++        }
+         NO_PAREN_FUNCTIONS.pop(TokenType.CURRENT_TIMESTAMP)
+ 
+         RANGE_PARSERS = {
+@@ -1158,6 +1163,7 @@ class ClickHouse(Dialect):
+             exp.AnyValue: rename_func("any"),
+             exp.ApproxDistinct: rename_func("uniq"),
+             exp.ArrayConcat: rename_func("arrayConcat"),
++            exp.ArrayDistinct: rename_func("arrayDistinct"),
+             exp.ArrayContains: rename_func("has"),
+             exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
+             exp.ArrayRemove: remove_from_array_using_filter,
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index 0f6840a..4eff6df 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -1035,3 +1035,6 @@ class Exasol(Dialect):
+             if expression.args.get("expressions"):
+                 self.unsupported("Exasol does not support arguments in RANK")
+             return self.func("RANK")
++
++        def dense_rank_sql(self, expression: exp.DenseRank) -> str:
++            return self.func("DENSE_RANK")
+diff --git a/sqlglot/dialects/spark2.py b/sqlglot/dialects/spark2.py
+index 1a7db0d..1542c94 100644
+--- a/sqlglot/dialects/spark2.py
++++ b/sqlglot/dialects/spark2.py
+@@ -193,6 +193,11 @@ class Spark2(Hive):
+             "WEEKOFYEAR": lambda args: exp.WeekOfYear(this=exp.TsOrDsToDate(this=seq_get(args, 0))),
+         }
+ 
++        STATEMENT_PARSERS = {
++            **Hive.Parser.STATEMENT_PARSERS,
++            TokenType.DECLARE: lambda self: self._parse_declare(),
++        }
++
+         FUNCTION_PARSERS = {
+             **Hive.Parser.FUNCTION_PARSERS,
+             "APPROX_PERCENTILE": lambda self: self._parse_quantile_function(exp.ApproxQuantile),
+@@ -206,6 +211,17 @@ class Spark2(Hive):
+             "SHUFFLE_REPLICATE_NL": lambda self: self._parse_join_hint("SHUFFLE_REPLICATE_NL"),
+         }
+ 
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            self._match_text_seq("VAR") or self._match_text_seq("VARIABLE")
++            expressions = self._try_parse(lambda: self._parse_csv(self._parse_declareitem))
++
++            if not expressions or self._curr:
++                self._retreat(start)
++                return self._parse_as_command(start)
++
++            return self.expression(exp.Declare, expressions=expressions)
++
+         def _parse_drop_column(self) -> t.Optional[exp.Drop | exp.Command]:
+             return self._match_text_seq("DROP", "COLUMNS") and self.expression(
+                 exp.Drop, this=self._parse_schema(), kind="COLUMNS"
+@@ -217,6 +233,16 @@ class Spark2(Hive):
+             return pivot_column_names(aggregations, dialect="spark")
+ 
+     class Generator(Hive.Generator):
++        def declare_sql(self, expression: exp.Declare) -> str:
++            return f"DECLARE {self.expressions(expression, flat=True)}"
++
++        def declareitem_sql(self, expression: exp.DeclareItem) -> str:
++            variable = self.sql(expression, "this")
++            kind = self.sql(expression, "kind")
++            default = self.sql(expression, "default")
++            default = f" = {default}" if default else ""
++            return f"{variable} {kind}{default}"
++
+         QUERY_HINTS = True
+         NVL2_SUPPORTED = True
+         CAN_IMPLEMENT_ARRAY_ANY = True
+diff --git a/sqlglot/dialects/tsql.py b/sqlglot/dialects/tsql.py
+index b81078e..e4c6e67 100644
+--- a/sqlglot/dialects/tsql.py
++++ b/sqlglot/dialects/tsql.py
+@@ -704,6 +704,15 @@ class TSQL(Dialect):
+             "ts": exp.Timestamp,
+         }
+ 
++        def _parse_declare(self) -> exp.Declare | exp.Command:
++            start = self._prev
++            expressions = self._try_parse(lambda: self._parse_csv(self._parse_declareitem))
++
++            if not expressions or self._curr:
++                return self._parse_as_command(start)
++
++            return self.expression(exp.Declare, expressions=expressions)
++
+         def _parse_execute(self) -> exp.Execute:
+             execute = self.expression(
+                 exp.Execute,
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 9906a25..3d60767 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -5478,7 +5478,7 @@ class Generator(metaclass=_Generator):
+         if isinstance(expression.args.get("kind"), exp.Schema):
+             kind = f"TABLE {kind}"
+ 
+-        return f"{variable} AS {kind}{default}"
++        return f"{variable} {kind}{default}"
+ 
+     def recursivewithsearch_sql(self, expression: exp.RecursiveWithSearch) -> str:
+         kind = self.sql(expression, "kind")

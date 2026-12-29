@@ -1,0 +1,107 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index b9501e8..b03ff1e 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -3589,7 +3589,11 @@ class Generator:
+         return f"@@{kind}{this}"
+ 
+     def placeholder_sql(self, expression: exp.Placeholder) -> str:
+-        return f"{self.NAMED_PLACEHOLDER_TOKEN}{expression.name}" if expression.this else "?"
++        if not expression.this:
++            return "?"
++        if isinstance(expression.this, exp.Identifier):
++            return f"{self.NAMED_PLACEHOLDER_TOKEN}{expression.this.sql(dialect=self.dialect)}"
++        return f"{self.NAMED_PLACEHOLDER_TOKEN}{expression.name}"
+ 
+     def subquery_sql(self, expression: exp.Subquery, sep: str = " AS ") -> str:
+         alias = self.sql(expression, "alias")
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index a320897..4aed243 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1583,6 +1583,13 @@ def _sha_sql(
+ 
+ 
+ class DuckDBGenerator(generator.Generator):
++
++    def placeholder_sql(self, expression: exp.Placeholder) -> str:
++        if not expression.this:
++            return super().placeholder_sql(expression)
++        if isinstance(expression.this, exp.Identifier) and expression.this.quoted:
++            return f"{self.NAMED_PLACEHOLDER_TOKEN}{expression.this.sql(dialect=self.dialect)}"
++        return super().placeholder_sql(expression)
+     PARAMETER_TOKEN = "$"
+     NAMED_PLACEHOLDER_TOKEN = "$"
+     JOIN_HINTS = False
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index b432581..59c9677 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -96,6 +96,7 @@ def unnest(select, parent_select, next_alias_name):
+                 parent_select.args.get("group")
+                 or any(find_in_scope(select, exp.AggFunc) for select in parent_select.selects)
+             )
++            and not _is_inside_agg(select, predicate, parent_select)
+         ):
+             column = exp.Max(this=column)
+         elif not isinstance(select.parent, exp.Subquery):
+@@ -174,6 +175,20 @@ def unnest(select, parent_select, next_alias_name):
+     )
+ 
+ 
++
++def _is_inside_agg(select, predicate, parent_select):
++    node = select.parent
++    while node and node is not parent_select:
++        if isinstance(node, exp.AggFunc):
++            return True
++        node = node.parent
++    node = predicate
++    while node and node is not parent_select:
++        if isinstance(node, exp.AggFunc):
++            return True
++        node = node.parent
++    return False
++
+ def decorrelate(select, parent_select, external_columns, next_alias_name):
+     where = select.args.get("where")
+ 
+diff --git a/sqlglot/parsers/duckdb.py b/sqlglot/parsers/duckdb.py
+index 933b4e3..48dd1cb 100644
+--- a/sqlglot/parsers/duckdb.py
++++ b/sqlglot/parsers/duckdb.py
+@@ -258,11 +258,7 @@ class DuckDBParser(parser.Parser):
+ 
+     PLACEHOLDER_PARSERS = {
+         **parser.Parser.PLACEHOLDER_PARSERS,
+-        TokenType.PARAMETER: lambda self: (
+-            self.expression(exp.Placeholder(this=self._prev.text))
+-            if self._match(TokenType.NUMBER) or self._match_set(self.ID_VAR_TOKENS)
+-            else None
+-        ),
++        TokenType.PARAMETER: lambda self: self._parse_duckdb_placeholder(),
+     }
+ 
+     TYPE_CONVERTERS = {
+@@ -285,6 +281,21 @@ class DuckDBParser(parser.Parser):
+         TokenType.SHOW: lambda self: self._parse_show(),
+     }
+ 
++
++    def _parse_duckdb_placeholder(self) -> exp.Placeholder | None:
++        if self._match(TokenType.NUMBER):
++            return self.expression(exp.Placeholder(this=self._prev.text))
++
++        if self._match(TokenType.IDENTIFIER):
++            return self.expression(
++                exp.Placeholder(this=exp.Identifier(this=self._prev.text, quoted=True))
++            )
++
++        if self._match_set(self.ID_VAR_TOKENS):
++            return self.expression(exp.Placeholder(this=self._prev.text))
++
++        return None
++
+     SET_PARSERS = {
+         **parser.Parser.SET_PARSERS,
+         "VARIABLE": lambda self: self._parse_set_item_assignment("VARIABLE"),

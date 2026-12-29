@@ -1,0 +1,164 @@
+diff --git a/sqlglot/dialects/starrocks.py b/sqlglot/dialects/starrocks.py
+index 5352a29..e98a38a 100644
+--- a/sqlglot/dialects/starrocks.py
++++ b/sqlglot/dialects/starrocks.py
+@@ -10,6 +10,7 @@ from sqlglot.tokens import TokenType
+ 
+ class StarRocks(MySQL):
+     STRICT_JSON_PATH_SYNTAX = False
++    PIVOT_ALIAS_WITH_AS = True
+     INDEX_OFFSET = 1
+     USING_COLUMN_ORDER = UsingColumnOrder.USING_LIST
+ 
+diff --git a/sqlglot/generators/starrocks.py b/sqlglot/generators/starrocks.py
+index 84f1963..dd6b330 100644
+--- a/sqlglot/generators/starrocks.py
++++ b/sqlglot/generators/starrocks.py
+@@ -97,6 +97,19 @@ class StarRocksGenerator(MySQLGenerator):
+         exp.Property: exp.Properties.Location.POST_WITH,
+     }
+ 
++
++    def tomap_sql(self, expression: exp.ToMap) -> str:
++        this = expression.this
++        if isinstance(this, exp.Struct):
++            entries = []
++            for e in this.expressions:
++                if isinstance(e, exp.PropertyEQ):
++                    entries.append(f"{self.sql(e.this)}:{self.sql(e.expression)}")
++                else:
++                    entries.append(self.sql(e))
++            return f"MAP{{{', '.join(entries)}}}"
++        return f"MAP{{{self.sql(this)}}}"
++
+     TRANSFORMS = {
+         # StarRocks uses the native TRIM(str, chars)/LTRIM/RTRIM function form, not
+         # MySQL's TRIM(chars FROM str) syntax, so it falls back to the base generator.
+@@ -413,3 +426,4 @@ class StarRocksGenerator(MySQLGenerator):
+         kind = expression.text("kind").upper()
+         boundary = exp.var("CEIL" if kind == "END" else "FLOOR") if kind else None
+         return self.func("TIME_SLICE", expression.this, interval, boundary)
++
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 96ce78e..ba92049 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -989,9 +989,9 @@ class Parser:
+     }
+ 
+     BITWISE: t.ClassVar = {
++        TokenType.PIPE: exp.BitwiseOr,
+         TokenType.AMP: exp.BitwiseAnd,
+         TokenType.CARET: exp.BitwiseXor,
+-        TokenType.PIPE: exp.BitwiseOr,
+     }
+ 
+     TERM: t.ClassVar = {
+@@ -1209,7 +1209,7 @@ class Parser:
+ 
+     UNARY_PARSERS: t.ClassVar = {
+         TokenType.PLUS: lambda self: self._parse_unary(),  # Unary + is handled as a no-op
+-        TokenType.NOT: lambda self: self.expression(exp.Not(this=self._parse_equality())),
++        TokenType.NOT: lambda self: self.expression(exp.Not(this=self._parse_unary())),
+         TokenType.TILDE: lambda self: self.expression(exp.BitwiseNot(this=self._parse_unary())),
+         TokenType.DASH: lambda self: self.expression(exp.Neg(this=self._parse_unary())),
+         TokenType.PIPE_SLASH: lambda self: self.expression(exp.Sqrt(this=self._parse_unary())),
+@@ -6466,16 +6466,6 @@ class Parser:
+                 this = self.expression(
+                     exp.Coalesce(this=this, expressions=ensure_list(self._parse_term()))
+                 )
+-            elif self._match_pair(TokenType.LT, TokenType.LT):
+-                this = self.expression(
+-                    exp.BitwiseLeftShift(this=this, expression=self._parse_term())
+-                )
+-            elif self._match_pair(TokenType.GT, TokenType.GT):
+-                this = self.expression(
+-                    exp.BitwiseRightShift(this=this, expression=self._parse_term())
+-                )
+-            elif self.JSON_OPERATORS and self._match_set(self.JSON_OPERATORS):
+-                this = self.JSON_OPERATORS[self._prev.token_type](self, this, self._parse_term())
+             else:
+                 break
+ 
+@@ -6484,15 +6474,26 @@ class Parser:
+     def _parse_term(self, parse_mod: bool = True) -> exp.Expr | None:
+         this = self._parse_factor(parse_mod=parse_mod)
+ 
+-        while self._match_set(self.TERM):
+-            klass = self.TERM[self._prev.token_type]
+-            comments = self._prev_comments
+-            expression = self._parse_factor(parse_mod=parse_mod)
++        while True:
++            if self._match_pair(TokenType.LT, TokenType.LT):
++                this = self.expression(
++                    exp.BitwiseLeftShift(this=this, expression=self._parse_factor(parse_mod=parse_mod))
++                )
++            elif self._match_pair(TokenType.GT, TokenType.GT):
++                this = self.expression(
++                    exp.BitwiseRightShift(this=this, expression=self._parse_factor(parse_mod=parse_mod))
++                )
++            elif self._match_set(self.TERM):
++                klass = self.TERM[self._prev.token_type]
++                comments = self._prev_comments
++                expression = self._parse_factor(parse_mod=parse_mod)
+ 
+-            this = self.expression(klass(this=this, expression=expression), comments=comments)
++                this = self.expression(klass(this=this, expression=expression), comments=comments)
+ 
+-            if isinstance(this, exp.Collate):
+-                self._normalize_collate(this)
++                if isinstance(this, exp.Collate):
++                    self._normalize_collate(this)
++            else:
++                break
+ 
+         return this
+ 
+diff --git a/sqlglot/parsers/starrocks.py b/sqlglot/parsers/starrocks.py
+index 1ba30f1..cf9604a 100644
+--- a/sqlglot/parsers/starrocks.py
++++ b/sqlglot/parsers/starrocks.py
+@@ -42,6 +42,9 @@ def _build_time_slice(args: list[exp.Expr]) -> exp.TimeSlice | None:
+ 
+ 
+ class StarRocksParser(MySQLParser):
++    MAP_KEYS_ARE_ARBITRARY_EXPRESSIONS = True
++    COMMAND_PREFIXES = {"ADMIN", "BACKUP", "RESTORE", "RECOVER", "CANCEL", "EXPORT", "SUBMIT", "PAUSE", "RESUME", "STOP", "DEALLOCATE", "INSTALL", "UNINSTALL"}
++
+     # Unlike MySQL, dropping a column requires the COLUMN keyword
+     ALTER_DROP_REQUIRES_COLUMN = True
+ 
+@@ -51,6 +54,7 @@ class StarRocksParser(MySQLParser):
+ 
+     FUNCTIONS = {
+         **MySQLParser.FUNCTIONS,
++        "MAP": lambda self: self._parse_map(),
+         "ADDDATE": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+         "DATE_ADD": build_date_delta_with_interval(exp.DateAdd, default_unit="DAY"),
+         "DATE_SUB": build_date_delta_with_interval(exp.DateSub, default_unit="DAY"),
+@@ -88,6 +92,13 @@ class StarRocksParser(MySQLParser):
+         ),
+     }
+ 
++
++    def _parse_map(self) -> exp.ToMap | exp.Map:
++        if self._match(TokenType.L_BRACE, advance=False):
++            entries = self._parse_wrapped_csv(self._parse_assignment)
++            return self.expression(exp.ToMap(this=exp.Struct(expressions=entries)))
++        return self.expression(exp.Map.from_arg_list(self._parse_wrapped_csv(self._parse_expression)))
++
+     def _parse_rollup_property(self) -> exp.RollupProperty:
+         # ROLLUP (rollup_name (col1, col2) [FROM from_index] [PROPERTIES (...)], ...)
+         def parse_rollup_index() -> exp.RollupIndex:
+@@ -108,6 +119,11 @@ class StarRocksParser(MySQLParser):
+             exp.RollupProperty(expressions=self._parse_wrapped_csv(parse_rollup_index))
+         )
+ 
++    def _parse_statement(self) -> exp.Expr | None:
++        if self._curr and self._curr.text.upper() in self.COMMAND_PREFIXES:
++            return self._parse_as_command(self._curr)
++        return super()._parse_statement()
++
+     def _parse_create(self) -> exp.Create | exp.Command:
+         create = super()._parse_create()
+ 

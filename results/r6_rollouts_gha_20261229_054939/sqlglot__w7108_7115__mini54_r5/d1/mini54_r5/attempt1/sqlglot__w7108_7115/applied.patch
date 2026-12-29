@@ -1,0 +1,130 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index d1798f7..ecfce9f 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -357,6 +357,8 @@ class ClickHouse(Dialect):
+             },
+             "ANY": exp.AnyValue.from_arg_list,
+             "ARRAYCOMPACT": exp.ArrayCompact.from_arg_list,
++            "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
++            "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+             "ARRAYSUM": exp.ArraySum.from_arg_list,
+             "ARRAYMAX": exp.ArrayMax.from_arg_list,
+             "ARRAYMIN": exp.ArrayMin.from_arg_list,
+@@ -1158,6 +1160,8 @@ class ClickHouse(Dialect):
+             exp.AnyValue: rename_func("any"),
+             exp.ApproxDistinct: rename_func("uniq"),
+             exp.ArrayConcat: rename_func("arrayConcat"),
++            "ARRAYCONCAT": exp.ArrayConcat.from_arg_list,
++            "ARRAYDISTINCT": exp.ArrayDistinct.from_arg_list,
+             exp.ArrayContains: rename_func("has"),
+             exp.ArrayFilter: lambda self, e: self.func("arrayFilter", e.expression, e.this),
+             exp.ArrayRemove: remove_from_array_using_filter,
+diff --git a/sqlglot/dialects/databricks.py b/sqlglot/dialects/databricks.py
+index 7572995..8234902 100644
+--- a/sqlglot/dialects/databricks.py
++++ b/sqlglot/dialects/databricks.py
+@@ -45,6 +45,7 @@ class Databricks(Spark):
+     class Tokenizer(Spark.Tokenizer):
+         KEYWORDS = {
+             **Spark.Tokenizer.KEYWORDS,
++            "DECLARE": TokenType.DECLARE,
+             "VOID": TokenType.VOID,
+         }
+ 
+@@ -53,6 +54,7 @@ class Databricks(Spark):
+         STRICT_CAST = True
+         COLON_IS_VARIANT_EXTRACT = True
+ 
++
+         FUNCTIONS = {
+             **Spark.Parser.FUNCTIONS,
+             "GETDATE": exp.CurrentTimestamp.from_arg_list,
+diff --git a/sqlglot/dialects/exasol.py b/sqlglot/dialects/exasol.py
+index 0f6840a..d5c6220 100644
+--- a/sqlglot/dialects/exasol.py
++++ b/sqlglot/dialects/exasol.py
+@@ -1035,3 +1035,9 @@ class Exasol(Dialect):
+             if expression.args.get("expressions"):
+                 self.unsupported("Exasol does not support arguments in RANK")
+             return self.func("RANK")
++
++        def dense_rank_sql(self, expression: exp.DenseRank) -> str:
++            if expression.args.get("expressions"):
++                expression = expression.copy()
++                expression.set("expressions", None)
++            return self.func("DENSE_RANK")
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index f00f623..d21013d 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -118,6 +118,10 @@ class Spark(Spark2):
+     EXPRESSION_METADATA = EXPRESSION_METADATA.copy()
+ 
+     class Tokenizer(Spark2.Tokenizer):
++        KEYWORDS = {
++            **Spark2.Tokenizer.KEYWORDS,
++            "DECLARE": TokenType.DECLARE,
++        }
+         STRING_ESCAPES_ALLOWED_IN_RAW_STRINGS = False
+ 
+         RAW_STRINGS = [
+@@ -127,6 +131,11 @@ class Spark(Spark2):
+         ]
+ 
+     class Parser(Spark2.Parser):
++        STATEMENT_PARSERS = {
++            **Spark2.Parser.STATEMENT_PARSERS,
++            TokenType.DECLARE: lambda self: self._parse_declare(),
++        }
++
+         FUNCTIONS = {
+             **Spark2.Parser.FUNCTIONS,
+             "ANY_VALUE": _build_with_ignore_nulls(exp.AnyValue),
+diff --git a/sqlglot/dialects/tsql.py b/sqlglot/dialects/tsql.py
+index b81078e..365cdcd 100644
+--- a/sqlglot/dialects/tsql.py
++++ b/sqlglot/dialects/tsql.py
+@@ -994,7 +994,7 @@ class TSQL(Dialect):
+                 exp.DeclareItem,
+                 this=var,
+                 kind=self._parse_schema() if self._match(TokenType.TABLE) else self._parse_types(),
+-                default=self._match(TokenType.EQ) and self._parse_bitwise(),
++                default=(self._match(TokenType.DEFAULT) or self._match(TokenType.EQ)) and self._parse_bitwise(),
+             )
+ 
+         def _parse_alter_table_alter(self) -> t.Optional[exp.Expression]:
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 9906a25..3d60767 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -5478,7 +5478,7 @@ class Generator(metaclass=_Generator):
+         if isinstance(expression.args.get("kind"), exp.Schema):
+             kind = f"TABLE {kind}"
+ 
+-        return f"{variable} AS {kind}{default}"
++        return f"{variable} {kind}{default}"
+ 
+     def recursivewithsearch_sql(self, expression: exp.RecursiveWithSearch) -> str:
+         kind = self.sql(expression, "kind")
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 8550a69..0750def 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -9379,11 +9379,14 @@ class Parser(metaclass=_Parser):
+         if not vars:
+             return None
+ 
++        self._match(TokenType.ALIAS)
+         return self.expression(
+             exp.DeclareItem,
+             this=vars,
+-            kind=self._parse_types(),
+-            default=self._match(TokenType.DEFAULT) and self._parse_bitwise(),
++            kind=self._parse_schema() if self._match(TokenType.TABLE) else self._parse_types(),
++            default=(
++                self._match(TokenType.DEFAULT) or self._match(TokenType.EQ)
++            ) and self._parse_bitwise(),
+         )
+ 
+     def _parse_declare(self) -> exp.Declare | exp.Command:

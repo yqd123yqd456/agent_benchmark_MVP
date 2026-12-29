@@ -1,0 +1,57 @@
+diff --git a/sqlglot/dialects/clickhouse.py b/sqlglot/dialects/clickhouse.py
+index 8bf8ac9..6cb0936 100644
+--- a/sqlglot/dialects/clickhouse.py
++++ b/sqlglot/dialects/clickhouse.py
+@@ -920,8 +920,19 @@ class ClickHouse(Dialect):
+         def _parse_primary_key(
+             self, wrapped_optional: bool = False, in_props: bool = False
+         ) -> exp.PrimaryKeyColumnConstraint | exp.PrimaryKey:
++            if in_props:
++                expressions = self._parse_wrapped_csv(
++                    self._parse_primary_key_part, optional=wrapped_optional or in_props
++                )
++                return self.expression(
++                    exp.PrimaryKey,
++                    expressions=expressions,
++                    include=self._parse_index_params(),
++                    options=self._parse_key_constraint_options(),
++                )
++
+             return super()._parse_primary_key(
+-                wrapped_optional=wrapped_optional or in_props, in_props=in_props
++                wrapped_optional=wrapped_optional, in_props=in_props
+             )
+ 
+         def _parse_on_property(self) -> t.Optional[exp.Expression]:
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 72880a9..8b83229 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -48,6 +48,7 @@ EXPRESSION_METADATA = {
+     exp.Coalesce: {
+         "annotator": lambda self, e: self._annotate_by_args(e, "this", "expressions", promote=True)
+     },
++    exp.Split: {"returns": exp.DataType.build("ARRAY<STRING>")},
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+     exp.Reverse: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
+ }
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index a83a18a..8af3dbf 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -28,4 +28,5 @@ EXPRESSION_METADATA = {
+     exp.DateFromUnixDate: {"returns": exp.DataType.Type.DATE},
+     exp.ArraySize: {"returns": exp.DataType.Type.INT},
+     exp.Overlay: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
++    exp.Split: {"returns": exp.DataType.build("ARRAY<STRING>")},
+ }
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 16c73d4..fde2f1d 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -69,4 +69,5 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+         )
+     },
+     exp.Substring: {"annotator": lambda self, e: self._annotate_by_args(e, "this")},
++    exp.Split: {"returns": exp.DataType.build("ARRAY<STRING>")},
+ }

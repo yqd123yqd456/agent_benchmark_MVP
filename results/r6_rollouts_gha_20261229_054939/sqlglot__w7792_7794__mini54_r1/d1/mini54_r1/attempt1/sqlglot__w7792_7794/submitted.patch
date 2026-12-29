@@ -1,0 +1,79 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 6dd4294..78ae504 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1957,8 +1957,11 @@ class Generator:
+ 
+     def dynamicidentifier_sql(self, expression: exp.DynamicIdentifier) -> str:
+         this = expression.this
+-        if this and this.is_string:
++        if this and this.is_string and not expression.expressions:
+             return maybe_parse(this.name).sql(self.dialect)
++        if expression.expressions:
++            self.unsupported("Dynamic IDENTIFIER calls are only supported in Snowflake")
++            return self.sql(expression)
+         self.unsupported("IDENTIFIER() with non-literal arguments is not supported")
+         return self.func("IDENTIFIER", this)
+ 
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 57a645f..a986f85 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -3388,7 +3388,7 @@ class Parser:
+                     self.raise_error("Expecting >")
+             else:
+                 value = self._parse_schema(exp.var("TABLE"))
+-        elif self._match_text_seq("NULL", "ON", "NULL", "INPUT"):
++        elif self._match_text_seq("NULL", "ON", "NULL", "INPUT") or self._match_text_seq("CALLED", "ON", "NULL", "INPUT"):
+             null = True
+             value = None
+         else:
+@@ -8461,6 +8461,11 @@ class Parser:
+             return this
+ 
+         if self._match(TokenType.L_PAREN):
++            if isinstance(this, exp.DynamicIdentifier):
++                expressions = self._parse_csv(self._parse_expression)
++                self._match_r_paren()
++                return self.expression(exp.DynamicIdentifier(this=this.this, expressions=expressions))
++
+             aliases = self.expression(
+                 exp.Aliases(
+                     this=this, expressions=self._parse_csv(lambda: self._parse_id_var(any_token))
+@@ -8521,6 +8526,7 @@ class Parser:
+             return self._identifier_expression(quoted=True)
+         return self._parse_placeholder()
+ 
++
+     def _parse_var(
+         self,
+         any_token: bool = False,
+diff --git a/sqlglot/parsers/clickhouse.py b/sqlglot/parsers/clickhouse.py
+index 45bdf03..b40ff15 100644
+--- a/sqlglot/parsers/clickhouse.py
++++ b/sqlglot/parsers/clickhouse.py
+@@ -930,3 +930,4 @@ class ClickHouseParser(parser.Parser):
+                 sync=self._match_text_seq("SYNC"),
+             )
+         )
++
+diff --git a/sqlglot/typing/hive.py b/sqlglot/typing/hive.py
+index 6a86fe7..22cde5c 100644
+--- a/sqlglot/typing/hive.py
++++ b/sqlglot/typing/hive.py
+@@ -73,4 +73,5 @@ EXPRESSION_METADATA = {
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false", promote=True)},
+     exp.Quantile: {"annotator": lambda self, e: self._annotate_by_args(e, "quantile")},
+     exp.RegexpSplit: {"returns": exp.DataType.from_str("ARRAY<STRING>")},
++    exp.Div: {"returns": exp.DType.BIGINT},
+ }
+diff --git a/sqlglot/typing/spark.py b/sqlglot/typing/spark.py
+index 08f786e..8451217 100644
+--- a/sqlglot/typing/spark.py
++++ b/sqlglot/typing/spark.py
+@@ -45,4 +45,5 @@ EXPRESSION_METADATA = {
+     # TsOrDsAdd by Hive/Spark parsers; both return DATE per the Spark
+     # and Databricks contracts.
+     exp.TsOrDsAdd: {"returns": exp.DType.DATE},
++    exp.Div: {"returns": exp.DType.BIGINT},
+ }
