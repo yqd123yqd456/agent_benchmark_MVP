@@ -1,0 +1,65 @@
+# Checks of the RL-style environment (rlenv/) on a standard runner. No API call, no secret.
+#   1. unit tests that need no Docker
+#   2. the benchmark harness's scripted agent on sqlglot__pr9088 (reference run for the parity check)
+#   3. the same commands through SQLGlotEnv: same patch, same per-test results, same observations;
+#      plus empty submission, failed submit, command deadline, step limit, reference patch
+name: rlenv-check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "rlenv/**"
+      - ".github/workflows/rlenv-check.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests without Docker (standard library only)
+        run: python3 -m unittest rlenv.tests.test_rewards rlenv.tests.test_offline -v
+      - name: Locked host packages, sqlglot clone, images for sqlglot__pr9088
+        run: |
+          python3 -m venv .venv && .venv/bin/pip -q install -r requirements-host.lock.txt
+          git clone -q https://github.com/tobymao/sqlglot .cache/sqlglot
+          bash scripts/build_base.sh > build_base.log 2>&1 || { tail -30 build_base.log; exit 1; }
+          python3 tasks/build_task.py --repo-dir .cache/sqlglot --pr 9088 --image-only
+      - name: Harness reference run (scripted agent, not a model)
+        run: |
+          .venv/bin/python bench/round.py --run-id rlenv_parity --instances sqlglot__pr9088 \
+            --condition a=scripted --scripted-config bench/configs/scripted_fix_pr9088.yaml \
+            --agent-workers 1 --agent-cpus 1 --agent-memory 3g \
+            --eval-jobs 1 --eval-workers 2 --eval-cpus 2 --eval-memory 4g --step-limit 40 --wall-time 900
+          cat runs/rlenv_parity/report.md
+      - name: Environment checks on Docker, including parity with the harness run
+        env:
+          RUN_DOCKER_TESTS: "1"
+          RLENV_HARNESS_RUN: rlenv_parity
+          RLENV_TEST_OUT: rlenv_test_out
+        run: .venv/bin/python -m unittest rlenv.tests.test_docker -v
+      - name: Convert the 300 stored final runs to the JSONL format
+        run: python3 -m rlenv.trajectory --out rlenv_test_out/converted | tail -8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rlenv-check
+          path: |
+            rlenv_test_out/scripted_fix.jsonl
+            rlenv_test_out/converted/index.csv
+            runs/rlenv_parity/report.md
+          retention-days: 30
+          if-no-files-found: warn
