@@ -138,13 +138,40 @@ class SQLGlotEnv:
         self.done = True
 
     # ------------------------------------------------------------------ task sampling
-    def sample_task(self, tier: str | None = None, kind: str | None = None) -> str:
-        """A task id drawn with this environment's seeded generator, optionally within a tier
-        ('normal' | 'hard' | 'composite') or kind ('single_pr' | 'composite')."""
+    def sample_task(self, tier: str | None = None, kind: str | None = None, *, split: str | None = None,
+                    mode: str = "uniform") -> str:
+        """A task id drawn with this environment's seeded generator.
+
+        tier:  'normal' | 'hard' | 'composite'      kind: 'single_pr' | 'composite'
+        split: 'train' | 'held_out' (rlenv/splits/policy_split_v1.json), or None for all 100 tasks
+        mode:  'uniform'     every task of the pool equally likely
+               'stratified'  a tier is drawn first, then a task within it (tiers equally likely)
+               'difficulty'  experimental: weight p(1-p) from recorded solve rates (rlenv/sampling.py);
+                             only allowed with split='train', so held-out outcomes never steer sampling
+        """
         pool = sorted(t for t, v in self.tasks.items() if (tier is None or v["tier"] == tier) and (kind is None or v["kind"] == kind))
+        if split is not None:
+            from .split import load_split
+            sp = load_split()
+            if split not in ("train", "held_out"):
+                raise ValueError("split must be 'train', 'held_out' or None")
+            members = set(sp[split])
+            pool = [t for t in pool if t in members]
         if not pool:
-            raise ValueError(f"no task with tier={tier!r} kind={kind!r}")
-        return self.rng.choice(pool)
+            raise ValueError(f"no task with tier={tier!r} kind={kind!r} split={split!r}")
+        if mode == "uniform":
+            return self.rng.choice(pool)
+        if mode == "stratified":
+            tiers = sorted({self.tasks[t]["tier"] for t in pool})
+            chosen = self.rng.choice(tiers)
+            return self.rng.choice([t for t in pool if self.tasks[t]["tier"] == chosen])
+        if mode == "difficulty":
+            if split != "train":
+                raise ValueError("difficulty-weighted sampling is only allowed with split='train'")
+            from .sampling import difficulty_weights
+            w = difficulty_weights(pool)
+            return self.rng.choices(pool, weights=[w[t] for t in pool], k=1)[0]
+        raise ValueError("mode must be 'uniform', 'stratified' or 'difficulty'")
 
     # ------------------------------------------------------------------ episode
     def reset(self, task_id: str | None = None, *, tier: str | None = None) -> tuple[dict, dict]:
