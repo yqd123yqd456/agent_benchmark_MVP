@@ -170,8 +170,8 @@ class HarnessThroughEnv(unittest.TestCase):
         keys = ("category", "resolved", "score", "f2p_passed", "p2p_not_passed", "patch_files_dropped")
         self.assertEqual([sa[k] for k in keys], [sb[k] for k in keys])
         ta, tb = (json.loads((r / TASK / f"{TASK}.traj.json").read_text()) for r in (run_a, run_b))
-        self.assertIn("rlenv.harness_adapter.HarnessEnvironment", json.dumps(tb["info"]["config"]))
-        self.assertNotIn("rlenv", json.dumps(ta["info"]["config"]))
+        self.assertEqual(tb["info"]["config"]["environment_type"], "rlenv.harness_adapter.HarnessEnvironment")
+        self.assertEqual(ta["info"]["config"]["environment_type"], "minisweagent.environments.docker.DockerEnvironment")
         obs = lambda t: [(int(m["extra"]["returncode"]), m["content"]) for m in t["messages"]   # noqa: E731
                          if isinstance(m.get("extra"), dict) and "returncode" in m["extra"]]
         oa, ob = obs(ta), obs(tb)
